@@ -85,7 +85,7 @@ The last line is the result, and starts with `✓` or `✗`:
 | Last line | Meaning |
 |---|---|
 | `✓ Up to date · 47 files in 143 ms` | Nothing had to change. This is normal. |
-| `✓ 1 changed, 1 new, 45 unchanged in ...` | The files are listed above it: `+` new, `~` changed. |
+| `✓ 1 changed, 1 new, 45 unchanged in ...` | The files are listed above it: `+` new, `~` changed, `-` removed. |
 | `✗ 1 failed, 46 unchanged in ...` | See the problems above it (on stderr): `✗ <file>`, then the reason. |
 | `✗ 2 differ, 1 missing, 44 up to date in ...` | `check` only. |
 
@@ -125,7 +125,8 @@ A file that fails does not stop the others: they are still written.
   `source_gen:combining_builder`. These are errors, not silent differences.
 - `dartrunner_r` has no options in `pubspec.yaml`. Remove
   `freezed_before_retrofit` if you find it.
-- Files without a source are not deleted. After you delete or rename a Dart
+- `build` deletes the old output of a file that has no annotation any more. Files
+  without a source are not deleted. After you delete or rename a Dart
   file, delete its `.g.dart` and `.freezed.dart` files too.
 - envied files with `obfuscate: true` keep their keys while the values are the
   same. A new file gets new random keys, so it is normal that it differs.

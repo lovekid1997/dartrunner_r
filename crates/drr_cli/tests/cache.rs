@@ -441,3 +441,42 @@ fn a_file_that_cannot_be_written() {
     assert!(error.contains("✗ lib/b.g.dart"), "{error}");
     assert!(output.join("lib/a.g.dart").is_file() && output.join("lib/c.g.dart").is_file());
 }
+
+/// The original deletes these files, too.
+#[test]
+fn an_output_that_is_not_needed() {
+    let test = Test::empty("not_needed", "json_options");
+    let source = |annotation: &str| {
+        format!(
+            "import 'package:json_annotation/json_annotation.dart';\npart 'a.g.dart';\n\
+             {annotation}\nclass A {{ A(this.x); final int x; }}\n"
+        )
+    };
+    let run = |command: &str| {
+        let status = Command::new(env!("CARGO_BIN_EXE_drr"))
+            .arg(command)
+            .arg(&test.package)
+            .arg("--sdk")
+            .arg(drr_testing::sdk())
+            .env("DRR_CACHE", test.package.join("cache"))
+            .output()
+            .unwrap()
+            .status;
+        status.success()
+    };
+    let output = test.package.join("lib/a.g.dart");
+    test.write("a.dart", &source("@JsonSerializable()"));
+    assert!(run("build") && output.exists());
+    test.write("a.dart", &source(""));
+    assert!(!run("check") && output.exists());
+    assert!(run("build") && !output.exists());
+    assert!(run("check"));
+    // Code of a generator that is not ported, or of a person.
+    for text in [
+        "// GENERATED CODE - DO NOT MODIFY BY HAND\n// OtherGenerator\n",
+        "part of 'a.dart';\n",
+    ] {
+        fs::write(&output, text).unwrap();
+        assert!(run("build") && output.exists());
+    }
+}

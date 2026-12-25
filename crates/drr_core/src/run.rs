@@ -580,6 +580,19 @@ const SECTIONS: &[&str] = &[
     "RetrofitGenerator",
 ];
 
+/// Whether the generators here wrote all of [text], a file at [output] on disk.
+pub fn is_generated(output: &str, text: &str) -> bool {
+    if !text.contains("// GENERATED CODE - DO NOT MODIFY BY HAND") {
+        return false;
+    }
+    if output.ends_with(FREEZED_EXTENSION) {
+        return text.contains("// FreezedGenerator");
+    }
+    let sections = text.lines().filter_map(|l| l.strip_prefix("// "));
+    let mut sections = sections.filter(|l| l.ends_with("Generator")).peekable();
+    sections.peek().is_some() && sections.all(|s| SECTIONS.contains(&s))
+}
+
 static PART: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"(?m)^\s*part\s+['"]([^'"]+)['"]"#).unwrap());
 static PRIVATE_NAME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b_\$\w+").unwrap());

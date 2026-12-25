@@ -20,6 +20,8 @@ Other fixes:
   Flutter tool to plugins.
 - A generator that is not ported is also found at a path with a space.
 - `--build-filter` accepts `package:` URIs and paths with `./`.
+- When a file has no annotation any more, `build` deletes its old output, and
+  `check` reports it.
 - `drr build | head` does not stop the build.
 - `--sdk` accepts the folder of a Flutter SDK, and says when there is no SDK.
 - `check` always names files that differ, also with `--quiet`.

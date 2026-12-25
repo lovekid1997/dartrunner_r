@@ -139,7 +139,7 @@ fn run(options: &Options, check: bool) -> Result<bool> {
     for (output, result) in results {
         let result = result.and_then(|content| {
             let Some(content) = content else {
-                return Ok(None);
+                return remove(&target.join(&output), &output, check);
             };
             let change = apply(&target.join(&output), &content, check)?;
             // Only `.g.dart` files can have parts of several generators.
@@ -165,6 +165,19 @@ fn run(options: &Options, check: bool) -> Result<bool> {
         summary.failed.is_empty() && !(check && summary.files.iter().any(|f| f.1 != Change::Same));
     log.finish(&summary, &package.root.to_string_lossy());
     Ok(is_ok)
+}
+
+/// Removes the file at [path] of a library that has nothing to generate any
+/// more, as the original.
+fn remove(path: &Path, output: &str, check: bool) -> Result<Option<Change>> {
+    let is_old = |text: String| drr_core::run::is_generated(output, &text);
+    if !std::fs::read_to_string(path).is_ok_and(is_old) {
+        return Ok(None);
+    }
+    if !check {
+        std::fs::remove_file(path).with_context(|| format!("cannot remove {}", path.display()))?;
+    }
+    Ok(Some(Change::Removed))
 }
 
 /// Resolves the segments `.` and `..` of a path, as `Uri.parse`.

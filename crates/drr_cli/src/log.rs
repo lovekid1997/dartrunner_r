@@ -29,6 +29,8 @@ pub enum Change {
     New,
     Changed,
     Same,
+    /// The library has nothing to generate any more.
+    Removed,
 }
 
 /// The result of a run, in the order of the outputs.
@@ -249,6 +251,7 @@ impl Log {
         for (file, change) in files.iter().filter(is_other).take(shown) {
             let mark = match change {
                 Change::New => self.out.green("+"),
+                Change::Removed => self.out.red("-"),
                 _ => self.out.yellow("~"),
             };
             let _ = writeln!(out, "  {mark} {file}");
@@ -311,27 +314,28 @@ impl Log {
 
     fn result(&self, summary: &Summary) -> String {
         let count = |change| summary.files.iter().filter(|f| f.1 == change).count();
-        let (new, changed, same) = (
+        let (new, changed, same, removed) = (
             count(Change::New),
             count(Change::Changed),
             count(Change::Same),
+            count(Change::Removed),
         );
         let failed = summary.failed.len();
         let time = seconds(self.start.elapsed());
-        let is_ok = failed == 0 && !(self.check && new + changed > 0);
+        let is_ok = failed == 0 && !(self.check && new + changed + removed > 0);
         let mark = if is_ok {
             self.out.green("✓")
         } else {
             self.out.red("✗")
         };
         let mut generators = String::new();
-        let text = if new + changed + failed == 0 {
+        let text = if new + changed + removed + failed == 0 {
             if same == 0 {
                 "Nothing to generate".to_owned()
             } else {
                 format!("Up to date · {}", counted(same, "file", "files"))
             }
-        } else if changed + same + failed == 0 && !self.check {
+        } else if changed + same + removed + failed == 0 && !self.check {
             if summary.generators.len() > 1 {
                 let count = |(name, n): &(&str, usize)| format!("{name} {}", number(*n));
                 let all: Vec<String> = summary.generators.iter().map(count).collect();
@@ -340,11 +344,11 @@ impl Log {
             format!("{} written", counted(new, "file", "files"))
         } else {
             let names = if self.check {
-                ["failed", "differ", "missing", "up to date"]
+                ["failed", "differ", "missing", "not needed", "up to date"]
             } else {
-                ["failed", "changed", "new", "unchanged"]
+                ["failed", "changed", "new", "removed", "unchanged"]
             };
-            let counts = [failed, changed, new, same].into_iter().zip(names);
+            let counts = [failed, changed, new, removed, same].into_iter().zip(names);
             let parts = counts.filter(|c| c.0 > 0);
             let parts: Vec<String> = parts.map(|(n, s)| format!("{} {s}", number(n))).collect();
             parts.join(", ")
@@ -494,6 +498,13 @@ mod tests {
             "✗ 2 differ, 1 missing, 3 up to date\n"
         );
         assert_eq!(result(true, [1, 0, 0, 0]), "✗ 1 missing\n");
+        let summary = Summary {
+            files: vec![(String::new(), Change::Removed)],
+            ..Summary::default()
+        };
+        let text = |check| log(Level::Normal, check, false).result(&summary);
+        assert!(text(false).starts_with("✓ 1 removed in "));
+        assert!(text(true).starts_with("✗ 1 not needed in "));
     }
 
     #[test]
