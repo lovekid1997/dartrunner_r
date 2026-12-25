@@ -96,7 +96,9 @@ Use the exit code in scripts, not the text. `--quiet` prints only problems, and
 |---|---|
 | 0 | success |
 | 1 | an output failed, or `check` found a file that differs |
+| 2 | an option does not exist, such as `-d` |
 | 64 | the system is not supported |
+| 70 | the program is missing in the package |
 
 A file that fails does not stop the others: they are still written.
 

@@ -17,6 +17,7 @@ drr_json.workspace = true
 drr_retrofit.workspace = true
 anyhow.workspace = true
 clap.workspace = true
+regex.workspace = true
 
 [dev-dependencies]
 drr_testing.workspace = true

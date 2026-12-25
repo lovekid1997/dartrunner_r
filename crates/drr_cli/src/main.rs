@@ -98,8 +98,17 @@ fn run(options: &Options, check: bool) -> Result<bool> {
     };
     let log = Log::new(level, check, &title(&package));
     let sdk = match &options.sdk {
-        Some(sdk) => std::fs::canonicalize(sdk)
-            .with_context(|| format!("no Dart SDK at {}", sdk.display()))?,
+        Some(folder) => {
+            let is_sdk = |f: &PathBuf| f.join("lib/core/core.dart").exists();
+            // Also the folder of a Flutter SDK.
+            let mut folders = [folder.clone(), folder.join("bin/cache/dart-sdk")].into_iter();
+            let sdk = folders.find(is_sdk);
+            let sdk = sdk.with_context(|| format!("no Dart SDK at {}", folder.display()))?;
+            std::fs::canonicalize(sdk)?
+        }
+        None if !package.root.join(".dart_tool/package_config.json").exists() => {
+            anyhow::bail!("no .dart_tool/package_config.json: run `dart pub get`")
+        }
         None => package
             .flutter_dart_sdk()
             // Set by the pub.dev package: the SDK that runs it.
@@ -109,10 +118,11 @@ fn run(options: &Options, check: bool) -> Result<bool> {
     let filters = options
         .build_filter
         .iter()
-        .map(|f| drr_core::glob::compile(f))
+        .filter_map(|f| build_filter(f, &package).transpose())
         .collect::<Result<Vec<_>>>()?;
-    let is_selected =
-        |output: &str| filters.is_empty() || filters.iter().any(|f| f.is_match(output));
+    let is_selected = |output: &str| {
+        options.build_filter.is_empty() || filters.iter().any(|f| f.is_match(output))
+    };
     let target = options.output.as_deref().unwrap_or(&package.root);
     let run_options = drr_core::run::Options {
         sdk: &sdk,
@@ -155,6 +165,38 @@ fn run(options: &Options, check: bool) -> Result<bool> {
         summary.failed.is_empty() && !(check && summary.files.iter().any(|f| f.1 != Change::Same));
     log.finish(&summary, &package.root.to_string_lossy());
     Ok(is_ok)
+}
+
+/// Resolves the segments `.` and `..` of a path, as `Uri.parse`.
+fn without_dots(path: &str) -> String {
+    let mut out: Vec<&str> = Vec::new();
+    for segment in path.split('/') {
+        match segment {
+            "." => {}
+            ".." if out.last().is_some_and(|s| *s != "..") => {
+                out.pop();
+            }
+            _ => out.push(segment),
+        }
+    }
+    out.join("/")
+}
+
+/// `BuildFilter.fromArg`: a glob for paths, or a `package:` URI. `None` when it
+/// is for other packages.
+fn build_filter(filter: &str, package: &Package) -> Result<Option<regex::Regex>> {
+    let Some(rest) = filter.strip_prefix("package:") else {
+        return package.glob(&without_dots(filter)).map(Some);
+    };
+    let (name, path) = rest
+        .split_once('/')
+        .with_context(|| format!("--build-filter {filter}: no path"))?;
+    if !package.glob(name)?.is_match(&package.name) {
+        return Ok(None);
+    }
+    package
+        .glob(&format!("lib/{}", without_dots(path)))
+        .map(Some)
 }
 
 /// The name of each generator, its package, and how to know its code: the end
@@ -214,4 +256,17 @@ fn apply(path: &Path, content: &str, check: bool) -> Result<Change> {
         output::write_if_changed(path, content)?;
     }
     Ok(change)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::without_dots;
+
+    #[test]
+    fn dots() {
+        for path in ["./lib/a/**", "lib/./a/**", "lib/../lib/a/**", "lib/a/**"] {
+            assert_eq!(without_dots(path), "lib/a/**");
+        }
+        assert_eq!(without_dots("../x/**"), "../x/**");
+    }
 }

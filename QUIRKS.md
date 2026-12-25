@@ -125,5 +125,9 @@ order that changes between builds. `drr` only does so for later classes of the
 same file. `drr` does not write the name of a public constant in `@Extra`: it
 reports an error.
 
+`drr` skips the folders `.symlinks` and `.plugin_symlinks`, where the Flutter
+tool links the plugins of an app. `build_runner` follows the links of
+`example/`, and so writes into the cache of pub.
+
 And the other way around: `@freezed` or `@RestApi` on something other than
 a class is ignored, the original reports it.

@@ -21,7 +21,7 @@ use crate::generator::{Generator, Input, Kind, SHARED_EXTENSION};
 use crate::graph::Rules;
 use crate::index::{folder_state, has_part_directive};
 use crate::output::{Combining, combine};
-use crate::package::{Package, Toolchain};
+use crate::package::{BuilderConfig, Package, Toolchain};
 use crate::session::{Library, Program, hide_part, show_part};
 
 pub const FREEZED_EXTENSION: &str = ".freezed.dart";
@@ -86,6 +86,8 @@ struct Run<'r> {
     options: &'r Options<'r>,
     toolchain: Toolchain,
     combining: Combining,
+    /// The builder that writes the `.g.dart` files from the shared parts.
+    combining_builder: BuilderConfig,
     /// Builders that are not ported and also write to `.g.dart` files.
     foreign: Vec<String>,
     /// Outputs that lack a `part` directive.
@@ -101,20 +103,18 @@ pub fn run(
     let has_shared = generators
         .iter()
         .any(|g| matches!(g.kind(), Kind::Shared(_)));
+    let combining_builder = package.builder_config("source_gen", "combining_builder")?;
     let run = Run {
         package,
         generators,
         options,
-        toolchain: package.toolchain(package.freezed_runs_first()),
+        toolchain: package.toolchain(package.freezed_runs_first()?),
         combining: if has_shared {
-            Combining::from_yaml(
-                &package
-                    .builder_config("source_gen", "combining_builder")?
-                    .options,
-            )?
+            Combining::from_yaml(&combining_builder.options)?
         } else {
             Combining::default()
         },
+        combining_builder,
         foreign: if has_shared {
             package.foreign_shared_builders()?
         } else {
@@ -531,7 +531,10 @@ impl Run<'_> {
             }
             let is_input = |g: &dyn Generator| {
                 let output = output_path(&file, g.kind().extension());
-                if !g.builder().matches(&file) {
+                let is_combined = matches!(g.kind(), Kind::Shared(_));
+                if !g.builder().matches(&file)
+                    || is_combined && !self.combining_builder.matches(&file)
+                {
                     return false;
                 }
                 let has_part = has_part_directive(&text, file_name(&output));

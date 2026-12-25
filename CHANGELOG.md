@@ -3,6 +3,28 @@
 One program supports several versions of a generator: it reads the version
 from `pubspec.lock`. Each release is a git tag.
 
+## Unreleased
+
+Fixes for `build.yaml`, all compared with `build_runner`:
+
+- `runs_before` in `global_options` is used. Without it, retrofit_generator did
+  not see `toJson` of freezed classes in projects that set this order.
+- `**/` also matches no folder when `pubspec.lock` has glob 2.2.0 or later.
+- `generate_for` and `enabled` of `source_gen:combining_builder` are used.
+- `sources: []` means no files.
+- An unknown key of a builder is an error.
+
+Other fixes:
+
+- Linked and hidden folders in `lib/` are not skipped, except the links of the
+  Flutter tool to plugins.
+- A generator that is not ported is also found at a path with a space.
+- `--build-filter` accepts `package:` URIs and paths with `./`.
+- `drr build | head` does not stop the build.
+- `--sdk` accepts the folder of a Flutter SDK, and says when there is no SDK.
+- `check` always names files that differ, also with `--quiet`.
+- A byte order mark in `pubspec.yaml` and `build.yaml` is accepted.
+
 ## 0.3.4
 
 - A log: the steps of a long run while it works, the versions of the

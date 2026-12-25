@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
-use std::io::{IsTerminal, Write as _};
+use std::io::{IsTerminal, Write};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
@@ -191,15 +191,14 @@ impl Log {
         let is_shown = self.level == Level::Verbose || state.is_long;
         if is_shown && self.level != Level::Quiet {
             for line in state.held.drain(..) {
-                println!("{line}");
+                put(std::io::stdout(), &format!("{line}\n"));
             }
         }
     }
 
     fn clear_line(&self) {
         if self.is_live {
-            print!("\r\x1b[2K");
-            let _ = std::io::stdout().flush();
+            put(std::io::stdout(), "\r\x1b[2K");
         }
     }
 
@@ -216,16 +215,21 @@ impl Log {
                 String::new()
             };
             if is_long || !list.is_empty() {
-                println!();
+                put(std::io::stdout(), "\n");
             }
             for block in [list, slowest].iter().filter(|b| !b.is_empty()) {
-                println!("{block}");
+                put(std::io::stdout(), &format!("{block}\n"));
             }
         }
-        let _ = std::io::stdout().flush();
-        eprint!("{}", self.problems(&state.warnings, &summary.failed, root));
+        if self.level == Level::Quiet && self.check {
+            put(std::io::stderr(), &self.list(&summary.files));
+        }
+        put(
+            std::io::stderr(),
+            &self.problems(&state.warnings, &summary.failed, root),
+        );
         if self.level != Level::Quiet {
-            print!("{}", self.result(summary));
+            put(std::io::stdout(), &self.result(summary));
         }
     }
 
@@ -235,10 +239,13 @@ impl Log {
         let count = files.iter().filter(is_other).count();
         let is_all_new = files.iter().all(|f| f.1 == Change::New);
         let is_verbose = self.level == Level::Verbose;
-        if !is_verbose && is_all_new && count > LIST {
+        // The first run: the number says it all.
+        if !is_verbose && !self.check && is_all_new && count > LIST {
             return out;
         }
-        let shown = if is_verbose { count } else { LIST };
+        // For a check, these are the problems.
+        let is_all = is_verbose || self.check && self.level == Level::Quiet;
+        let shown = if is_all { count } else { LIST };
         for (file, change) in files.iter().filter(is_other).take(shown) {
             let mark = match change {
                 Change::New => self.out.green("+"),
@@ -361,10 +368,19 @@ impl Drop for Log {
     }
 }
 
+/// A reader that is gone, as in `drr build | head`, must not stop the run.
+fn put(mut stream: impl Write, text: &str) {
+    let _ = stream.write_all(text.as_bytes());
+    let _ = stream.flush();
+}
+
 /// A problem that stopped the run.
 pub fn fatal(problem: &str) {
     let style = Style::of(std::io::stderr().is_terminal());
-    eprintln!("{} {problem}", style.red("✗"));
+    put(
+        std::io::stderr(),
+        &format!("{} {problem}\n", style.red("✗")),
+    );
 }
 
 /// Draws the present step until the log is gone.
@@ -385,12 +401,12 @@ fn redraw(state: &Weak<Mutex<State>>, style: Style) {
             None => what.clone(),
         };
         // The lock is held, so that nothing else prints in between.
-        print!(
+        let line = format!(
             "\r\x1b[2K  {} {name:<10} {what} {}",
             style.yellow(FRAMES[state.frame % FRAMES.len()]),
             style.dim(&seconds(start.elapsed()))
         );
-        let _ = std::io::stdout().flush();
+        put(std::io::stdout(), &line);
     }
 }
 

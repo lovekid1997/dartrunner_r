@@ -444,6 +444,7 @@ dependencies = [
  "drr_json",
  "drr_retrofit",
  "drr_testing",
+ "regex",
  "serde_json",
 ]
 
