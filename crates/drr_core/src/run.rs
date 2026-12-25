@@ -4,6 +4,7 @@ use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
 use dartr_driver::cache_store::Hash128;
@@ -40,6 +41,34 @@ pub struct Options<'o> {
     /// Link all code that the package imports, and not only what the outputs
     /// can depend on. The outputs must be the same.
     pub complete: bool,
+    /// Called for what happens in the run, also from other threads.
+    pub progress: &'o (dyn Fn(&Progress<'_>) + Sync),
+}
+
+/// What happens in a run. All steps can come twice: retrofit_generator and
+/// json_serializable can need the code that freezed generates.
+pub enum Progress<'p> {
+    Reading,
+    /// All files that the libraries need.
+    Read {
+        files: usize,
+    },
+    /// The libraries without a saved result.
+    Analyzing {
+        libraries: usize,
+    },
+    Generating {
+        libraries: usize,
+    },
+    /// The code for one library is ready.
+    Library {
+        file: &'p str,
+        time: Duration,
+    },
+    Generated {
+        libraries: usize,
+    },
+    Warning(&'p str),
 }
 
 /// A library, and the indexes of the generators that may write a part of it.
@@ -98,7 +127,9 @@ pub fn run(
     let outputs = run.generate(&mut cache);
     for output in run.without_part.lock().unwrap().iter() {
         let part = file_name(output);
-        eprintln!("warning: {output} is not generated: its library needs `part '{part}';`");
+        (options.progress)(&Progress::Warning(&format!(
+            "{output} is not generated: its library needs `part '{part}';`"
+        )));
     }
     if run.environment()? == environment {
         cache.save();
@@ -243,6 +274,8 @@ impl Run<'_> {
     /// Runs the generators of [jobs] that have no saved result.
     fn phase(&self, jobs: &[Job], cache: &mut Cache) -> Result<Vec<(String, Kind, Part)>> {
         let paths: Vec<String> = jobs.iter().map(|j| self.absolute(&j.file)).collect();
+        let progress = self.options.progress;
+        progress(&Progress::Reading);
         let program = Program::read(&paths, self.options.sdk, &mut cache.index)?;
         let cache = &*cache;
         let name = |job: &Job, g: usize| {
@@ -298,12 +331,19 @@ impl Run<'_> {
         let todo: Vec<usize> = (0..jobs.len())
             .filter(|&j| !saved[j].2.is_empty())
             .collect();
+        progress(&Progress::Read {
+            files: program.file_count(),
+        });
         let mut results = Vec::new();
         if !todo.is_empty() {
+            let libraries = todo.len();
+            progress(&Progress::Analyzing { libraries });
             let paths: Vec<String> = todo.iter().map(|&j| paths[j].clone()).collect();
             let session = program.link(&paths, self.options.complete)?;
             let is_current = program.are_current(&paths);
+            progress(&Progress::Generating { libraries });
             results = session.map(|ctx, index, library| {
+                let start = Instant::now();
                 let job = &jobs[todo[index]];
                 let (key, _, generators) = &saved[todo[index]];
                 let part_of = part_of(
@@ -347,8 +387,14 @@ impl Run<'_> {
                     }
                     (output, generator.kind(), part)
                 };
-                generators.iter().map(run).collect::<Vec<_>>()
+                let results = generators.iter().map(run).collect::<Vec<_>>();
+                progress(&Progress::Library {
+                    file: &job.file,
+                    time: start.elapsed(),
+                });
+                results
             });
+            progress(&Progress::Generated { libraries });
         }
         let saved = saved.into_iter().flat_map(|s| s.1);
         Ok(saved.chain(results.into_iter().flatten()).collect())

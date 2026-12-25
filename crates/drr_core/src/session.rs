@@ -146,6 +146,11 @@ impl Program {
         })
     }
 
+    /// The number of files that were read.
+    pub fn file_count(&self) -> usize {
+        self.graphs.iter().map(Graph::file_count).sum()
+    }
+
     /// The result of [f] for the graph of each library, in parallel.
     fn each<T: Send>(&self, paths: &[String], f: impl Fn(&Graph, &str) -> T + Sync) -> Vec<T> {
         let graphs: Vec<&Graph> = (paths.iter())

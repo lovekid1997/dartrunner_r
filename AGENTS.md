@@ -57,7 +57,7 @@ program then refuses.
 
 1. Generate everything with `build_runner` once, so that the files are current.
 2. Add `dartrunner_r` and run `dart run dartrunner_r check`. It must end with
-   `0 differ, 0 failed`.
+   `✓ Up to date`.
 3. Replace the command in scripts, CI files and Dockerfiles.
 4. Remove `build_runner` from `pubspec.yaml` only if no other generator, test
    mock or script needs it. Then run `check` again.
@@ -80,8 +80,17 @@ dart run dartrunner_r check
 
 ## Read the result
 
-The last line is a summary, such as `47 outputs, 3 written, 0 failed in 0.43s`.
-`written` counts only files whose content changed, so `0 written` is normal.
+The last line is the result, and starts with `✓` or `✗`:
+
+| Last line | Meaning |
+|---|---|
+| `✓ Up to date · 47 files in 143 ms` | Nothing had to change. This is normal. |
+| `✓ 1 changed, 1 new, 45 unchanged in ...` | The files are listed above it: `+` new, `~` changed. |
+| `✗ 1 failed, 46 unchanged in ...` | See the problems above it (on stderr): `✗ <file>`, then the reason. |
+| `✗ 2 differ, 1 missing, 44 up to date in ...` | `check` only. |
+
+Use the exit code in scripts, not the text. `--quiet` prints only problems, and
+`--verbose` lists all files.
 
 | Exit code | Meaning |
 |---|---|
@@ -96,12 +105,12 @@ A file that fails does not stop the others: they are still written.
 | `<package> <version> is not supported: ported are ...` | Use `build_runner`, or ask the user before you change the version. |
 | `no .../package_config.json: run dart pub get` | Run `flutter pub get` or `dart pub get`. |
 | `syntax error in <file>, line N` | Fix that Dart file, and run again. |
-| `warning: X is not generated: its library needs part 'X';` | Add this `part` directive. The exit code is still 0. |
-| `differs: <file>` (only `check`) | Run `build`. If the file came from a current `build_runner`, it is a bug: report it. |
+| `! X is not generated: its library needs part 'X';` | Add this `part` directive. The exit code is still 0. |
+| `~ <file>` or `+ <file>` from `check` | Run `build`. If the file came from a current `build_runner`, it is a bug: report it. |
 | `nothing here generates _$Name, and these builders are not ported` | Another generator writes to the same `.g.dart` file. Use `build_runner` for this project. |
 | `this package uses none of the supported generators` | Wrong folder, or nothing to do. |
 | `cannot find the Dart SDK of this package` | Pass `--sdk <folder of the Dart SDK>`. |
-| another `error: <file>: ...` | The code is not supported, or the original generator refuses it too. Use `build_runner` for this file, and report it if the original accepts it. |
+| another `✗ <file>` | The code is not supported, or the original generator refuses it too. Use `build_runner` for this file, and report it if the original accepts it. |
 
 ## Rules
 

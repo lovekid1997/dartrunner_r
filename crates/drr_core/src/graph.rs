@@ -345,6 +345,10 @@ impl Graph {
         content_hash_bytes(out.as_slice())
     }
 
+    pub fn file_count(&self) -> usize {
+        self.nodes.iter().filter(|n| n.file.is_some()).count()
+    }
+
     /// Why there can be no output for the library at [path]: a syntax error in
     /// it or in its parts, or a file that cannot be read among all that it
     /// needs.

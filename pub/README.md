@@ -100,10 +100,32 @@ Options:
 - `--output <folder>`: write below another folder.
 - `--sdk <folder>`: the Dart SDK. Default: the one of the Flutter version that
   the project uses, or else the one that runs this package.
+- `--verbose`: list all files that changed, and the slowest libraries.
+- `--quiet`: print only problems.
 - `--no-cache`: link all code and reuse nothing. Slow. The outputs are the
   same.
 
 The options in `build.yaml` are used, as with `build_runner`.
+
+The output:
+
+```
+drr 0.3.4 · my_app
+freezed 2.5.2 · json_serializable 6.8.0
+
+  ✓ Read       145 files        12 ms
+  ✓ Analyzed   3 libraries      90 ms
+  ✓ Generated  3 libraries      21 ms
+
+  + lib/order/order.g.dart
+  ~ lib/user/user.freezed.dart
+
+✓ 1 changed, 1 new, 45 unchanged in 143 ms
+```
+
+`+` is a new file and `~` a file that changed. In a terminal, a short run only
+prints the files and the last line. Colors are off without a terminal and with
+`NO_COLOR`.
 
 ## Removing build_runner
 

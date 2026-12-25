@@ -3,6 +3,15 @@
 One program supports several versions of a generator: it reads the version
 from `pubspec.lock`. Each release is a git tag.
 
+## 0.3.4
+
+- A log: the steps of a long run while it works, the versions of the
+  generators, the files that changed, and all problems at the end. `--verbose`
+  lists all files and the slowest libraries, `--quiet` prints only problems.
+- The text of the last line changed. The exit codes are the same.
+- `AGENTS.md`: instructions for AI agents.
+- A benchmark of a real app in CI.
+
 ## 0.3.3
 
 - Removed the option `freezed_before_retrofit`. The order of freezed and

@@ -70,10 +70,32 @@ target/release/drr build path/to/package   # write the files that changed
 - `--build-filter`: only outputs that match a glob, for example
   `lib/src/**.dart`.
 - `--output`: write below another folder.
+- `--verbose`: list all files that changed, and the slowest libraries.
+- `--quiet`: print only problems.
 - `--no-cache`: link all code and reuse nothing. Slow. The outputs are the
   same.
 
 Run `dart pub get` or `flutter pub get` first.
+
+The output:
+
+```
+drr 0.3.4 · my_app
+freezed 2.5.2 · json_serializable 6.8.0
+
+  ✓ Read       145 files        12 ms
+  ✓ Analyzed   3 libraries      90 ms
+  ✓ Generated  3 libraries      21 ms
+
+  + lib/order/order.g.dart
+  ~ lib/user/user.freezed.dart
+
+✓ 1 changed, 1 new, 45 unchanged in 143 ms
+```
+
+`+` is a new file and `~` a file that changed. In a terminal, a short run only
+prints the files and the last line. Colors are off without a terminal and with
+`NO_COLOR`.
 
 ## In place of build_runner
 

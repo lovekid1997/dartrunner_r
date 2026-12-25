@@ -119,7 +119,7 @@ fn options_of_the_target() {
     );
     assert_eq!(outputs, "lib/a");
     assert!(a.contains("'some-name'"), "{a}");
-    assert!(errors.contains("lib/c.g.dart: it needs"), "{errors}");
+    assert!(errors.contains("✗ lib/c.g.dart\n  it needs"), "{errors}");
     assert!(
         errors.contains("kind.dart, which is not in the `sources`"),
         "{errors}"
@@ -162,7 +162,7 @@ fn a_missing_part_directive_is_reported() {
     assert!(run.status.success(), "{errors}");
     assert_eq!(
         errors,
-        "warning: lib/a.freezed.dart is not generated: its library needs `part 'a.freezed.dart';`\n"
+        "! lib/a.freezed.dart is not generated: its library needs `part 'a.freezed.dart';`\n\n"
     );
     assert!(!package.join("lib/a.freezed.dart").exists());
 }
@@ -211,10 +211,10 @@ fn parts_of_other_generators_are_not_lost() {
     let run = drr(&["build"], &package);
     let errors = String::from_utf8_lossy(&run.stderr);
     assert!(
-        errors.contains("lib/named.g.dart: nothing here generates `_$Store`"),
+        errors.contains("✗ lib/named.g.dart\n  nothing here generates `_$Store`"),
         "{errors}"
     );
-    assert!(errors.contains("lib/present.g.dart: the present file has a part of StoreGen"));
+    assert!(errors.contains("✗ lib/present.g.dart\n  the present file has a part of StoreGen"));
     assert_eq!(
         fs::read_to_string(package.join("lib/present.g.dart")).unwrap(),
         part
@@ -282,4 +282,66 @@ fn without_build_runner_the_order_is_the_current_one() {
     });
     assert_eq!(removed, current);
     assert_ne!(removed, old);
+}
+
+/// Without a terminal: no colors, and no line that is drawn again.
+#[test]
+fn the_log() {
+    let package = copy("log");
+    empty_copy("json_6_9", &package);
+    let model = |name: &str| {
+        format!(
+            "import 'package:json_annotation/json_annotation.dart';\npart '{name}.g.dart';\n\
+             @JsonSerializable()\nclass Model {{ int? {name}; }}\n"
+        )
+    };
+    for name in ["a", "b"] {
+        fs::write(package.join(format!("lib/{name}.dart")), model(name)).unwrap();
+    }
+    let run = |arguments: &[&str]| {
+        let run = drr(arguments, &package);
+        let text = String::from_utf8(run.stdout).unwrap();
+        assert!(!text.contains(['\x1b', '\r']), "{text}");
+        // The times differ.
+        let time = |line: &str| match line.rsplit_once(" in ") {
+            Some((start, _)) => start.to_owned(),
+            None if line.starts_with("  ✓") => line
+                .split_whitespace()
+                .take(4)
+                .collect::<Vec<_>>()
+                .join(" "),
+            None => line.to_owned(),
+        };
+        let lines: Vec<String> = text.lines().map(time).collect();
+        (lines, String::from_utf8(run.stderr).unwrap())
+    };
+    let (lines, errors) = run(&["build"]);
+    assert_eq!(errors, "");
+    assert!(lines[0].starts_with("drr "), "{lines:?}");
+    assert!(lines[1].contains("json_serializable 6."), "{lines:?}");
+    assert!(lines[3].starts_with("✓ Read "), "{lines:?}");
+    assert_eq!(lines[4], "✓ Analyzed 2 libraries");
+    assert_eq!(lines[5], "✓ Generated 2 libraries");
+    assert_eq!(
+        lines[6..],
+        [
+            "",
+            "  + lib/a.g.dart",
+            "  + lib/b.g.dart",
+            "",
+            "✓ 2 files written"
+        ]
+    );
+
+    assert_eq!(run(&["build"]).0, ["✓ Up to date · 2 files"]);
+    assert_eq!(run(&["build", "--quiet"]), (Vec::new(), String::new()));
+    fs::write(package.join("lib/b.g.dart"), "").unwrap();
+    fs::remove_file(package.join("lib/a.g.dart")).unwrap();
+    let list = ["", "  + lib/a.g.dart", "  ~ lib/b.g.dart", ""];
+    let (lines, _) = run(&["check"]);
+    assert_eq!(lines[..4], list);
+    assert_eq!(lines[4..], ["✗ 1 differ, 1 missing"]);
+    let (lines, _) = run(&["build"]);
+    assert_eq!(lines[..4], list);
+    assert_eq!(lines[4..], ["✓ 1 changed, 1 new"]);
 }

@@ -1,14 +1,17 @@
 //! `drr`: generates Dart code without `build_runner`.
 
+mod log;
+
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::time::Instant;
 
 use anyhow::{Context, Result, bail};
 use clap::{Args, Parser, Subcommand};
-use drr_core::generator::Generator;
+use drr_core::generator::{Generator, SHARED_EXTENSION};
 use drr_core::output;
 use drr_core::package::Package;
+
+use log::{Change, Level, Log, Summary};
 
 #[derive(Parser)]
 #[command(version, about)]
@@ -45,6 +48,12 @@ struct Options {
     /// The outputs must be the same.
     #[arg(long)]
     no_cache: bool,
+    /// Print all files that changed, and which took the longest.
+    #[arg(short, long)]
+    verbose: bool,
+    /// Print only problems.
+    #[arg(short, long, conflicts_with = "verbose")]
+    quiet: bool,
 }
 
 fn main() -> ExitCode {
@@ -57,7 +66,7 @@ fn main() -> ExitCode {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
         Err(e) => {
-            eprintln!("error: {e:#}");
+            log::fatal(&format!("{e:#}"));
             ExitCode::FAILURE
         }
     }
@@ -80,9 +89,14 @@ fn generators(package: &Package) -> Result<Vec<Box<dyn Generator>>> {
 
 /// Returns whether everything succeeded.
 fn run(options: &Options, check: bool) -> Result<bool> {
-    let start = Instant::now();
     let package = Package::load(&options.package)?;
     let generators = generators(&package)?;
+    let level = match (options.quiet, options.verbose) {
+        (true, _) => Level::Quiet,
+        (_, true) => Level::Verbose,
+        _ => Level::Normal,
+    };
+    let log = Log::new(level, check, &title(&package));
     let sdk = match &options.sdk {
         Some(sdk) => std::fs::canonicalize(sdk)
             .with_context(|| format!("no Dart SDK at {}", sdk.display()))?,
@@ -106,42 +120,62 @@ fn run(options: &Options, check: bool) -> Result<bool> {
         is_selected: &is_selected,
         cache: cache_folder(&package.root).filter(|_| !options.no_cache),
         complete: options.no_cache,
+        progress: &|p| log.progress(p),
     };
     let results = drr_core::run::run(&package, &generators, &run_options)?;
 
-    let (mut generated, mut changed, mut failed) = (0, 0, 0);
+    let mut summary = Summary::default();
+    let mut counts = [0; GENERATORS.len()];
     for (output, result) in results {
+        let result = result.and_then(|content| {
+            let Some(content) = content else {
+                return Ok(None);
+            };
+            let change = apply(&target.join(&output), &content, check)?;
+            // Only `.g.dart` files can have parts of several generators.
+            let is_shared = output.ends_with(SHARED_EXTENSION);
+            for (count, (_, _, mark)) in counts.iter_mut().zip(GENERATORS) {
+                *count += usize::from(if mark.starts_with('.') {
+                    output.ends_with(mark)
+                } else {
+                    is_shared && content.contains(&format!("\n// {mark}\n"))
+                });
+            }
+            Ok(Some(change))
+        });
         match result {
-            Err(e) => {
-                failed += 1;
-                eprintln!("error: {output}: {e:#}");
-            }
+            Err(e) => summary.failed.push((output, format!("{e:#}"))),
             Ok(None) => {}
-            Ok(Some(content)) => {
-                generated += 1;
-                match apply(&target.join(&output), &content, check) {
-                    Ok(false) => {}
-                    Ok(true) => {
-                        changed += 1;
-                        if check {
-                            eprintln!("differs: {output}");
-                        }
-                    }
-                    // The other files can still be written.
-                    Err(e) => {
-                        failed += 1;
-                        eprintln!("error: {output}: {e:#}");
-                    }
-                }
-            }
+            Ok(Some(change)) => summary.files.push((output, change)),
         }
     }
-    let verb = if check { "differ" } else { "written" };
-    println!(
-        "{generated} outputs, {changed} {verb}, {failed} failed in {:.2}s",
-        start.elapsed().as_secs_f64()
-    );
-    Ok(failed == 0 && !(check && changed > 0))
+    let names = GENERATORS.iter().map(|g| g.0).zip(counts);
+    summary.generators = names.filter(|g| g.1 > 0).collect();
+    let is_ok =
+        summary.failed.is_empty() && !(check && summary.files.iter().any(|f| f.1 != Change::Same));
+    log.finish(&summary, &package.root.to_string_lossy());
+    Ok(is_ok)
+}
+
+/// The name of each generator, its package, and how to know its code: the end
+/// of the file name, or the header of its part of a file.
+const GENERATORS: [(&str, &str, &str); 4] = [
+    ("freezed", "freezed", ".freezed.dart"),
+    ("json", "json_serializable", "JsonSerializableGenerator"),
+    ("retrofit", "retrofit_generator", "RetrofitGenerator"),
+    ("envied", "envied_generator", "EnviedGenerator"),
+];
+
+/// What runs, and for which package.
+fn title(package: &Package) -> [String; 2] {
+    let version = |(_, name, _): &(&str, &str, &str)| {
+        Some(format!("{name} {}", package.locked_version(name)?))
+    };
+    let versions: Vec<String> = GENERATORS.iter().filter_map(version).collect();
+    [
+        format!("drr {} · {}", env!("CARGO_PKG_VERSION"), package.name),
+        versions.join(" · "),
+    ]
 }
 
 /// The folder for the cache of the package at [root], outside of the package.
@@ -168,10 +202,16 @@ fn cache_folder(root: &Path) -> Option<PathBuf> {
     Some(all.join(format!("{id}_{hash}")))
 }
 
-/// Returns whether the file on disk is (or was) different.
-fn apply(path: &Path, content: &str, check: bool) -> Result<bool> {
-    if check {
-        return Ok(!std::fs::read(path).is_ok_and(|old| old == content.as_bytes()));
+/// Writes the file if it is different, unless this is only a [check].
+fn apply(path: &Path, content: &str, check: bool) -> Result<Change> {
+    let change = match std::fs::read(path) {
+        Ok(old) if old == content.as_bytes() => return Ok(Change::Same),
+        Ok(_) => Change::Changed,
+        Err(_) if path.exists() => Change::Changed,
+        Err(_) => Change::New,
+    };
+    if !check {
+        output::write_if_changed(path, content)?;
     }
-    output::write_if_changed(path, content)
+    Ok(change)
 }

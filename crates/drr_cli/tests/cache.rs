@@ -248,7 +248,7 @@ fn an_import_prefix_hides_a_type() {
     test.write("nothing.dart", "class Nothing {}\n");
     let base = format!("import 'nothing.dart' as Id;\n{BASE}");
     let output = test.changes("base.dart", &base);
-    assert!(output.starts_with("error"), "{output}");
+    assert!(output.starts_with("✗ "), "{output}");
 }
 
 #[test]
@@ -438,6 +438,6 @@ fn a_file_that_cannot_be_written() {
         .unwrap();
     assert!(!result.status.success());
     let error = String::from_utf8_lossy(&result.stderr);
-    assert!(error.contains("error: lib/b.g.dart"), "{error}");
+    assert!(error.contains("✗ lib/b.g.dart"), "{error}");
     assert!(output.join("lib/a.g.dart").is_file() && output.join("lib/c.g.dart").is_file());
 }

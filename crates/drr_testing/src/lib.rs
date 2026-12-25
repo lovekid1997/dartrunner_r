@@ -81,6 +81,7 @@ fn generate_with(
         target,
         is_selected: &|_| true,
         cache: None,
+        progress: &|_| {},
         complete,
     };
     run(&package, &generators, &options).unwrap()
