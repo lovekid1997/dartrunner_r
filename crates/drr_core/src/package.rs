@@ -31,14 +31,9 @@ const PORTED_SHARED: &[&str] = &[
     "retrofit_generator",
 ];
 
-/// The option of `dartrunner_r` in `pubspec.yaml` for packages without
-/// `build_runner`.
-const ORDER_OPTION: &str = "freezed_before_retrofit";
-
 pub struct Package {
     pub root: PathBuf,
     pub name: String,
-    pubspec: Value,
     lock: Value,
     build: Value,
     /// The texts of these three files.
@@ -170,7 +165,6 @@ impl Package {
         let (lock_text, lock) = read_yaml(&root.join("pubspec.lock"))?;
         Ok(Package {
             name,
-            pubspec,
             lock,
             texts: [pubspec_text, lock_text, build_text],
             sources: Sources::from_yaml(&build)?,
@@ -220,27 +214,14 @@ impl Package {
 
     /// Whether freezed runs before retrofit_generator, as in the locked
     /// `build_runner`. Without one, the order is that of the current
-    /// `build_runner`, unless `pubspec.yaml` has
-    ///
-    /// ```yaml
-    /// dartrunner_r:
-    ///   freezed_before_retrofit: true
-    /// ```
-    pub fn freezed_runs_first(&self) -> Result<bool> {
-        let option = &self.pubspec["dartrunner_r"][ORDER_OPTION];
-        if self.locked_version("build_runner").is_some() {
-            // Before 2.4.4, the order came from the traversal in `graphs`: it
-            // was alphabetical until 2.3.0, then reversed. json_serializable
-            // must run after freezed, and so moves freezed to the front.
-            return Ok(self.is_older("build_runner", [2, 4, 4])
-                && (self.is_older("graphs", [2, 3, 0])
-                    || self.locked_version("json_serializable").is_some()));
-        }
-        match option {
-            Value::Null => Ok(false),
-            Value::Bool(first) => Ok(*first),
-            _ => bail!("pubspec.yaml: `{ORDER_OPTION}` must be true or false"),
-        }
+    /// `build_runner`.
+    pub fn freezed_runs_first(&self) -> bool {
+        // Before 2.4.4, the order came from the traversal in `graphs`: it was
+        // alphabetical until 2.3.0, then reversed. json_serializable must run
+        // after freezed, and so moves freezed to the front.
+        self.is_older("build_runner", [2, 4, 4])
+            && (self.is_older("graphs", [2, 3, 0])
+                || self.locked_version("json_serializable").is_some())
     }
 
     /// The builders of dependencies that write shared parts and that are not
@@ -430,7 +411,7 @@ impl Package {
 mod tests {
     use super::*;
 
-    fn package(versions: &[(&str, &str)], pubspec: &str) -> Package {
+    fn package(versions: &[(&str, &str)]) -> Package {
         let mut lock = "packages:\n".to_owned();
         for (name, version) in versions {
             lock.push_str(&format!("  {name}:\n    version: \"{version}\"\n"));
@@ -438,7 +419,6 @@ mod tests {
         Package {
             root: PathBuf::new(),
             name: String::new(),
-            pubspec: serde_yaml_ng::from_str(pubspec).unwrap(),
             lock: serde_yaml_ng::from_str(&lock).unwrap(),
             build: Value::Null,
             texts: Default::default(),
@@ -448,7 +428,7 @@ mod tests {
 
     #[test]
     fn builder_order() {
-        let first = |v: &[(&str, &str)]| package(v, "").freezed_runs_first().unwrap();
+        let first = |v: &[(&str, &str)]| package(v).freezed_runs_first();
         let json = ("json_serializable", "6.5.4");
         assert!(first(&[("build_runner", "2.3.3"), ("graphs", "2.2.0")]));
         assert!(first(&[
@@ -462,24 +442,13 @@ mod tests {
             ("graphs", "2.2.0"),
             json
         ]));
-    }
-
-    #[test]
-    fn builder_order_without_build_runner() {
-        let order = |lock: &[(&str, &str)], text: &str| package(lock, text).freezed_runs_first();
-        let option = |value: &str| format!("dartrunner_r:\n  {ORDER_OPTION}: {value}\n");
-        assert!(!order(&[], "").unwrap());
-        assert!(order(&[], &option("true")).unwrap());
-        assert!(!order(&[], &option("false")).unwrap());
-        assert!(order(&[], &option("yes please")).is_err());
-        // The real order of an installed `build_runner` counts more.
-        let new = [("build_runner", "2.4.9")];
-        assert!(!order(&new, &option("true")).unwrap());
+        // Without `build_runner`.
+        assert!(!first(&[("graphs", "2.2.0"), json]));
     }
 
     #[test]
     fn part_of_name() {
-        let toolchain = |v: &[(&str, &str)]| package(v, "").toolchain(false);
+        let toolchain = |v: &[(&str, &str)]| package(v).toolchain(false);
         assert!(toolchain(&[("source_gen", "1.2.6")]).part_of_name);
         assert!(!toolchain(&[("source_gen", "1.3.1")]).part_of_name);
         assert!(!toolchain(&[("source_gen", "1.10.0")]).part_of_name);

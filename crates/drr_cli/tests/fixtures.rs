@@ -237,11 +237,15 @@ fn without_build_runner_the_order_is_the_current_one() {
     empty_copy("retrofit_7_0", &package);
     let lock = package.join("pubspec.lock");
     let text = fs::read_to_string(&lock).unwrap();
-    fs::write(
-        &lock,
-        text.replace("  build_runner:\n", "  not_build_runner:\n"),
-    )
-    .unwrap();
+    let without = text.replace("  build_runner:\n", "  not_build_runner:\n");
+    let older = |package: &str, version: &str, text: &str| {
+        let (start, rest) = text.split_once(&format!("\n  {package}:\n")).unwrap();
+        let (entry, end) = rest.split_once("version: \"").unwrap();
+        let end = end.split_once('"').unwrap().1;
+        format!("{start}\n  {package}:\n{entry}version: \"{version}\"{end}")
+    };
+    let old = older("graphs", "2.2.0", &older("build_runner", "2.3.3", &text));
+    fs::write(&lock, &without).unwrap();
     let api = |body: &str| {
         format!(
             "import 'package:dio/dio.dart';\nimport 'package:retrofit/retrofit.dart';\n\
@@ -269,19 +273,13 @@ fn without_build_runner_the_order_is_the_current_one() {
     );
 
     fs::write(&source, api("@POST('/') Future<void> m(@Body() A a);")).unwrap();
-    let (error, default) = run(&[]);
-    assert!(error.is_empty(), "{error}");
-    let pubspec = package.join("pubspec.yaml");
-    let text = fs::read_to_string(&pubspec).unwrap();
-    let mut outputs = Vec::new();
-    for value in ["true", "false"] {
-        let option = format!("{text}\ndartrunner_r:\n  freezed_before_retrofit: {value}\n");
-        fs::write(&pubspec, option).unwrap();
+    let [removed, current, old] = [&without, &text, &old].map(|text| {
+        fs::write(&lock, text).unwrap();
         let (error, output) = run(&[]);
         assert!(error.is_empty(), "{error}");
         assert_eq!(output, { run(&["--no-cache"]).1 });
-        outputs.push(output);
-    }
-    assert_ne!(outputs[0], outputs[1]);
-    assert_eq!(default, outputs[1]);
+        output
+    });
+    assert_eq!(removed, current);
+    assert_ne!(removed, old);
 }

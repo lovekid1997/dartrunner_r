@@ -434,7 +434,7 @@ dependencies = [
 
 [[package]]
 name = "drr_cli"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "anyhow",
  "clap",
@@ -449,7 +449,7 @@ dependencies = [
 
 [[package]]
 name = "drr_core"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "anyhow",
  "dartr_ast",
@@ -471,7 +471,7 @@ dependencies = [
 
 [[package]]
 name = "drr_envied"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "anyhow",
  "dartr_element",
@@ -487,7 +487,7 @@ dependencies = [
 
 [[package]]
 name = "drr_freezed"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "anyhow",
  "dartr_ast",
@@ -504,7 +504,7 @@ dependencies = [
 
 [[package]]
 name = "drr_json"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "anyhow",
  "dartr_ast",
@@ -524,7 +524,7 @@ dependencies = [
 
 [[package]]
 name = "drr_retrofit"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "anyhow",
  "dartr_ast",
@@ -538,7 +538,7 @@ dependencies = [
 
 [[package]]
 name = "drr_testing"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "anyhow",
  "drr_core",

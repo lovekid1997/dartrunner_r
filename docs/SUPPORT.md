@@ -133,16 +133,11 @@ Future<void> create(@Body() User user);
 `drr` uses the order of the `build_runner` in `pubspec.lock`. Without one, it
 uses the order of `build_runner` since 2.4.4: retrofit_generator runs first.
 
-Only a project that used an older `build_runner` can see a difference after
-it removes the package. To keep the old code, add this to `pubspec.yaml`:
-
-```yaml
-dartrunner_r:
-  freezed_before_retrofit: true
-```
-
-(With `graphs` 2.3.0 or later, only if the project also used
-json_serializable.)
+So a project that used an older `build_runner` can get other `.g.dart` files
+after it removes the package, as after an update of `build_runner`. dio only
+sends `_data = user` as JSON when the content type is JSON, and cannot tell
+that from a model class. Set it, for example in the `BaseOptions` of dio:
+`contentType: Headers.jsonContentType`.
 
 ## Older build packages
 

@@ -3,6 +3,11 @@
 One program supports several versions of a generator: it reads the version
 from `pubspec.lock`. Each release is a git tag.
 
+## 0.3.3
+
+- Removed the option `freezed_before_retrofit`. The order of freezed and
+  retrofit_generator is always that of `build_runner`.
+
 ## 0.3.2
 
 - Linux on x64 and arm64, with glibc 2.30 or later (Debian 11, Ubuntu 20.04).

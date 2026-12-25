@@ -3,7 +3,7 @@ description: >-
   Generates freezed, retrofit, envied and json_serializable code without
   build_runner. A native program writes the same files as the original
   generators, in seconds.
-version: 0.3.2
+version: 0.3.3
 repository: https://github.com/lovekid1997/dartrunner_r/tree/main/pub
 issue_tracker: https://github.com/lovekid1997/dartrunner_r/issues
 topics:

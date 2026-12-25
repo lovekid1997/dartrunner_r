@@ -90,17 +90,9 @@ The options in `build.yaml` are used, as with `build_runner`.
 
 ## Removing build_runner
 
-Run `check` before and after you remove `build_runner`: nothing should differ.
-
-One case can: a project that used `build_runner` older than 2.4.4 with freezed
-classes as the `@Body()` of retrofit. There, freezed ran before
-retrofit_generator, and newer versions run it after. Without `build_runner`,
-the newer order is used. To keep the old code, add to `pubspec.yaml`:
-
-```yaml
-dartrunner_r:
-  freezed_before_retrofit: true
-```
+Run `check` before and after you remove `build_runner`: the files should be the
+same. After a `build_runner` older than 2.4.4, the request bodies of retrofit
+[can differ](https://github.com/lovekid1997/dartrunner_r/blob/main/docs/SUPPORT.md#without-build_runner).
 
 ## Cache
 

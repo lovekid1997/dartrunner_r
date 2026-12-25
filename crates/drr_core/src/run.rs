@@ -76,7 +76,7 @@ pub fn run(
         package,
         generators,
         options,
-        toolchain: package.toolchain(package.freezed_runs_first()?),
+        toolchain: package.toolchain(package.freezed_runs_first()),
         combining: if has_shared {
             Combining::from_yaml(
                 &package

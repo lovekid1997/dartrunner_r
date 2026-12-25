@@ -1,4 +1,4 @@
-# dartrunnerR
+# dartrunner_r
 
 Generates Dart code without `build_runner`. The generators are ported to Rust
 and write the same files as the originals. The program is `drr`.
