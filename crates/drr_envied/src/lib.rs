@@ -1,0 +1,343 @@
+//! Port of envied_generator, versions 0.3.0+1 to 1.1.1.
+//!
+//! No error message contains a value of the environment.
+
+mod dart;
+mod env_file;
+mod field;
+mod keys;
+
+use std::path::Path;
+
+use anyhow::{Context, Result, anyhow, bail};
+use dartr_element::{EId, InterfaceElement, Tag};
+use dartr_resolver::element_metadata::element_annotations;
+use dartr_typesystem::TypeExt;
+use drr_core::constants::{Constants, Value, is_instance, peek, peek_string};
+use drr_core::element::annotated_classes;
+use drr_core::generator::{Generator, Input, Kind};
+use drr_core::output;
+use drr_core::package::{BuilderConfig, Package, Toolchain};
+use serde_yaml_ng::{Mapping, Value as Yaml};
+
+use env_file::{Env, EnvVal};
+use field::Field;
+use keys::Keys;
+
+/// The versions of `package:envied_generator` that this crate ports.
+///
+/// The modules name the source of 1.1.1; what older versions do differently is
+/// marked where it happens.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Version {
+    /// 0.3.0+1. Writes lines of text and does not escape values. 0.3.0 itself
+    /// has a wrong `build.yaml` and never writes a `.g.dart` file.
+    V0_3_1,
+    V0_5_0,
+    /// `Uri`, `DateTime`, enums, obfuscated numbers, `useConstantCase`.
+    V0_5_2,
+    /// Options in `build.yaml`.
+    V0_5_3,
+    /// `interpolate` and `rawString`. A value with `=` is an error.
+    V0_5_4,
+    V0_5_4_1,
+    /// `randomSeed`.
+    V1_0_0,
+    /// Several `@Envied` on a class, `environment`.
+    V1_0_1,
+    /// The classes of several `@Envied` implement the annotated class.
+    V1_1_1,
+}
+
+pub const VERSIONS: &[(&str, Version)] = &[
+    ("0.3.0+1", Version::V0_3_1),
+    ("0.3.0+2", Version::V0_3_1),
+    ("0.3.0+3", Version::V0_3_1),
+    ("0.5.0", Version::V0_5_0),
+    ("0.5.1", Version::V0_5_0),
+    ("0.5.2", Version::V0_5_2),
+    ("0.5.3", Version::V0_5_3),
+    ("0.5.4", Version::V0_5_4),
+    ("0.5.4+1", Version::V0_5_4_1),
+    ("1.0.0", Version::V1_0_0),
+    ("1.0.1", Version::V1_0_1),
+    ("1.1.0", Version::V1_0_1),
+    ("1.1.1", Version::V1_1_1),
+];
+
+const FILE: &str = "src/envied_base.dart";
+const URI: &str = "package:envied/src/envied_base.dart";
+
+/// The options of the builder in `build.yaml`.
+#[derive(Clone, Debug)]
+pub struct Config {
+    version: Version,
+    path: Option<String>,
+    is_override: bool,
+}
+
+impl Config {
+    pub fn from_yaml(options: &Mapping, version: Version) -> Result<Config> {
+        let mut config = Config {
+            version,
+            path: None,
+            is_override: false,
+        };
+        if version < Version::V0_5_3 {
+            return Ok(config);
+        }
+        for (key, value) in options {
+            match (key.as_str(), value) {
+                (Some("path" | "override"), Yaml::Null) => {}
+                (Some("path"), Yaml::String(path)) => config.path = Some(path.clone()),
+                (Some("override"), Yaml::Bool(value)) => config.is_override = *value,
+                _ => bail!("build.yaml: wrong option of envied_generator: {key:?}"),
+            }
+        }
+        Ok(config)
+    }
+
+    /// The path that replaces the path of every annotation.
+    fn path_override(&self) -> Option<&str> {
+        let path = self.path.as_deref().filter(|p| !p.is_empty());
+        path.filter(|_| self.is_override)
+    }
+}
+
+/// The generator, when [package] uses envied_generator.
+pub fn load(package: &Package) -> Result<Option<Box<dyn Generator>>> {
+    let name = "envied_generator";
+    if package.locked_version(name).is_none() {
+        return Ok(None);
+    }
+    let version = package.require_version(name, VERSIONS)?;
+    let builder = package.builder_config(name, "envied")?;
+    let config = Config::from_yaml(&builder.options, version)?;
+    Ok(Some(Box::new(EnviedGenerator { builder, config })))
+}
+
+struct EnviedGenerator {
+    builder: BuilderConfig,
+    config: Config,
+}
+
+impl Generator for EnviedGenerator {
+    fn builder(&self) -> &BuilderConfig {
+        &self.builder
+    }
+
+    fn kind(&self) -> Kind {
+        Kind::Shared("envied")
+    }
+
+    fn annotations(&self) -> &'static [&'static str] {
+        &["Envied("]
+    }
+
+    fn sees_freezed(&self, _: Toolchain) -> bool {
+        false
+    }
+
+    /// The keys of obfuscated values are random, so every run would give
+    /// another file. An existing file is up to date when its own keys give
+    /// the same code again. Otherwise all keys are new.
+    fn generate(&self, input: &Input<'_, '_>) -> Result<Option<String>> {
+        let classes =
+            annotated_classes(input.ctx, input.library.element, "envied", FILE, "Envied")?;
+        if classes.is_empty() {
+            return Ok(None);
+        }
+        input.reads_more();
+        input.with_constants(|constants| {
+            let with = |keys: &mut Keys| {
+                generate_with(constants, &classes, input.root, &self.config, keys)
+            };
+            if let Some(existing) = input.existing {
+                let output = with(&mut Keys::existing(existing))?;
+                if let Some(output) = output.filter(|o| existing.contains(o.trim())) {
+                    return Ok(Some(output));
+                }
+            }
+            with(&mut Keys::Secure)?
+                .context("no keys for an obfuscated value")
+                .map(Some)
+        })
+    }
+}
+
+/// `None`: [keys] has no key for a value. `.env` paths are relative to
+/// [root].
+fn generate_with(
+    constants: &Constants<'_>,
+    classes: &[EId<InterfaceElement>],
+    root: &Path,
+    config: &Config,
+    keys: &mut Keys,
+) -> Result<Option<String>> {
+    let ctx = &constants.ctx();
+    let mut outputs: Vec<String> = Vec::new();
+    for &class in classes {
+        let name = ctx.element_name(class.raw()).unwrap_or_default();
+        let output = generate_class(constants, class, name, root, config, keys)
+            .with_context(|| format!("class {name}"))?;
+        let Some(output) = output else {
+            return Ok(None);
+        };
+        if !outputs.contains(&output) {
+            outputs.push(output);
+        }
+    }
+    // The error of the formatter quotes the code, which has the values.
+    output::shared_part("EnviedGenerator", &outputs.join("\n\n"))
+        .map(Some)
+        .map_err(|_| {
+            anyhow!("the generated code does not parse: a value has characters that need escaping")
+        })
+}
+
+/// The arguments of `@Envied`.
+struct Envied {
+    version: Version,
+    path: String,
+    require_env_file: bool,
+    name: Option<String>,
+    random_seed: Option<i64>,
+    obfuscate: bool,
+    allow_optional_fields: bool,
+    environment: bool,
+    use_constant_case: bool,
+    interpolate: bool,
+    raw_strings: bool,
+}
+
+/// A boolean field of an annotation. `None` when it is null.
+fn flag(annotation: &Value, name: &str) -> Result<Option<bool>> {
+    peek(annotation, name)
+        .map(|v| {
+            v.to_bool_value()
+                .with_context(|| format!("`{name}` of an annotation is not a boolean"))
+        })
+        .transpose()
+}
+
+fn seed(annotation: &Value) -> Result<Option<i64>> {
+    peek(annotation, "randomSeed")
+        .map(|v| v.to_int_value().context("`randomSeed` is not an integer"))
+        .transpose()
+}
+
+impl Envied {
+    fn read(annotation: &Value, config: &Config) -> Result<Envied> {
+        let version = config.version;
+        let is_set = |name: &str| flag(annotation, name).map(|v| v.unwrap_or(false));
+        let path = match config.path_override() {
+            Some(path) => path.to_owned(),
+            None => peek_string(annotation, "path")?.context("@Envied without a path")?,
+        };
+        Ok(Envied {
+            version,
+            path,
+            require_env_file: is_set("requireEnvFile")?,
+            name: peek_string(annotation, "name")?,
+            random_seed: seed(annotation)?,
+            obfuscate: is_set("obfuscate")?,
+            allow_optional_fields: is_set("allowOptionalFields")?,
+            environment: version >= Version::V1_0_1 && is_set("environment")?,
+            use_constant_case: version >= Version::V0_5_2 && is_set("useConstantCase")?,
+            interpolate: version < Version::V0_5_4 || is_set("interpolate")?,
+            raw_strings: version >= Version::V0_5_4 && is_set("rawStrings")?,
+        })
+    }
+}
+
+/// `generateForAnnotatedElement`.
+fn generate_class(
+    constants: &Constants<'_>,
+    class: EId<InterfaceElement>,
+    class_name: &str,
+    root: &Path,
+    config: &Config,
+    keys: &mut Keys,
+) -> Result<Option<String>> {
+    let ctx = &constants.ctx();
+    let values = constants.annotations(class.raw())?;
+    let references = element_annotations(ctx, class.raw(), None);
+    if references.len() != values.len() {
+        bail!("cannot match the annotations with their values");
+    }
+    let mut generated_from = None;
+    let mut annotations = Vec::new();
+    for (value, reference) in values.iter().zip(&references) {
+        if !is_instance(ctx, value, URI, "Envied") {
+            continue;
+        }
+        let envied = Envied::read(value, config)?;
+        generated_from.get_or_insert_with(|| envied.path.clone());
+        if config.version < Version::V1_0_1 {
+            annotations.push(envied);
+            break;
+        }
+        // Only calls: the constant `@envied` generates no class.
+        // And only of the class itself, not of a subclass.
+        let is_call = reference.element.is_some_and(|e| {
+            let class = ctx.element_data(e).and_then(|d| d.enclosing);
+            e.tag() == Tag::Constructor && class.and_then(|c| ctx.element_name(c)) == Some("Envied")
+        });
+        if is_call {
+            annotations.push(envied);
+        }
+    }
+    let is_multiple = annotations.len() > 1 && config.version >= Version::V1_1_1;
+    let mut out = String::new();
+    if config.version >= Version::V0_5_2 {
+        out.push_str("// coverage:ignore-file\n// ignore_for_file: type=lint\n");
+    }
+    if config.version >= Version::V1_0_1 {
+        let path = generated_from.context("@Envied has no value")?;
+        out.push_str(&format!("// generated_from: {path}\n"));
+    }
+    for envied in &annotations {
+        let env = Env::load(&root.join(&envied.path), config.version)?;
+        if env.is_none() && envied.require_env_file {
+            bail!(
+                "Environment variable file doesn't exist at `{}`.",
+                envied.path
+            );
+        }
+        let env = env.unwrap_or_default();
+        out.push_str(&format!(
+            "{} _{}{} {{",
+            if config.version >= Version::V0_5_0 {
+                "final class"
+            } else {
+                "class"
+            },
+            envied.name.as_deref().unwrap_or(class_name),
+            if is_multiple {
+                format!(" implements {class_name}")
+            } else {
+                String::new()
+            },
+        ));
+        for &element in &ctx.interface(class).fields {
+            let name = ctx.element_name(element.raw()).unwrap_or_default();
+            let annotation = constants
+                .annotations(element.raw())?
+                .into_iter()
+                .find(|a| is_instance(ctx, a, URI, "EnviedField"));
+            let Some(annotation) = annotation else {
+                continue;
+            };
+            let ty = dartr_link::dump::variable_type(ctx, element.upcast());
+            let code = Field::read(ctx, name, ty, &annotation, envied, &env, is_multiple)
+                .and_then(|f| f.generate(keys))
+                .with_context(|| format!("field {name}"))?;
+            let Some(code) = code else {
+                return Ok(None);
+            };
+            out.push_str(&code);
+        }
+        out.push_str(" }\n\n");
+    }
+    Ok(Some(out.trim().to_owned()))
+}

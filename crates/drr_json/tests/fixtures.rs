@@ -1,0 +1,251 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use drr_testing::{compare, empty_copy, error_of, generate};
+
+#[test]
+fn json_6_5() {
+    compare("json_6_5", ".g.dart", &[drr_json::load], &[]);
+}
+
+#[test]
+fn json_6_9() {
+    compare("json_6_9", ".g.dart", &[drr_json::load], &[]);
+}
+
+#[test]
+fn json_options() {
+    compare("json_options", ".g.dart", &[drr_json::load], &[]);
+}
+
+/// Code that `drr` must refuse on [fixture], with a part of the message.
+fn refused(fixture: &str, cases: &[(&str, &str)]) {
+    refused_in(&empty_package(fixture, fixture), cases);
+}
+
+fn empty_package(fixture: &str, name: &str) -> PathBuf {
+    let package = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("refused_{name}"));
+    empty_copy(fixture, &package);
+    package
+}
+
+fn refused_in(package: &Path, cases: &[(&str, &str)]) {
+    for (i, (code, _)) in cases.iter().enumerate() {
+        let name = format!("case_{i}");
+        let source = format!(
+            "import 'package:json_annotation/json_annotation.dart';\n\
+             part '{name}.g.dart';\n{code}\n"
+        );
+        fs::write(package.join(format!("lib/{name}.dart")), source).unwrap();
+    }
+    let results = generate(package, package, &[drr_json::load]);
+    for (i, (code, message)) in cases.iter().enumerate() {
+        let error = error_of(&results, &format!("lib/case_{i}.g.dart"));
+        assert!(error.contains(message), "{code}: {error}");
+    }
+}
+
+#[test]
+fn unsupported_code_is_refused() {
+    refused(
+        "json_6_9",
+        &[
+            (
+                "@JsonSerializable() enum E { a }",
+                "can only be used on classes",
+            ),
+            (
+                "@JsonEnum() class C {}",
+                "can only be used on enum elements",
+            ),
+            (
+                "@JsonSerializable() class C { C._(); }",
+                "has no default constructor",
+            ),
+            (
+                "@JsonSerializable(constructor: 'x') class C {}",
+                "does not have a constructor with the name `x`",
+            ),
+            (
+                "@JsonSerializable() class C { final int _a; C(this._a); }",
+                "Cannot populate the required constructor argument: _a. It is assigned to a private",
+            ),
+            (
+                "@JsonSerializable() class C { int? a; @JsonKey(name: 'a') int? b; }",
+                "More than one field has the JSON key",
+            ),
+            (
+                "@JsonSerializable() class C { Stream<int>? a; }",
+                "is not supported",
+            ),
+            (
+                "@JsonSerializable() class C { Missing? a; }",
+                "is not supported",
+            ),
+            (
+                "@JsonSerializable() class C<T> { T? a; }",
+                "is not supported",
+            ),
+            (
+                "@JsonSerializable() class C { Map<bool, int>? a; }",
+                "Map keys must be one of",
+            ),
+            (
+                "@JsonSerializable() class C { Map<int?, int>? a; }",
+                "Map keys must be one of",
+            ),
+            (
+                "@JsonSerializable() class C { @JsonKey(defaultValue: Object()) Object? a; }",
+                "must be a literal",
+            ),
+            (
+                "@JsonSerializable() class C { @JsonKey(disallowNullValue: true, includeIfNull: true) int? a; }",
+                "Cannot set both",
+            ),
+            (
+                "@JsonSerializable() class C { @JsonKey(ignore: true, includeToJson: true) int? a; }",
+                "Cannot use both",
+            ),
+            (
+                "enum E { x } @JsonSerializable() class C { @JsonKey(unknownEnumValue: JsonKey.nullForUndefinedEnumValue) late E a; }",
+                "unless the field is nullable",
+            ),
+            (
+                "enum E { x } @JsonSerializable() class C { @JsonKey(defaultValue: JsonKey.nullForUndefinedEnumValue) E? a; }",
+                "cannot be used with `JsonKey.defaultValue`",
+            ),
+            (
+                "enum E { x } enum F { y } @JsonSerializable() class C { @JsonKey(unknownEnumValue: F.y) E? a; }",
+                "but the provided value is of type",
+            ),
+            (
+                "enum E { x } @JsonSerializable() class C { @JsonKey(unknownEnumValue: E.x) int? a; }",
+                "can only be set on fields of type enum",
+            ),
+            (
+                "@JsonEnum(valueField: 'no', alwaysCreate: true) enum E { x }",
+                "not a valid, instance field",
+            ),
+            (
+                "@JsonEnum(valueField: 'd', alwaysCreate: true) enum E { x(1.5); final double d; const E(this.d); }",
+                "does not have a type of String, int, or null",
+            ),
+            (
+                "enum E { @JsonValue(1.5) x } @JsonSerializable() class C { E? a; }",
+                "does not have a value of type",
+            ),
+            (
+                "int f() => 0; @JsonSerializable() class C { @JsonKey(fromJson: f) int? a; }",
+                "must have one positional parameter",
+            ),
+            (
+                "String f(int v) => ''; @JsonSerializable() class C { @JsonKey(fromJson: f) int? a; }",
+                "is not compatible with field type",
+            ),
+            (
+                "int f(String v) => 0; @JsonSerializable() class C { @JsonKey(toJson: f) int? a; }",
+                "is not compatible with field type",
+            ),
+            (
+                "class K implements JsonConverter<int, int> { const K(); int fromJson(int j) => j; int toJson(int o) => o; }\n\
+                 class L extends K { const L(); }\n\
+                 @JsonSerializable() class C { @K() @L() int? a; }",
+                "more than one matching converter",
+            ),
+            (
+                "class K implements JsonConverter<int, int> { const K(int x); int fromJson(int j) => j; int toJson(int o) => o; }\n\
+                 @JsonSerializable() class C { @K(1) int? a; }",
+                "constructor arguments are not supported",
+            ),
+            (
+                "class K implements JsonConverter<int, int> { const K(); static const one = K(); int fromJson(int j) => j; int toJson(int o) => o; }\n\
+                 @JsonSerializable() class C { @K() int? a; }",
+                "constant of its own type",
+            ),
+            (
+                "class K implements JsonConverter<int, int> { const K._(); int fromJson(int j) => j; int toJson(int o) => o; }\n\
+                 const k = K._();\n\
+                 @JsonSerializable(converters: [k]) class C { int? a; }",
+                "private constructor",
+            ),
+            (
+                "class F { F.fromJson(); } @JsonSerializable(createToJson: false) class C { F? a; }",
+                "Found a constructor with 0 parameters",
+            ),
+            (
+                "class F { F.fromJson(int a, int b); } @JsonSerializable(createToJson: false) class C { F? a; }",
+                "The only extra parameters allowed",
+            ),
+            (
+                "class F { int toJson(int a) => a; } @JsonSerializable(createFactory: false) class C { F? a; }",
+                "Object Function(T) toJsonT",
+            ),
+            (
+                "int f(int a, int b) => 0; @JsonSerializable() class C { @JsonKey(fromJson: f) int? a; }",
+                "must have one positional parameter",
+            ),
+            (
+                "class F<T> { F(); F.fromJson(Map m, T Function(Object?) other); }\n\
+                 @JsonSerializable(createToJson: false) class C { F<int>? a; }",
+                "The only extra parameters allowed",
+            ),
+            (
+                "class F<T> { Map toJson(Object? Function(T) other) => {}; }\n\
+                 @JsonSerializable(createFactory: false) class C { F<int>? a; }",
+                "Object Function(T) toJsonT",
+            ),
+            (
+                "@JsonLiteral('missing.json') Object get a => 0;",
+                "cannot read",
+            ),
+            (
+                "@JsonLiteral('/a.json') Object get a => 0;",
+                "must be relative",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn old_versions_refuse_newer_code() {
+    refused(
+        "json_6_5",
+        &[
+            (
+                "@JsonSerializable() class C { @JsonKey(ignore: false) final int _a; C(this._a); }",
+                "assigned to a private field",
+            ),
+            (
+                "@JsonSerializable() class C { (int,)? a; }",
+                "is not supported",
+            ),
+            (
+                "@JsonEnum(valueField: 'index', alwaysCreate: true) enum E { x }",
+                "not a valid, instance field",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn records_are_new_in_6_7() {
+    let package = empty_package("json_6_5", "records");
+    let lock = package.join("pubspec.lock");
+    let text = fs::read_to_string(&lock).unwrap();
+    assert!(text.contains("\"6.5.4\""));
+    fs::write(&lock, text.replace("\"6.5.4\"", "\"6.6.2\"")).unwrap();
+    refused_in(
+        &package,
+        // One class for each direction.
+        &[
+            (
+                "@JsonSerializable(createFactory: false) class C { (int,)? a; }",
+                "is not supported",
+            ),
+            (
+                "@JsonSerializable(createToJson: false) class C { (int,)? a; }",
+                "is not supported",
+            ),
+        ],
+    );
+}

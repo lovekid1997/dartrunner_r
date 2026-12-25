@@ -1,0 +1,25 @@
+#!/bin/sh
+# Refuses to push private information: machine paths, keys, and the terms in
+# local/blocked_terms.txt (one extended regular expression per line). That
+# file is not tracked, because the terms are private too.
+set -eu
+cd "$(git rev-parse --show-toplevel)"
+terms=local/blocked_terms.txt
+if [ ! -s "$terms" ]; then
+  echo "pre-push: $terms is missing or empty" >&2
+  exit 1
+fi
+generic='/Users/[a-z]|/home/[a-z]|BEGIN [A-Z ]*PRIVATE KEY|gh[pousr]_[A-Za-z0-9]{20}|AIza[A-Za-z0-9_-]{30}'
+status=0
+while read -r _ local_sha _ _; do
+  case "$local_sha" in *[!0]*) ;; *) continue ;; esac
+  # Every commit that no remote has yet: file contents, names and messages.
+  for commit in $(git rev-list "$local_sha" --not --remotes); do
+    if git show --format='%an %ae%n%B' "$commit" -- . ':!.githooks/pre-push' |
+      grep -nEi -e "$generic" -f "$terms" >&2; then
+      echo "pre-push: private information in commit $commit" >&2
+      status=1
+    fi
+  done
+done
+exit $status

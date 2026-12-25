@@ -1,0 +1,157 @@
+//! Port of the freezed generator, versions 2.2.0 to 2.5.7.
+//!
+//! Each module names the Dart file that it is ported from. The output is
+//! byte-identical to freezed; see `QUIRKS.md` for behavior that is kept on
+//! purpose.
+
+pub mod config;
+mod copy_with;
+mod model;
+mod parse;
+mod prototypes;
+mod semantic;
+mod templates;
+
+use anyhow::Result;
+use drr_core::constants::Constants;
+use drr_core::generator::{Generator, Input, Kind};
+use drr_core::output;
+use drr_core::package::{BuilderConfig, Package, Toolchain};
+use drr_core::run::FREEZED_EXTENSION;
+
+pub use config::Config;
+
+/// The behaviors of `package:freezed` 2.2.0 to 2.5.7, each named after the
+/// first release that has it. The modules name the source of 2.5.2; what other
+/// releases do differently is marked where it happens.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Version {
+    V2_2_0,
+    V2_3_0,
+    V2_3_1,
+    V2_3_2,
+    V2_3_3,
+    V2_3_4,
+    V2_3_5,
+    V2_4_3,
+    V2_4_6,
+    V2_4_7,
+    V2_4_8,
+    V2_5_0,
+    V2_5_1,
+    V2_5_2,
+    V2_5_3,
+    V2_5_5,
+    V2_5_6,
+}
+
+pub const VERSIONS: &[(&str, Version)] = &[
+    ("2.2.0", Version::V2_2_0),
+    ("2.2.1", Version::V2_2_0),
+    ("2.3.0", Version::V2_3_0),
+    ("2.3.1", Version::V2_3_1),
+    ("2.3.2", Version::V2_3_2),
+    ("2.3.3", Version::V2_3_3),
+    ("2.3.4", Version::V2_3_4),
+    ("2.3.5", Version::V2_3_5),
+    ("2.4.1", Version::V2_3_5),
+    ("2.4.2", Version::V2_3_5),
+    ("2.4.3", Version::V2_4_3),
+    ("2.4.4", Version::V2_4_3),
+    ("2.4.5", Version::V2_4_3),
+    ("2.4.6", Version::V2_4_6),
+    ("2.4.7", Version::V2_4_7),
+    ("2.4.8", Version::V2_4_8),
+    ("2.5.0", Version::V2_5_0),
+    ("2.5.1", Version::V2_5_1),
+    ("2.5.2", Version::V2_5_2),
+    ("2.5.3", Version::V2_5_3),
+    ("2.5.4", Version::V2_5_3),
+    ("2.5.5", Version::V2_5_5),
+    ("2.5.6", Version::V2_5_6),
+    ("2.5.7", Version::V2_5_6),
+];
+
+const HEADER: &str = "// coverage:ignore-file
+// GENERATED CODE - DO NOT MODIFY BY HAND
+// ignore_for_file: type=lint
+// ignore_for_file: unused_element, deprecated_member_use, deprecated_member_use_from_same_package, use_function_type_syntax_for_parameters, unnecessary_const, avoid_init_to_null, invalid_override_different_default_values_named, prefer_expression_function_bodies, annotate_overrides, invalid_annotation_target";
+
+/// The generator, when [package] uses freezed.
+pub fn load(package: &Package) -> Result<Option<Box<dyn Generator>>> {
+    if package.locked_version("freezed").is_none() {
+        return Ok(None);
+    }
+    let version = package.require_version("freezed", VERSIONS)?;
+    let builder = package.builder_config("freezed", "freezed")?;
+    let mut config = Config::from_yaml(&builder.options, version)?;
+    config.invalid_is_dynamic = package.is_older("analyzer", [5, 13, 0]);
+    Ok(Some(Box::new(Freezed { builder, config })))
+}
+
+struct Freezed {
+    builder: BuilderConfig,
+    config: Config,
+}
+
+impl Generator for Freezed {
+    fn builder(&self) -> &BuilderConfig {
+        &self.builder
+    }
+
+    fn kind(&self) -> Kind {
+        Kind::File(FREEZED_EXTENSION)
+    }
+
+    fn annotations(&self) -> &'static [&'static str] {
+        &["freezed", "unfreezed", "Freezed("]
+    }
+
+    fn sees_freezed(&self, _: Toolchain) -> bool {
+        false
+    }
+
+    fn generate(&self, input: &Input<'_, '_>) -> Result<Option<String>> {
+        input.with_constants(|constants| generate(input, constants, &self.config))
+    }
+}
+
+fn generate(
+    input: &Input<'_, '_>,
+    constants: &Constants<'_>,
+    config: &Config,
+) -> Result<Option<String>> {
+    let ctx = &constants.ctx();
+    let parser = parse::Parser::new(ctx, constants, input.library, config);
+    let global = parser.global_data();
+    let classes = parser.parse(global)?;
+    if classes.is_empty() {
+        return Ok(None);
+    }
+    let mut body = String::new();
+    for value in templates::generate_for_all(config.version) {
+        body.push_str(&value);
+        body.push('\n');
+    }
+    for data in &classes {
+        for value in templates::generate_for_data(global, data) {
+            body.push_str(&value);
+            body.push('\n');
+        }
+    }
+    let source = output::part_file(
+        &if config.version >= Version::V2_3_0 {
+            format!("{HEADER}, unnecessary_question_mark")
+        } else {
+            HEADER.to_owned()
+        },
+        input.language_override(),
+        input.part_of,
+        "FreezedGenerator",
+        &body,
+    );
+    if !config.format {
+        return Ok(Some(source));
+    }
+    output::format(&source).map(Some)
+}

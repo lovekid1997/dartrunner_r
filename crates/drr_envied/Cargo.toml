@@ -1,0 +1,20 @@
+[package]
+name = "drr_envied"
+description = "Port of the envied_generator 1.1.1 generator."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+drr_core.workspace = true
+dartr_element.workspace = true
+dartr_link.workspace = true
+dartr_resolver.workspace = true
+dartr_typesystem.workspace = true
+anyhow.workspace = true
+getrandom.workspace = true
+regex.workspace = true
+serde_yaml_ng.workspace = true
+
+[dev-dependencies]
+drr_testing.workspace = true

@@ -1,0 +1,23 @@
+# From https://github.com/orestesgaolin/dartr, crates/dartr_format, at the
+# revision of the other dartr crates. Changed: see README.md.
+[package]
+name = "dartr_format"
+version = "0.1.0"
+edition = "2024"
+license = "BSD-3-Clause"
+description = "Port of the Dart formatter (package:dart_style) on the dartr AST."
+publish = false
+
+[dependencies]
+dartr_syntax = { git = "https://github.com/orestesgaolin/dartr", rev = "f112c9cfd5bc5bf526767d34b01d1836a6d0e93d" }
+dartr_ast = { git = "https://github.com/orestesgaolin/dartr", rev = "f112c9cfd5bc5bf526767d34b01d1836a6d0e93d" }
+dartr_ast_builder = { git = "https://github.com/orestesgaolin/dartr", rev = "f112c9cfd5bc5bf526767d34b01d1836a6d0e93d" }
+dartr_parser = { git = "https://github.com/orestesgaolin/dartr", rev = "f112c9cfd5bc5bf526767d34b01d1836a6d0e93d" }
+dartr_diagnostics = { git = "https://github.com/orestesgaolin/dartr", rev = "f112c9cfd5bc5bf526767d34b01d1836a6d0e93d" }
+dartr_project = { git = "https://github.com/orestesgaolin/dartr", rev = "f112c9cfd5bc5bf526767d34b01d1836a6d0e93d" }
+rustc-hash = "2"
+rayon = "1"
+
+[lib]
+# Doc comments are copied from Dart and contain indented Dart code samples.
+doctest = false

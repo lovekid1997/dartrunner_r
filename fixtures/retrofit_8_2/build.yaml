@@ -1,0 +1,8 @@
+targets:
+  $default:
+    builders:
+      retrofit_generator:
+        options:
+          auto_cast_response: true
+          empty_request_body: true
+          use_result: true

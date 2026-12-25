@@ -1,0 +1,287 @@
+//! The program with all generators.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+use drr_testing::{empty_copy, fixture, sdk};
+
+fn drr(arguments: &[&str], package: &Path) -> Output {
+    let mut drr = Command::new(env!("CARGO_BIN_EXE_drr"));
+    drr.env("DRR_CACHE", concat!(env!("CARGO_TARGET_TMPDIR"), "/cache"));
+    drr.args(arguments)
+        .arg(package)
+        .args(["--sdk".as_ref(), sdk().as_os_str()]);
+    drr.output().unwrap()
+}
+
+fn copy(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_TARGET_TMPDIR")).join(name)
+}
+
+#[test]
+fn check_accepts_the_files_of_the_originals() {
+    for name in ["freezed_2_5", "retrofit_7_0", "retrofit_4_2", "envied_1_1"] {
+        let run = drr(&["check"], &fixture(name));
+        assert!(run.status.success(), "{name}: {run:?}");
+    }
+}
+
+const FREEZED: &str = "import 'package:freezed_annotation/freezed_annotation.dart';
+part 'a.freezed.dart';
+@freezed
+class A with _$A { const factory A(int a) = _A; }
+";
+
+#[test]
+fn build_writes_what_check_accepts() {
+    let package = copy("build");
+    empty_copy("freezed_2_5", &package);
+    fs::write(package.join("lib/a.dart"), FREEZED).unwrap();
+    let output = package.join("lib/a.freezed.dart");
+    assert!(!drr(&["check"], &package).status.success());
+    assert!(!output.exists());
+    let filtered = drr(&["build", "--build-filter", "lib/b*"], &package);
+    assert!(filtered.status.success() && !output.exists());
+    assert!(drr(&["build"], &package).status.success());
+    assert!(output.exists());
+    assert!(drr(&["check"], &package).status.success());
+    fs::write(&output, "changed").unwrap();
+    assert!(!drr(&["check"], &package).status.success());
+}
+
+/// The parser goes on after an error, so there could be a wrong output.
+#[test]
+fn syntax_errors_are_reported() {
+    let package = copy("syntax_errors");
+    empty_copy("freezed_2_5", &package);
+    let write = |name: &str, text: &str| fs::write(package.join("lib").join(name), text).unwrap();
+    write("a.dart", &format!("{FREEZED}\nvoid f() {{ int x = ; }}\n"));
+    let part = "import 'broken.dart';\npart 'b_part.dart';\npart 'b.freezed.dart';";
+    let import = "import 'package:freezed_annotation/freezed_annotation.dart';\n";
+    let class = "@freezed\nclass A with _$A { const factory A(int a) = _A; }\n";
+    write("b.dart", &format!("{import}{part}\n{class}"));
+    write("b_part.dart", "part of 'b.dart';\nclass B { int }\n");
+    // An error in an import does not count.
+    write("broken.dart", "class C { int }\n");
+    write(
+        "c.dart",
+        &format!("{import}import 'broken.dart';\npart 'c.freezed.dart';\n{class}"),
+    );
+    for option in ["--no-cache", "--build-filter=lib/**"] {
+        let run = drr(&["build", option], &package);
+        let errors = String::from_utf8_lossy(&run.stderr);
+        assert!(!run.status.success());
+        assert!(errors.contains("a.dart, line 6: "), "{errors}");
+        assert!(errors.contains("b_part.dart, line 2: "), "{errors}");
+        assert!(!package.join("lib/a.freezed.dart").exists());
+        assert!(!package.join("lib/b.freezed.dart").exists());
+    }
+    assert!(package.join("lib/c.freezed.dart").exists());
+}
+
+/// Each case was compared with the original.
+#[test]
+fn options_of_the_target() {
+    let package = copy("target_options");
+    let model = |import: &str, name: &str, field: &str| {
+        format!(
+            "import 'package:json_annotation/json_annotation.dart';\n{import}part '{name}.g.dart';\n\
+             @JsonSerializable()\nclass Model {{ int? someName; {field} }}\n"
+        )
+    };
+    let generate = |yaml: &str| {
+        empty_copy("json_6_9", &package);
+        let write = |file: &str, text: &str| {
+            let path = package.join(file);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        };
+        write("lib/a.dart", &model("", "a", ""));
+        write("lib/skipped/b.dart", &model("", "b", ""));
+        write("lib/skipped/kind.dart", "enum Kind { a }\n");
+        let import = "import 'skipped/kind.dart';\n";
+        write("lib/c.dart", &model(import, "c", "Kind? kind;"));
+        write("example/d.dart", &model("", "d", ""));
+        write("other/e.dart", &model("", "e", ""));
+        write("build.yaml", yaml);
+        let run = drr(&["build"], &package);
+        let files = ["lib/a", "lib/skipped/b", "lib/c", "example/d", "other/e"];
+        let exists = |f: &&str| package.join(format!("{f}.g.dart")).exists();
+        let outputs: Vec<&str> = files.into_iter().filter(exists).collect();
+        let a = fs::read_to_string(package.join("lib/a.g.dart")).unwrap();
+        (outputs.join(" "), a, String::from_utf8(run.stderr).unwrap())
+    };
+    let (outputs, a, errors) = generate(
+        "targets:\n  $default:\n    sources:\n      exclude: ['example/**', 'lib/skipped/**']\n    \
+         builders:\n      json_serializable:\n        options: {field_rename: snake}\n        \
+         dev_options: {field_rename: kebab}\n        release_options: {field_rename: pascal}\n",
+    );
+    assert_eq!(outputs, "lib/a");
+    assert!(a.contains("'some-name'"), "{a}");
+    assert!(errors.contains("lib/c.g.dart: it needs"), "{errors}");
+    assert!(
+        errors.contains("kind.dart, which is not in the `sources`"),
+        "{errors}"
+    );
+    let (outputs, a, errors) = generate(
+        "targets:\n  $default:\n    sources: ['lib/**', 'other/**', $package$]\n    builders:\n      \
+         json_serializable:\n        generate_for: []\n\
+         global_options:\n  json_serializable:\n    options: {field_rename: snake}\n",
+    );
+    assert_eq!(outputs, "lib/a lib/skipped/b lib/c other/e");
+    assert!(a.contains("'some_name'"), "{a}");
+    assert_eq!(errors, "");
+}
+
+/// For the analyzer, this is an error of the parser from 6.3.0.
+#[test]
+fn wrong_directives_in_doc_comments() {
+    for (fixture, is_error) in [("json_6_9", true), ("json_6_5", false)] {
+        let package = copy(&format!("doc_{fixture}"));
+        empty_copy(fixture, &package);
+        let code = "import 'package:json_annotation/json_annotation.dart';\npart 'a.g.dart';\n\
+                    /// {@end-tool}\n@JsonSerializable()\nclass Doc { int? a; }\n";
+        fs::write(package.join("lib/a.dart"), code).unwrap();
+        let run = drr(&["build"], &package);
+        let errors = String::from_utf8_lossy(&run.stderr);
+        assert_eq!(errors.contains("line 3: "), is_error, "{errors}");
+        assert_eq!(package.join("lib/a.g.dart").exists(), !is_error);
+    }
+}
+
+#[test]
+fn a_missing_part_directive_is_reported() {
+    let package = copy("without_part");
+    empty_copy("freezed_2_5", &package);
+    let code = FREEZED.replace("part 'a", "// part 'a");
+    fs::write(package.join("lib/a.dart"), &code).unwrap();
+    fs::write(package.join("lib/b.dart"), "class A {}\n").unwrap();
+    let run = drr(&["build"], &package);
+    let errors = String::from_utf8_lossy(&run.stderr);
+    assert!(run.status.success(), "{errors}");
+    assert_eq!(
+        errors,
+        "warning: lib/a.freezed.dart is not generated: its library needs `part 'a.freezed.dart';`\n"
+    );
+    assert!(!package.join("lib/a.freezed.dart").exists());
+}
+
+/// A `.g.dart` file that also has a part of another generator.
+#[test]
+fn parts_of_other_generators_are_not_lost() {
+    let package = copy("foreign");
+    empty_copy("retrofit_7_0", &package);
+    let other = package.join("other");
+    fs::create_dir_all(other.join("lib")).unwrap();
+    fs::write(
+        other.join("lib/other.dart"),
+        "class Other { const Other(); }\n",
+    )
+    .unwrap();
+    fs::write(
+        other.join("build.yaml"),
+        "builders:\n  other:\n    import: x\n    builder_factories: [x]\n    \
+         build_extensions: {.dart: [.other.g.part]}\n    auto_apply: dependents\n",
+    )
+    .unwrap();
+    let config = package.join(".dart_tool/package_config.json");
+    let text = fs::read_to_string(&config).unwrap();
+    let entry = "\"packages\": [{\"name\": \"other\", \"rootUri\": \"../other\", \
+                 \"packageUri\": \"lib/\", \"languageVersion\": \"3.0\"},";
+    let changed = text.replacen("\"packages\": [", entry, 1);
+    assert_ne!(text, changed);
+    fs::write(&config, changed).unwrap();
+    let source = |name: &str, annotation: &str| {
+        let text = format!(
+            "import 'package:dio/dio.dart';\nimport 'package:other/other.dart';\n\
+             import 'package:retrofit/retrofit.dart';\npart '{name}.g.dart';\n\
+             @RestApi()\nabstract class Api {{}}\n{annotation}\nclass B {{}}\n"
+        );
+        fs::write(package.join(format!("lib/{name}.dart")), text).unwrap();
+    };
+    source("alone", "");
+    source("mixed", "@Other()");
+    // As mobx: no annotation.
+    source("named", "class Store = Object with _$Store; class D {}");
+    source("commented", "// See _$Store.");
+    source("present", "");
+    let part = "// GENERATED CODE\n// ****\n// StoreGenerator\n// ****\nmixin _$X {}\n";
+    fs::write(package.join("lib/present.g.dart"), part).unwrap();
+    let run = drr(&["build"], &package);
+    let errors = String::from_utf8_lossy(&run.stderr);
+    assert!(
+        errors.contains("lib/named.g.dart: nothing here generates `_$Store`"),
+        "{errors}"
+    );
+    assert!(errors.contains("lib/present.g.dart: the present file has a part of StoreGen"));
+    assert_eq!(
+        fs::read_to_string(package.join("lib/present.g.dart")).unwrap(),
+        part
+    );
+    assert!(package.join("lib/commented.g.dart").exists());
+    assert!(
+        errors.contains("lib/mixed.g.dart") && errors.contains("other:other"),
+        "{errors}"
+    );
+    assert!(!errors.contains("alone"), "{errors}");
+    assert!(package.join("lib/alone.g.dart").exists());
+    assert!(!package.join("lib/mixed.g.dart").exists());
+}
+
+/// `retrofit_generator` can only see `toJson` of the freezed class when freezed
+/// runs first.
+#[test]
+fn without_build_runner_the_order_is_the_current_one() {
+    let package = copy("order");
+    empty_copy("retrofit_7_0", &package);
+    let lock = package.join("pubspec.lock");
+    let text = fs::read_to_string(&lock).unwrap();
+    fs::write(
+        &lock,
+        text.replace("  build_runner:\n", "  not_build_runner:\n"),
+    )
+    .unwrap();
+    let api = |body: &str| {
+        format!(
+            "import 'package:dio/dio.dart';\nimport 'package:retrofit/retrofit.dart';\n\
+             import 'package:freezed_annotation/freezed_annotation.dart';\n\
+             part 'api.g.dart';\npart 'api.freezed.dart';\n\
+             @freezed class A with _$A {{ const factory A(int a) = _A; \
+             factory A.fromJson(Map<String, dynamic> json) => _$AFromJson(json); }}\n\
+             @RestApi() abstract class Api {{ {body} }}\n"
+        )
+    };
+    let source = package.join("lib/api.dart");
+    let run = |options: &[&str]| {
+        let mut all = vec!["build", "--build-filter", "lib/api.g.dart"];
+        all.extend(options);
+        let result = drr(&all, &package);
+        let output = fs::read_to_string(package.join("lib/api.g.dart")).unwrap_or_default();
+        (String::from_utf8(result.stderr).unwrap(), output)
+    };
+
+    fs::write(&source, api("@GET('/') Future<int> m();")).unwrap();
+    let (error, output) = run(&[]);
+    assert!(
+        error.is_empty() && output.contains("Future<int> m()"),
+        "{error}"
+    );
+
+    fs::write(&source, api("@POST('/') Future<void> m(@Body() A a);")).unwrap();
+    let (error, default) = run(&[]);
+    assert!(error.is_empty(), "{error}");
+    let pubspec = package.join("pubspec.yaml");
+    let text = fs::read_to_string(&pubspec).unwrap();
+    let mut outputs = Vec::new();
+    for value in ["true", "false"] {
+        let option = format!("{text}\ndartrunner_r:\n  freezed_before_retrofit: {value}\n");
+        fs::write(&pubspec, option).unwrap();
+        let (error, output) = run(&[]);
+        assert!(error.is_empty(), "{error}");
+        assert_eq!(output, { run(&["--no-cache"]).1 });
+        outputs.push(output);
+    }
+    assert_ne!(outputs[0], outputs[1]);
+    assert_eq!(default, outputs[1]);
+}

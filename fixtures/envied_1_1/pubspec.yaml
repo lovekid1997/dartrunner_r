@@ -1,0 +1,17 @@
+name: envied_1_1_fixtures
+description: Inputs and expected output of envied_generator 1.1.1.
+publish_to: none
+environment:
+  sdk: ">=3.0.0 <4.0.0"
+
+dependencies:
+  envied: 1.2.1
+
+dev_dependencies:
+  analyzer: 6.2.0
+  build_runner: 2.4.9
+  code_builder: 4.10.0
+  dart_style: 2.3.6
+  envied_generator: 1.1.1
+  recase: 4.1.0
+  source_gen: 1.5.0

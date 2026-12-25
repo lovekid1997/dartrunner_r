@@ -1,0 +1,23 @@
+[package]
+name = "drr_cli"
+description = "Command line of dartrunnerR."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "drr"
+path = "src/main.rs"
+
+[dependencies]
+drr_core.workspace = true
+drr_envied.workspace = true
+drr_freezed.workspace = true
+drr_json.workspace = true
+drr_retrofit.workspace = true
+anyhow.workspace = true
+clap.workspace = true
+
+[dev-dependencies]
+drr_testing.workspace = true
+serde_json.workspace = true

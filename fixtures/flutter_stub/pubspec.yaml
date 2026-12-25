@@ -1,0 +1,6 @@
+name: flutter
+description: Minimal stand-in for Flutter's diagnostics API, for generator tests.
+version: 0.0.0
+publish_to: none
+environment:
+  sdk: ">=2.17.0 <4.0.0"

@@ -1,0 +1,3 @@
+[env]
+# A system variable that the fixtures of envied read.
+DRR_FIXTURE_VAR = "from the system"

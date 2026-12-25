@@ -1,0 +1,7 @@
+/target
+/local
+.dart_tool/
+.DS_Store
+__pycache__/
+example/stress/**/*.g.dart
+example/stress/**/*.freezed.dart

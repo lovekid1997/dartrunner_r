@@ -1,0 +1,18 @@
+[package]
+name = "drr_retrofit"
+description = "Port of the retrofit_generator 4.2.0 to 9.1.5 generators."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+drr_core.workspace = true
+dartr_ast.workspace = true
+dartr_element.workspace = true
+dartr_link.workspace = true
+dartr_typesystem.workspace = true
+anyhow.workspace = true
+serde_yaml_ng.workspace = true
+
+[dev-dependencies]
+drr_testing.workspace = true

@@ -1,0 +1,10 @@
+[package]
+name = "drr_testing"
+description = "Compares generators with the files of the originals in fixtures/."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+drr_core.workspace = true
+anyhow.workspace = true

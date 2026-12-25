@@ -1,0 +1,15 @@
+# The builder was `retrofit` before 7.0.1, so old versions ignore the first
+# options and new versions the second.
+targets:
+  $default:
+    builders:
+      retrofit_generator:
+        options:
+          class-name: Client
+          use_result: true
+          empty_request_body: false
+      retrofit_generator|retrofit:
+        options:
+          class-name: Old
+          use_result: true
+          empty_request_body: true

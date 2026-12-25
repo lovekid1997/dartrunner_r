@@ -1,0 +1,3 @@
+class Small {
+  int? b;
+}

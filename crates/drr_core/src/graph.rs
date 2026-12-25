@@ -1,0 +1,512 @@
+//! The part of a program that a library can depend on.
+//!
+//! Linking all code that an app imports takes most of the time of a run. The
+//! generators need far less of it: the declarations that a library uses, those
+//! that these use, and so on. Uses are compared by name only, over all files.
+//! This finds too much, but never too little: a declaration is left out only
+//! when nothing in the result has an identifier with its name.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use anyhow::{Result, bail};
+use dartr_driver::cache_store::{ByteWriter, Hash128, content_hash, content_hash_bytes};
+use dartr_driver::file_state::{FileId, FileSystemState};
+use dartr_driver::uri::Uri;
+use dartr_project::fs as project_fs;
+use rayon::prelude::*;
+
+use crate::index::{DirectiveKind, File, Index, Name};
+
+type Declaration = (usize, usize);
+
+/// Adds spaces in place of [text]: what follows keeps its offset, which the
+/// parser counts in UTF-16.
+fn blank(text: &str, out: &mut String) {
+    let length = if text.is_ascii() {
+        text.len()
+    } else {
+        text.encode_utf16().count()
+    };
+    out.extend(std::iter::repeat_n(' ', length));
+}
+
+fn changed<T>(path: &str) -> Result<T> {
+    bail!("{path} changed during the run")
+}
+
+struct Node {
+    path: String,
+    /// `None` for a library of the SDK. These are always complete.
+    file: Option<Arc<File>>,
+    /// The targets of the URIs of each directive.
+    targets: Vec<Vec<usize>>,
+    /// The libraries that this file is a part of.
+    part_of: Vec<usize>,
+    /// The libraries that export this one.
+    exported_by: Vec<usize>,
+    /// Of the directives and of the language version.
+    hash: Hash128,
+}
+
+pub struct Graph {
+    nodes: Vec<Node>,
+    by_path: HashMap<String, usize>,
+    /// The declarations with a name.
+    by_name: Vec<Vec<Declaration>>,
+    looked_up: Vec<Name>,
+    exports: Hash128,
+}
+
+/// What else makes an output impossible.
+pub struct Rules<'r> {
+    /// Whether a wrong directive in a doc comment is a syntax error.
+    pub doc_errors: bool,
+    /// Whether the original cannot see the file at a path.
+    pub is_hidden: Option<&'r (dyn Fn(&str) -> bool + Sync)>,
+}
+
+/// The declarations that a set of libraries can depend on.
+struct Closure {
+    /// The files of the libraries.
+    own: Vec<usize>,
+    declarations: Vec<Declaration>,
+}
+
+impl Graph {
+    /// Finds all files that the libraries at [roots] import. [fs] only
+    /// resolves URIs; it reads no file.
+    pub fn new(roots: &[String], fs: &mut FileSystemState, index: &mut Index) -> Graph {
+        let looked_up = index.looked_up();
+        let mut graph = Graph {
+            nodes: Vec::new(),
+            by_path: HashMap::new(),
+            by_name: Vec::new(),
+            looked_up,
+            exports: [0; 16],
+        };
+        let mut ids: Vec<FileId> = Vec::new();
+        for root in roots {
+            let id = fs.get_file_for_path(root);
+            graph.node(id, fs, &mut ids);
+        }
+        let mut done = 0;
+        while done < ids.len() {
+            let new = done..ids.len();
+            done = ids.len();
+            let missing: Vec<_> = (new.clone().into_par_iter())
+                .filter(|&n| !fs.file(ids[n]).uri_properties.is_dart)
+                .filter_map(|n| {
+                    let state = fs.file(ids[n]);
+                    Some((n, index.look_up(&state.path, &state.config)?))
+                })
+                .collect();
+            for (n, missing) in missing {
+                index.add(&graph.nodes[n].path, missing);
+            }
+            for n in new {
+                if !fs.file(ids[n]).uri_properties.is_dart {
+                    graph.add_file(n, fs, &mut ids, index);
+                }
+            }
+        }
+        graph.finish(index);
+        graph
+    }
+
+    fn node(&mut self, id: FileId, fs: &FileSystemState, ids: &mut Vec<FileId>) -> usize {
+        let path = fs.file(id).path.to_string();
+        if let Some(&n) = self.by_path.get(&path) {
+            return n;
+        }
+        ids.push(id);
+        self.by_path.insert(path.clone(), self.nodes.len());
+        self.nodes.push(Node {
+            path,
+            file: None,
+            targets: Vec::new(),
+            part_of: Vec::new(),
+            exported_by: Vec::new(),
+            hash: [0; 16],
+        });
+        self.nodes.len() - 1
+    }
+
+    fn add_file(
+        &mut self,
+        n: usize,
+        fs: &mut FileSystemState,
+        ids: &mut Vec<FileId>,
+        index: &mut Index,
+    ) {
+        let file = index.file(&self.nodes[n].path);
+        let base = fs.file(ids[n]).uri.clone();
+        let mut hash = ByteWriter::new();
+        hash.write_str(&format!("{:?}", fs.file(ids[n]).config));
+        for directive in &file.directives {
+            let mut targets = Vec::new();
+            hash.write_u32(directive.uris.len() as u32);
+            for &uri in &directive.uris {
+                let uri = Uri::try_parse(&index.strings[uri as usize]);
+                let id = uri.and_then(|u| fs.get_file_for_uri(&Uri::resolve_relative(&base, &u)));
+                let Some(id) = id else {
+                    continue;
+                };
+                let target = self.node(id, fs, ids);
+                hash.write_str(&self.nodes[target].path);
+                targets.push(target);
+                match directive.kind {
+                    DirectiveKind::Export => self.nodes[target].exported_by.push(n),
+                    DirectiveKind::Part => self.nodes[target].part_of.push(n),
+                    DirectiveKind::Import | DirectiveKind::Other => {}
+                }
+            }
+            self.nodes[n].targets.push(targets);
+        }
+        hash.write_hash128(&file.directives_hash);
+        self.nodes[n].hash = content_hash_bytes(hash.as_slice());
+        self.nodes[n].file = Some(file);
+    }
+
+    fn finish(&mut self, index: &Index) {
+        self.by_name = vec![Vec::new(); index.strings.len()];
+        let mut exporting = Vec::new();
+        for (n, node) in self.nodes.iter().enumerate() {
+            let Some(file) = &node.file else {
+                continue;
+            };
+            for (d, declaration) in file.declarations.iter().enumerate() {
+                for &name in &declaration.names {
+                    self.by_name[name as usize].push((n, d));
+                }
+            }
+            let mut kinds = file.directives.iter().map(|d| d.kind);
+            if kinds.any(|k| k == DirectiveKind::Export) {
+                exporting.push((&node.path, node.hash));
+            }
+        }
+        exporting.sort_unstable();
+        let mut all = ByteWriter::new();
+        for (path, hash) in exporting {
+            all.write_str(path);
+            all.write_hash128(&hash);
+        }
+        self.exports = content_hash_bytes(all.as_slice());
+    }
+
+    /// The library at [n] and its parts.
+    fn library(&self, n: usize) -> Vec<usize> {
+        let mut out = vec![n];
+        let mut next = 0;
+        while next < out.len() {
+            let node = &self.nodes[out[next]];
+            next += 1;
+            let directives = node.file.iter().flat_map(|f| &f.directives);
+            for (directive, targets) in directives.zip(&node.targets) {
+                if directive.kind == DirectiveKind::Part {
+                    for target in targets {
+                        if !out.contains(target) {
+                            out.push(*target);
+                        }
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// The files that the file [n] is a part of, directly or not.
+    fn ancestors(&self, n: usize) -> Vec<usize> {
+        let mut out = self.nodes[n].part_of.clone();
+        let mut next = 0;
+        while next < out.len() {
+            for by in &self.nodes[out[next]].part_of {
+                if !out.contains(by) {
+                    out.push(*by);
+                }
+            }
+            next += 1;
+        }
+        out
+    }
+
+    /// All files of the library that has the file [n].
+    fn whole_library(&self, n: usize) -> Vec<usize> {
+        let libraries = self.ancestors(n);
+        if libraries.is_empty() {
+            return self.library(n);
+        }
+        libraries
+            .into_iter()
+            .flat_map(|l| self.library(l))
+            .collect()
+    }
+
+    fn closure(&self, libraries: &[&str]) -> Closure {
+        let mut own = Vec::new();
+        let mut is_own = vec![false; self.nodes.len()];
+        for path in libraries {
+            for n in self.library(self.by_path[*path]) {
+                if !std::mem::replace(&mut is_own[n], true) {
+                    own.push(n);
+                }
+            }
+        }
+        let mut names = self.looked_up.clone();
+        for &n in &own {
+            let file = self.nodes[n].file.as_ref();
+            names.extend(
+                file.iter()
+                    .flat_map(|f| &f.declarations)
+                    .flat_map(|d| &d.uses),
+            );
+        }
+        let mut seen = vec![false; self.by_name.len()];
+        let mut kept: Vec<Vec<bool>> = vec![Vec::new(); self.nodes.len()];
+        let mut with_constants = vec![false; self.nodes.len()];
+        let mut declarations = Vec::new();
+        let mut keep = |n: usize, d: usize, names: &mut Vec<Name>| {
+            if is_own[n] {
+                return;
+            }
+            let all = &self.nodes[n].file.as_ref().expect("a file").declarations;
+            if kept[n].is_empty() {
+                kept[n] = vec![false; all.len()];
+            }
+            if !std::mem::replace(&mut kept[n][d], true) {
+                declarations.push((n, d));
+                names.extend(&all[d].uses);
+            }
+        };
+        while let Some(name) = names.pop() {
+            if std::mem::replace(&mut seen[name as usize], true) {
+                continue;
+            }
+            for &(n, d) in &self.by_name[name as usize] {
+                keep(n, d, &mut names);
+                let file = self.nodes[n].file.as_ref().expect("a file");
+                if file.syntax_error.is_some() {
+                    (0..file.declarations.len()).for_each(|d| keep(n, d, &mut names));
+                }
+                if !file.declarations[d].has_const_constructor {
+                    continue;
+                }
+                for n in self.whole_library(n) {
+                    if !std::mem::replace(&mut with_constants[n], true) {
+                        let file = self.nodes[n].file.iter();
+                        for (d, other) in file.flat_map(|f| &f.declarations).enumerate() {
+                            if other.has_constants {
+                                keep(n, d, &mut names);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        declarations.sort_unstable();
+        Closure { own, declarations }
+    }
+
+    /// Changes when anything changes that the code of the library at [path]
+    /// can depend on.
+    pub fn key(&self, path: &str) -> Hash128 {
+        let closure = self.closure(&[path]);
+        let mut out = ByteWriter::new();
+        out.write_hash128(&self.exports);
+        for &n in &closure.own {
+            let node = &self.nodes[n];
+            out.write_str(&node.path);
+            out.write_hash128(&node.hash);
+            out.write_hash128(&node.file.as_ref().map_or([0; 16], |f| f.hash));
+        }
+        // By path: the order of the nodes depends on unrelated files.
+        let mut files: Vec<(&str, usize, &[Declaration])> = closure
+            .declarations
+            .chunk_by(|a, b| a.0 == b.0)
+            .map(|all| (self.nodes[all[0].0].path.as_str(), all[0].0, all))
+            .collect();
+        files.sort_unstable();
+        for (path, n, declarations) in files {
+            let node = &self.nodes[n];
+            out.write_str(path);
+            out.write_hash128(&node.hash);
+            for library in self.ancestors(n) {
+                out.write_str(&self.nodes[library].path);
+                out.write_hash128(&self.nodes[library].hash);
+            }
+            let file = node.file.as_ref().expect("a file");
+            if file.syntax_error.is_some() {
+                out.write_hash128(&file.hash);
+            }
+            for &(_, d) in declarations {
+                out.write_hash128(&file.declarations[d].hash);
+            }
+        }
+        content_hash_bytes(out.as_slice())
+    }
+
+    /// Why there can be no output for the library at [path]: a syntax error in
+    /// it or in its parts, or a file that cannot be read among all that it
+    /// needs.
+    pub fn problem(&self, path: &str, rules: &Rules<'_>) -> Option<String> {
+        for n in self.library(self.by_path[path]) {
+            let Some(file) = &self.nodes[n].file else {
+                continue;
+            };
+            let doc_error = file.doc_error.as_ref().filter(|_| rules.doc_errors);
+            if let Some(error) = file.syntax_error.as_ref().or(doc_error) {
+                let name = &self.nodes[n].path;
+                return Some(format!("syntax error in {name}, {error}"));
+            }
+        }
+        let is_unreadable = |n: usize| self.nodes[n].file.as_ref().is_some_and(|f| f.is_unreadable);
+        if let Some(file) = self.find_import(path, &is_unreadable) {
+            return Some(format!("{file} is not UTF-8"));
+        }
+        let is_hidden = rules.is_hidden?;
+        let file = self.find_import(path, &|n| is_hidden(&self.nodes[n].path))?;
+        Some(format!(
+            "it needs {file}, which is not in the `sources` of build.yaml"
+        ))
+    }
+
+    /// The first file that is [wanted] among those that the library at [path]
+    /// imports, directly or not.
+    fn find_import(&self, path: &str, wanted: &dyn Fn(usize) -> bool) -> Option<&str> {
+        if !(0..self.nodes.len()).any(wanted) {
+            return None;
+        }
+        let mut found = vec![false; self.nodes.len()];
+        let mut pending = vec![self.by_path[path]];
+        while let Some(n) = pending.pop() {
+            if wanted(n) {
+                return Some(&self.nodes[n].path);
+            }
+            if !std::mem::replace(&mut found[n], true) {
+                pending.extend(self.nodes[n].targets.iter().flatten());
+            }
+        }
+        None
+    }
+
+    /// Whether the files of the library still are as they were indexed.
+    pub fn is_current(&self, path: &str) -> bool {
+        self.library(self.by_path[path]).into_iter().all(|n| {
+            let hash = self.nodes[n].file.as_ref().map(|f| f.hash);
+            let text = project_fs::read_string_strict(&self.nodes[n].path).unwrap_or_default();
+            hash.is_none_or(|h| h == content_hash(&text))
+        })
+    }
+
+    /// The paths and new contents of all files that [libraries] import, with
+    /// only what they can depend on.
+    pub fn slices(&self, libraries: &[&str]) -> Result<Vec<(&str, String)>> {
+        let closure = self.closure(libraries);
+        let mut is_own = vec![false; self.nodes.len()];
+        for &n in &closure.own {
+            is_own[n] = true;
+        }
+        let mut kept: Vec<&[Declaration]> = vec![&[]; self.nodes.len()];
+        for all in closure.declarations.chunk_by(|a, b| a.0 == b.0) {
+            kept[all[0].0] = all;
+        }
+        // The libraries with a declaration of the closure, and those that
+        // export one of these. Exports of the SDK stay as they are.
+        let mut declares = is_own.clone();
+        for n in 0..self.nodes.len() {
+            if !kept[n].is_empty() || is_own[n] {
+                declares[n] = true;
+                for library in self.ancestors(n) {
+                    declares[library] = true;
+                }
+            }
+        }
+        let mut provides = declares.clone();
+        let mut todo: Vec<usize> = (0..self.nodes.len())
+            .filter(|&n| provides[n] || self.nodes[n].file.is_none())
+            .collect();
+        while let Some(n) = todo.pop() {
+            for &by in self.nodes[n]
+                .exported_by
+                .iter()
+                .chain(&self.nodes[n].part_of)
+            {
+                if !std::mem::replace(&mut provides[by], true) {
+                    todo.push(by);
+                }
+            }
+        }
+        let is_needed = |n: usize| provides[n] || self.nodes[n].file.is_none();
+
+        // Only files that the result can reach.
+        let mut reached = is_own.clone();
+        let mut todo = closure.own.clone();
+        while let Some(n) = todo.pop() {
+            for (d, targets) in self.nodes[n].targets.iter().enumerate() {
+                if !is_own[n] && !self.keeps(n, d, declares[n], &is_needed) {
+                    continue;
+                }
+                for &target in targets {
+                    if !std::mem::replace(&mut reached[target], true) {
+                        todo.push(target);
+                    }
+                }
+            }
+        }
+        (0..self.nodes.len())
+            .into_par_iter()
+            .filter(|&n| reached[n] && !is_own[n])
+            .filter_map(|n| {
+                let node = &self.nodes[n];
+                let file = node.file.as_ref()?;
+                let text = project_fs::read_string_strict(&node.path)?;
+                if content_hash(&text) != file.hash {
+                    return Some(changed(&node.path));
+                }
+                let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
+                if file.syntax_error.is_some() {
+                    return Some(Ok((node.path.as_str(), text.to_owned())));
+                }
+                let mut out = String::new();
+                let mut at = 0;
+                let mut add = |range: (u32, u32)| {
+                    let (start, end) = (range.0 as usize, range.1 as usize);
+                    blank(&text[at..start], &mut out);
+                    out.push_str(&text[start..end]);
+                    at = end;
+                };
+                add((0, file.prelude));
+                for (d, directive) in file.directives.iter().enumerate() {
+                    if self.keeps(n, d, declares[n], &is_needed) {
+                        add(directive.range);
+                    }
+                }
+                for &(_, d) in kept[n] {
+                    add(file.declarations[d].range);
+                }
+                Some(Ok((node.path.as_str(), out)))
+            })
+            .collect()
+    }
+
+    /// Whether a file that is not complete keeps its directive [d].
+    /// [declares]: it still has declarations, which may use the imports.
+    fn keeps(&self, n: usize, d: usize, declares: bool, is_needed: &dyn Fn(usize) -> bool) -> bool {
+        let Some(file) = &self.nodes[n].file else {
+            return true;
+        };
+        if file.syntax_error.is_some() {
+            return true;
+        }
+        let directive = &file.directives[d];
+        let targets = &self.nodes[n].targets[d];
+        match directive.kind {
+            DirectiveKind::Import => {
+                declares && (directive.has_prefix || targets.iter().any(|&t| is_needed(t)))
+            }
+            DirectiveKind::Export => targets.iter().any(|&t| is_needed(t)),
+            DirectiveKind::Part => declares || targets.iter().any(|&t| is_needed(t)),
+            DirectiveKind::Other => true,
+        }
+    }
+}

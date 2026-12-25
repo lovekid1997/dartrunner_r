@@ -1,0 +1,22 @@
+name: retrofit_9_1_fixtures
+description: Inputs and expected output of retrofit_generator 9.1.5.
+publish_to: none
+environment:
+  sdk: ">=3.0.0 <4.0.0"
+
+dependencies:
+  built_collection: 5.1.1
+  dio: 5.9.0
+  freezed_annotation: 2.4.4
+  json_annotation: 4.9.0
+  protobuf: 3.1.0
+  retrofit: 4.4.0
+
+dev_dependencies:
+  analyzer: 6.8.0
+  build_runner: 2.4.9
+  code_builder: 4.10.0
+  dart_style: 2.3.6
+  freezed: 2.5.2
+  retrofit_generator: 9.1.5
+  source_gen: 1.5.0

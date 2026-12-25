@@ -1,0 +1,144 @@
+# dartrunnerR
+
+Generates Dart code without `build_runner`. The generators are ported to Rust
+and write the same files as the originals. The program is `drr`.
+
+**Status: early.** Check the output against `build_runner` before you rely on
+it. Tested on **macOS on Apple silicon** and
+**Linux** (arm64 and x64).
+
+| Generator | Versions |
+|---|---|
+| freezed | 2.2.0 to 2.5.7 |
+| retrofit_generator | 4.2.0 to 9.1.5 |
+| envied_generator | 0.3.0+1 to 1.1.1 |
+| json_serializable | 6.5.4 to 6.9.0 |
+
+Not every version number in a range was released or is ported.
+[docs/SUPPORT.md](docs/SUPPORT.md) has the exact lists. Newer generators, such
+as freezed 3, are not supported yet.
+
+`drr` reads the versions from `pubspec.lock` and refuses any other version.
+
+Planned: `drr watch`, which generates again when a file changes.
+
+## Benchmark
+
+Two generated sample packages that use all four generators, on an Apple M1 Pro
+with 16 GB RAM and Dart 3.5.4. Median of 3 runs.
+
+| | build_runner 2.4 | drr 0.3.1 | |
+|---|---|---|---|
+| **449 libraries**, all files | 24.1 s | 1.2 s | 20x faster |
+| One class changed | 6.0 s | 0.4 s | 14x faster |
+| Peak RAM, all files | 1012 MB | 219 MB | 4.6x less |
+| **1637 libraries**, all files | 76.3 s | 3.2 s | 24x faster |
+| One class changed | 6.0 s | 0.7 s | 8x faster |
+| Peak RAM, all files | 2584 MB | 622 MB | 4.2x less |
+
+"All files" is without outputs and caches, so `build_runner` also compiles its
+build script. All 2104 outputs were the same as those of `build_runner`. Of
+these, 59 are envied files with random keys: their decoded values are the same.
+Other programs were running during the measurement, for both alike.
+
+## Use
+
+```sh
+cargo build --release
+target/release/drr check path/to/package   # compare, write nothing
+target/release/drr build path/to/package   # write the files that changed
+```
+
+- `--sdk`: the Dart SDK folder. Default: the SDK of the Flutter version that
+  the package is resolved with.
+- `--build-filter`: only outputs that match a glob, for example
+  `lib/src/**.dart`.
+- `--output`: write below another folder.
+- `--no-cache`: link all code and reuse nothing. Slow. The outputs are the
+  same.
+
+Run `dart pub get` or `flutter pub get` first.
+
+## In place of build_runner
+
+With the pub.dev package `dartrunner_r`:
+
+1. Remove `build_runner` from `dev_dependencies` and add `dartrunner_r`.
+2. Keep `freezed`, `retrofit_generator`, `envied_generator` and
+   `json_serializable`. Their locked versions select the output.
+3. Run `dart run dartrunner_r build`.
+
+Keep `build_runner` if the project also needs other generators, such as
+mockito, riverpod or injectable.
+
+Run `drr check` before and after you remove `build_runner`: the files must be
+the same. If only `.g.dart` files of retrofit_generator differ after it, see
+[docs/SUPPORT.md](docs/SUPPORT.md#without-build_runner).
+
+## Shared .g.dart files
+
+Several generators can write to one `.g.dart` file. `drr` runs the ported ones
+together. It refuses to write the file when a generator that is not ported may
+write to it too.
+
+## Cache
+
+`drr` links only the code that an output can depend on. It reuses an output
+when its inputs are the same as in an earlier run.
+[docs/CORRECTNESS.md](docs/CORRECTNESS.md) explains why this cannot change an
+output.
+
+The cache is outside of the package, in one folder for each package:
+`~/Library/Caches/drr` on macOS. `DRR_CACHE` sets another folder.
+
+## Obfuscated values
+
+envied obfuscates with random keys, so two runs never give the same file.
+`drr` first generates the file again with the keys that it already has. When
+the result is identical, the file still matches `.env` and stays. Otherwise
+`drr` makes new keys with the secure random numbers of the operating system.
+
+Error messages name the field but never show a value.
+
+## How it works
+
+1. `drr_core` reads `pubspec.lock` and `build.yaml`, and links the libraries
+   with [dartr](https://github.com/orestesgaolin/dartr), a Rust port of the
+   Dart analyzer. Only declarations are linked, not function bodies.
+2. `drr_freezed`, `drr_retrofit`, `drr_envied` and `drr_json` read the
+   annotated classes and write the code.
+3. The result is formatted in the style of dart_style 2.
+
+dartr describes itself as an experiment. It is pinned to one commit.
+
+## Tests
+
+The fixtures `freezed_2_2`, `retrofit_4_2` and `envied_0_3` need `dart pub get`
+with Dart 2.18, the others with Dart 3.5.
+
+```sh
+git config core.hooksPath .githooks
+for f in fixtures/*/; do
+  [ "$f" = fixtures/flutter_stub/ ] || (cd "$f" && dart pub get)
+done
+cargo test --release
+```
+
+The expected files in `fixtures/` come from the original generator. To write
+them again:
+
+```sh
+cd fixtures/freezed_2_5   # or another fixture
+DRR_FIXTURE_VAR='from the system' dart run build_runner build --delete-conflicting-outputs
+```
+
+[example/stress](example/stress) is a large package that uses every generator,
+with a benchmark against `build_runner`.
+
+## Releases
+
+Each release is a git tag, see [CHANGELOG.md](CHANGELOG.md).
+
+## License
+
+MIT. See `THIRD_PARTY_NOTICES.md` for the ported code.

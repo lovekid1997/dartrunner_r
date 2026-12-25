@@ -1,0 +1,213 @@
+# Supported versions
+
+"Tested" means: the output for `fixtures/` is byte-identical to the original
+generator, except where this page says that line breaks may differ. Anything
+else is not supported, even if it seems to work.
+
+## Generators
+
+`drr` reads `pubspec.lock` and stops if a version is not in this table.
+
+| Package | Supported |
+|---|---|
+| `freezed` | 2.2.0, 2.2.1, 2.3.0, 2.3.1, 2.3.2, 2.3.3, 2.3.4, 2.3.5, 2.4.1, 2.4.2, 2.4.3, 2.4.4, 2.4.5, 2.4.6, 2.4.7, 2.4.8, 2.5.0, 2.5.1, 2.5.2, 2.5.3, 2.5.4, 2.5.5, 2.5.6, 2.5.7 |
+| `retrofit_generator` | 4.2.0, 5.0.0, 5.0.0+1, 6.0.0, 6.0.0+1, 6.0.0+2, 6.0.0+3, 7.0.0, 7.0.1, 7.0.1+1, 7.0.2, 7.0.3, 7.0.5, 7.0.6, 7.0.7, 7.0.8, 8.0.0, 8.0.1, 8.0.2, 8.0.3, 8.0.4, 8.0.5, 8.0.6, 8.1.0, 8.1.1, 8.1.2, 8.2.0, 8.2.1, 9.0.0, 9.1.0, 9.1.1, 9.1.2, 9.1.3, 9.1.4, 9.1.5 |
+| `envied_generator` | 0.3.0+1, 0.3.0+2, 0.3.0+3, 0.5.0, 0.5.1, 0.5.2, 0.5.3, 0.5.4, 0.5.4+1, 1.0.0, 1.0.1, 1.1.0, 1.1.1 |
+| `json_serializable` | 6.5.4, 6.6.0, 6.6.1, 6.6.2, 6.7.0, 6.7.1, 6.8.0, 6.9.0 |
+
+Newer versions are not supported yet: freezed 3 and 4, retrofit_generator 9.2
+and later, json_serializable 6.9.1 and later, envied_generator 1.2 and later.
+`envied_generator` 0.3.0 never writes a `.g.dart` file and is not supported.
+
+### Dart versions of the tests
+
+| Package | Versions | Dart |
+|---|---|---|
+| freezed | 2.2.0 to 2.3.3 | 2.18 and 3.5 |
+| freezed | 2.3.4 to 2.5.7 | 3.5 |
+| retrofit_generator | 4.2.0 to 6.0.0+3 | 2.18 and 3.5 |
+| retrofit_generator | 7.0.0 to 9.1.5 | 3.5 |
+| envied_generator | 0.3.0+3 | 2.18 and 3.5 |
+| envied_generator | all others | 3.5 |
+| json_serializable | 6.5.4 to 6.6.1 | 2.18 and 3.5 |
+| json_serializable | 6.6.2 to 6.9.0 | 3.5 |
+
+A range means the versions of the first table that are in it. Some fixture
+files use features that a version does not have. They are left out for that
+version.
+
+**Line breaks.** With Dart 2.18 and freezed 2.2.0 to 2.3.3, one fixture file
+(`lib/upstream/json.freezed.dart`) may differ from the original in line breaks
+only. `drr` always formats like dart_style 2.3.2 to 2.3.x. With an older dart_style, a
+long annotation of a parameter can have other line breaks. The code is the
+same, but `drr check` reports a difference.
+
+The lists of versions and Dart versions for the tests are in
+`fixtures/<generator>.json`.
+
+### retrofit_generator
+
+| | Supported |
+|---|---|
+| Parser | `JsonSerializable`, `MapSerializable`, `DartJsonMapper`, `FlutterCompute` |
+| Methods | `@GET`, `@POST`, `@PUT`, `@DELETE`, `@PATCH`, `@HEAD`, `@OPTIONS`, `@Method` |
+| On methods | `@Headers`, `@Extra`, `@TypedExtras`, `@CacheControl`, `@DioResponseType`, `@FormUrlEncoded`, `@MultiPart`, `@NoBody`, `@PreventNullToAbsent` |
+| On parameters | `@Path`, `@Query`, `@Queries`, `@Body`, `@Field`, `@Part`, `@Header`, `@Extras`, `@DioOptions`, `@CancelRequest`, `@SendProgress`, `@ReceiveProgress` |
+| Types | also `BuiltList`, `BuiltMap` and protobuf messages |
+| `build.yaml` | `empty_request_body`, `class-name`, `use_result`, `auto_cast_response` |
+
+An annotation or option that a version does not know is ignored, as by the
+original.
+
+Refused with an error:
+
+- A type that is not resolved.
+- A return type `List<dynamic>`.
+- `@Field` on a `File`.
+- A `@Part` of a type that the original cannot write, such as a class without
+  `toJson()` or a `List<dynamic>`.
+- `@MultiPart` and `@FormUrlEncoded` on one method.
+- In `@Extra`: a list, map or set that is not empty, `null`, a type, a very
+  large or small number, an object with more than one named argument that is not
+  created in the annotation itself, and an object whose library has public
+  constants.
+- A `null` inside a list or map of `@TypedExtras`, from 9.1.2.
+- From 8.0.0, a `dynamic`, `Object` or mixin type where the original fails for
+  it.
+- Another option of retrofit_generator in `build.yaml`.
+
+### json_serializable
+
+`@JsonSerializable`, `@JsonKey`, `@JsonEnum`, `@JsonValue`, `JsonConverter`
+and `@JsonLiteral`, with the options of `build.yaml` that the version has.
+Records are supported from 6.7.0, as by the original.
+
+Refused with an error, among others:
+
+- What the original also refuses, such as a type that it cannot serialize, two
+  fields with one JSON key, or `@JsonSerializable` on an enum.
+- A library without null safety.
+- A converter with constructor arguments, a converter with a constant of its
+  own type in its library, and a converter with a private constructor and a
+  top level constant.
+
+### envied_generator
+
+All options of `@Envied` and `@EnviedField` are supported. A `Uri` value in an
+unusual form is an error.
+
+## Shared .g.dart files
+
+json_serializable, retrofit_generator and envied_generator can write to one
+`.g.dart` file, and `drr` runs them together. Of the options of
+`source_gen:combining_builder`, `ignore_for_file`, `preamble` and
+`include_part_name` are supported, and `build_extensions` (another folder for
+the output) is refused with an error.
+
+A dependency can have another builder that writes to `.g.dart` files. Then
+`drr` refuses to write a `.g.dart` file when
+
+- the library has a top level annotation from a package that is not known to be
+  harmless,
+- the library uses a name such as `_$Store` that `drr` does not generate (mobx and
+  built_value work without annotations), or
+- the present file has a section of another generator.
+
+Keep `build_runner` for such projects.
+
+## Without build_runner
+
+retrofit_generator writes other code when it can see the code of freezed. For
+a freezed class `User` with `fromJson`:
+
+```dart
+@POST('/users')
+Future<void> create(@Body() User user);
+```
+
+| Runs first | The request body in `.g.dart` |
+|---|---|
+| retrofit_generator | `final _data = user;` |
+| freezed | `_data.addAll(user.toJson());` |
+
+`drr` uses the order of the `build_runner` in `pubspec.lock`. Without one, it
+uses the order of `build_runner` since 2.4.4: retrofit_generator runs first.
+
+Only a project that used an older `build_runner` can see a difference after
+it removes the package. To keep the old code, add this to `pubspec.yaml`:
+
+```yaml
+dartrunner_r:
+  freezed_before_retrofit: true
+```
+
+(With `graphs` 2.3.0 or later, only if the project also used
+json_serializable.)
+
+## Older build packages
+
+`drr` follows the locked versions of `build_runner` (the builder order changed
+in 2.4.4) and `source_gen` (`part of` with a name changed in 1.3.1).
+
+## Cache
+
+The cache is outside of the package: `~/Library/Caches/drr` on macOS, or the
+folder in `DRR_CACHE`. `--no-cache` turns it off. See
+[CORRECTNESS.md](CORRECTNESS.md).
+
+## Dart and Flutter
+
+| Flutter | Dart | State |
+|---|---|---|
+| 3.3 | 2.18 | **tested**, for the versions above |
+| 3.7 | 2.19 | not tested |
+| 3.10 to 3.22 | 3.0 to 3.4 | not tested |
+| 3.24 | 3.5 | **tested**, the main target |
+| 3.27 and later | 3.6 and later | not tested for 0.3.0 |
+
+freezed 2.x needs an old `analyzer`. A project that has moved to freezed 3
+cannot use `drr`.
+
+## Operating systems
+
+| System | State |
+|---|---|
+| macOS, Apple silicon | **tested** |
+| Linux arm64 and x64, glibc 2.30 or later | **tested** |
+| macOS, Intel | not tested |
+| Windows | **not supported yet** |
+
+### macOS
+
+1. `xcode-select --install` (the linker).
+2. Install Rust from <https://rustup.rs>.
+3. `cargo build --release`. The program is `target/release/drr`. It has no
+   runtime dependencies except the Dart SDK of the project.
+4. In the project: `flutter pub get`, then `drr check .` or `drr build .`.
+
+### Linux
+
+`tools/linux/Dockerfile` has the tools to build the programs for both
+processors, and `tools/linux/test.sh` runs all tests in a container.
+
+### Windows
+
+Known work before it can be supported:
+
+- `drr` builds paths with `/` and reads `file://` URIs without a drive letter.
+- dartr, the analyzer that `drr` uses, has no Windows release.
+
+Building will need Rust with the MSVC toolchain and the "Desktop development
+with C++" workload of the Visual Studio Build Tools.
+
+## Distribution
+
+`pub/` is a small Dart package that contains the programs for macOS on Apple
+silicon and for Linux. `tools/pub_package.sh` builds the programs without the
+paths of the machine and completes the package. It needs Docker. Then, in `pub/`:
+
+```sh
+dart pub publish --dry-run
+```
+
+A published version is public and cannot be deleted.

@@ -1,0 +1,28 @@
+# Contributing
+
+## Branches
+
+`main` is the latest release, and each release has a tag. This repository
+starts with 0.3.2: the older releases in the table are only in the changelog.
+
+| Release | Flutter, tested | freezed | retrofit_generator | envied_generator | json_serializable |
+|---|---|---|---|---|---|
+| `v0.1.0` | 3.24, 3.29, 3.38 | 2.5.2 | 7.0.8 | 1.1.1 | |
+| `v0.2.0` | also 3.3 | 2.2.0, 2.5.2 | 4.2.0, 7.0.8 | 1.1.1 | |
+| `v0.3.0` | 3.3, 3.24 | 2.2.0 to 2.5.7 | 4.2.0 to 9.1.5 | 0.3.0+1 to 1.1.1 | 6.5.4 to 6.9.0 |
+
+- New work goes into a branch `release/vX.Y.Z`. It starts with `release/`
+  because a branch and a tag with the same name are ambiguous for git.
+- A newer release also supports everything that an older one supports.
+
+## Release
+
+1. Set the version in `Cargo.toml` and `pub/pubspec.yaml`, and describe it in
+   `CHANGELOG.md` and in the table above.
+2. Run the checks of [docs/PORTING.md](docs/PORTING.md) and the version matrix.
+3. Merge the release branch into `main` with a pull request, and tag it.
+4. Start the next `release/vX.Y.Z` branch from `main`.
+
+## Add a version of a generator
+
+See [docs/PORTING.md](docs/PORTING.md).

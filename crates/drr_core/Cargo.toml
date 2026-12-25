@@ -1,0 +1,24 @@
+[package]
+name = "drr_core"
+description = "Package configuration, linked Dart libraries and output files."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+dartr_ast.workspace = true
+dartr_ast_builder.workspace = true
+dartr_constant.workspace = true
+dartr_driver.workspace = true
+dartr_element.workspace = true
+dartr_format.workspace = true
+dartr_link.workspace = true
+dartr_project.workspace = true
+dartr_resolver.workspace = true
+dartr_syntax.workspace = true
+dartr_typesystem.workspace = true
+anyhow.workspace = true
+rayon.workspace = true
+regex.workspace = true
+serde_json.workspace = true
+serde_yaml_ng.workspace = true

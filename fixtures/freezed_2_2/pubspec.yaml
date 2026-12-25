@@ -1,0 +1,21 @@
+name: freezed_2_2_fixtures
+description: Inputs and expected output of freezed 2.2.0.
+publish_to: none
+environment:
+  sdk: ">=2.18.0 <3.0.0"
+
+dependencies:
+  collection: 1.16.0
+  freezed_annotation: 2.2.0
+  json_annotation: 4.7.0
+  flutter:
+    path: ../flutter_stub
+  meta: 1.8.0
+
+dev_dependencies:
+  analyzer: 4.7.0
+  build_runner: 2.3.3
+  dart_style: 2.2.4
+  freezed: 2.2.0
+  json_serializable: 6.5.4
+  source_gen: 1.2.6

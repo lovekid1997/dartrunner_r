@@ -1,0 +1,8 @@
+[
+  {"versions": ["1.0.0", "1.0.1", "1.1.0", "1.1.1"], "dart": ["3.5"], "fixture": "envied_1_1"},
+  {"versions": ["0.5.2", "0.5.3", "0.5.4", "0.5.4+1", "1.0.1"], "dart": ["3.5"], "fixture": "envied_0_5"},
+  {"versions": ["0.5.0", "0.5.1"], "dart": ["3.5"], "fixture": "envied_0_5", "exclude": ["lib/types.dart"]},
+  {"versions": ["0.3.0+1", "0.3.0+2"], "dart": ["3.5"], "fixture": "envied_0_3"},
+  {"versions": ["0.3.0+3"], "dart": ["2.18", "3.5"], "fixture": "envied_0_3"},
+  {"versions": ["0.5.2", "0.5.3", "1.1.1"], "dart": ["3.5"], "fixture": "envied_options"}
+]

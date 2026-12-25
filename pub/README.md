@@ -1,0 +1,124 @@
+# dartrunner_r
+
+Generates freezed, retrofit, envied and json_serializable code without
+`build_runner`. The generators are ported to Rust and write the same files as
+the originals.
+
+**Status: early.** Compare the output with `build_runner` before you rely on
+it: `drr check` does that and writes nothing.
+
+## Supported
+
+| Package | Versions |
+|---|---|
+| freezed | 2.2.0, 2.2.1, 2.3.0, 2.3.1, 2.3.2, 2.3.3, 2.3.4, 2.3.5, 2.4.1, 2.4.2, 2.4.3, 2.4.4, 2.4.5, 2.4.6, 2.4.7, 2.4.8, 2.5.0, 2.5.1, 2.5.2, 2.5.3, 2.5.4, 2.5.5, 2.5.6, 2.5.7 |
+| retrofit_generator | 4.2.0, 5.0.0, 5.0.0+1, 6.0.0, 6.0.0+1, 6.0.0+2, 6.0.0+3, 7.0.0, 7.0.1, 7.0.1+1, 7.0.2, 7.0.3, 7.0.5, 7.0.6, 7.0.7, 7.0.8, 8.0.0, 8.0.1, 8.0.2, 8.0.3, 8.0.4, 8.0.5, 8.0.6, 8.1.0, 8.1.1, 8.1.2, 8.2.0, 8.2.1, 9.0.0, 9.1.0, 9.1.1, 9.1.2, 9.1.3, 9.1.4, 9.1.5 |
+| envied_generator | 0.3.0+1, 0.3.0+2, 0.3.0+3, 0.5.0, 0.5.1, 0.5.2, 0.5.3, 0.5.4, 0.5.4+1, 1.0.0, 1.0.1, 1.1.0, 1.1.1 |
+| json_serializable | 6.5.4, 6.6.0, 6.6.1, 6.6.2, 6.7.0, 6.7.1, 6.8.0, 6.9.0 |
+
+- **Systems: macOS on Apple silicon, and Linux on x64 and arm64** with glibc 2.30
+  or later, such as Debian 11 and Ubuntu 20.04. Not Alpine, Windows or Intel
+  Macs.
+- The versions come from `pubspec.lock`. Any other version is an error. Newer
+  versions, such as freezed 3, are not supported yet.
+- The output is compared with the originals with Dart 3.5, and for some older
+  versions also with Dart 2.18. With an old dart_style, line breaks may differ.
+- Other generators, such as mockito, riverpod and injectable, still need
+  `build_runner`.
+
+## Benchmark
+
+Two generated sample packages that use all four generators, on an Apple M1 Pro
+with 16 GB RAM and Dart 3.5.4. Median of 3 runs.
+
+| | build_runner 2.4 | drr 0.3.1 | |
+|---|---|---|---|
+| **449 libraries**, all files | 24.1 s | 1.2 s | 20x faster |
+| One class changed | 6.0 s | 0.4 s | 14x faster |
+| Peak RAM, all files | 1012 MB | 219 MB | 4.6x less |
+| **1637 libraries**, all files | 76.3 s | 3.2 s | 24x faster |
+| One class changed | 6.0 s | 0.7 s | 8x faster |
+| Peak RAM, all files | 2584 MB | 622 MB | 4.2x less |
+
+"All files" is without outputs and caches, so `build_runner` also compiles its
+build script. All 2104 outputs were the same as those of `build_runner`. Of
+these, 59 are envied files with random keys: their decoded values are the same.
+Other programs were running during the measurement, for both alike.
+
+## Install
+
+In place of `build_runner`:
+
+```sh
+dart pub remove build_runner
+dart pub add --dev dartrunner_r
+```
+
+Keep `build_runner` if the project also needs other generators.
+
+Or once for all projects:
+
+```sh
+dart pub global activate dartrunner_r
+```
+
+Keep `freezed`, `retrofit_generator`, `envied_generator` and
+`json_serializable` in your `pubspec.yaml`: their locked versions select the
+output.
+
+## Use
+
+Run `dart pub get` or `flutter pub get` first. Then, in the project:
+
+| | In a project | Global |
+|---|---|---|
+| Write the files that changed | `dart run dartrunner_r build` | `drr build` |
+| Compare, write nothing | `dart run dartrunner_r check` | `drr check` |
+
+`check` exits with an error when a file differs.
+
+Options:
+
+- `--build-filter 'lib/src/**.dart'`: only outputs that match a glob.
+- `--output <folder>`: write below another folder.
+- `--sdk <folder>`: the Dart SDK. Default: the one of the Flutter version that
+  the project uses, or else the one that runs this package.
+- `--no-cache`: link all code and reuse nothing. Slow. The outputs are the
+  same.
+
+The options in `build.yaml` are used, as with `build_runner`.
+
+## Removing build_runner
+
+Run `check` before and after you remove `build_runner`: nothing should differ.
+
+One case can: a project that used `build_runner` older than 2.4.4 with freezed
+classes as the `@Body()` of retrofit. There, freezed ran before
+retrofit_generator, and newer versions run it after. Without `build_runner`,
+the newer order is used. To keep the old code, add to `pubspec.yaml`:
+
+```yaml
+dartrunner_r:
+  freezed_before_retrofit: true
+```
+
+## Cache
+
+Only the code that an output can depend on is linked, and an output is reused
+when its inputs are the same. The cache is in `~/Library/Caches/drr`, outside
+of the project (`~/.cache/drr` on Linux). `DRR_CACHE` sets another folder.
+
+## Differences from build_runner
+
+- There is no `watch` yet.
+- Nothing is deleted: outputs without a source stay.
+- With a dart_style older than 2.3.2, a long annotation of a parameter can have
+  other line breaks.
+- Unsupported code is an error with the name of the file. `drr` does not guess.
+- Several generators can share one `.g.dart` file. `drr` refuses to write it
+  when a generator that is not ported may write to it too.
+
+## License
+
+MIT. See `THIRD_PARTY_NOTICES.md` for the ported generators and
+`THIRD_PARTY_LICENSES.txt` for the libraries in the program.

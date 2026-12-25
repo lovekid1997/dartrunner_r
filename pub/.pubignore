@@ -1,0 +1,3 @@
+# Replaces .gitignore: the generated files belong in the package.
+.dart_tool/
+pubspec.lock
