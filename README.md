@@ -44,6 +44,19 @@ build script. All 2104 outputs were the same as those of `build_runner`. Of
 these, 59 are envied files with random keys: their decoded values are the same.
 Other programs were running during the measurement, for both alike.
 
+### A real app in CI
+
+The code generation step of the Docker build of a Flutter app, with about 400
+generated files, no cache, and freezed, retrofit and envied. A Linux virtual
+machine with 4 vCPU and 16 GB RAM.
+
+| | build_runner 2.4.9 | dartrunner_r 0.3.3 | |
+|---|---|---|---|
+| Code generation step | 761 s | 13.6 s | 56x faster |
+
+One run of each, a few hours apart. The machine was slower in the first run:
+steps that did not change took 1.4x to 1.6x longer in it.
+
 ## Use
 
 ```sh
