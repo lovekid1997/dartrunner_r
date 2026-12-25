@@ -1,0 +1,170 @@
+# dartrunner_r: instructions for AI agents
+
+`dartrunner_r` generates the `.freezed.dart` and `.g.dart` files of a Dart or
+Flutter project. It replaces `dart run build_runner build` for four generators
+and writes the same files, in seconds. It is a native program: nobody needs
+Rust to use it.
+
+Part 1 is for work in a project that uses the package. Part 2 is for work on
+this repository.
+
+# Part 1: use it in a project
+
+## Quick reference
+
+```sh
+flutter pub add --dev dartrunner_r     # or: dart pub add --dev dartrunner_r
+flutter pub get                        # always before the first run
+dart run dartrunner_r build            # write the files that changed
+dart run dartrunner_r check            # compare, write nothing
+```
+
+| Instead of | Use |
+|---|---|
+| `dart run build_runner build` (`-d`, `--delete-conflicting-outputs`) | `dart run dartrunner_r build` |
+| `flutter pub run build_runner build` | `flutter pub run dartrunner_r build` |
+| `build_runner build --build-filter=X` | `dart run dartrunner_r build --build-filter 'X'` |
+| `build_runner watch` | not available: run `build` after a change |
+| `build_runner clean` | not needed |
+
+Do not pass `-d` or `--delete-conflicting-outputs`: these options do not exist.
+
+## Can this project use it?
+
+Check all of these before you add it or replace `build_runner`:
+
+1. **System:** macOS on Apple silicon, or Linux on x64 or arm64 with glibc 2.30
+   or later. Not Windows, Intel Macs or Alpine.
+2. **Versions in `pubspec.lock`** (not the ranges in `pubspec.yaml`):
+
+   | Package | Supported |
+   |---|---|
+   | freezed | 2.2.0 to 2.5.7 |
+   | retrofit_generator | 4.2.0 to 9.1.5 |
+   | json_serializable | 6.5.4 to 6.9.0 |
+   | envied_generator | 0.3.0+1 to 1.1.1 |
+
+   A few versions in these ranges are not supported. The program then stops and
+   prints the full list. freezed 3 is not supported.
+3. **Other generators:** mockito, riverpod_generator, injectable_generator,
+   auto_route_generator, hive_generator, drift and all others still need
+   `build_runner`. Keep it for them.
+
+pub does not check any of this: `pub get` also succeeds in a project that the
+program then refuses.
+
+## Replace build_runner
+
+1. Generate everything with `build_runner` once, so that the files are current.
+2. Add `dartrunner_r` and run `dart run dartrunner_r check`. It must end with
+   `0 differ, 0 failed`.
+3. Replace the command in scripts, CI files and Dockerfiles.
+4. Remove `build_runner` from `pubspec.yaml` only if no other generator, test
+   mock or script needs it. Then run `check` again.
+
+Keep `freezed`, `retrofit_generator`, `json_serializable` and
+`envied_generator` in `pubspec.yaml`. They no longer run, but their locked
+versions select the output.
+
+In a Dockerfile, after `flutter pub get`:
+
+```dockerfile
+RUN dart run dartrunner_r build
+```
+
+In CI, for a project that commits its generated files:
+
+```sh
+dart run dartrunner_r check
+```
+
+## Read the result
+
+The last line is a summary, such as `47 outputs, 3 written, 0 failed in 0.43s`.
+`written` counts only files whose content changed, so `0 written` is normal.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | success |
+| 1 | an output failed, or `check` found a file that differs |
+| 64 | the system is not supported |
+
+A file that fails does not stop the others: they are still written.
+
+| Message | What to do |
+|---|---|
+| `<package> <version> is not supported: ported are ...` | Use `build_runner`, or ask the user before you change the version. |
+| `no .../package_config.json: run dart pub get` | Run `flutter pub get` or `dart pub get`. |
+| `syntax error in <file>, line N` | Fix that Dart file, and run again. |
+| `warning: X is not generated: its library needs part 'X';` | Add this `part` directive. The exit code is still 0. |
+| `differs: <file>` (only `check`) | Run `build`. If the file came from a current `build_runner`, it is a bug: report it. |
+| `nothing here generates _$Name, and these builders are not ported` | Another generator writes to the same `.g.dart` file. Use `build_runner` for this project. |
+| `this package uses none of the supported generators` | Wrong folder, or nothing to do. |
+| `cannot find the Dart SDK of this package` | Pass `--sdk <folder of the Dart SDK>`. |
+| another `error: <file>: ...` | The code is not supported, or the original generator refuses it too. Use `build_runner` for this file, and report it if the original accepts it. |
+
+## Rules
+
+- Do not edit generated files by hand.
+- Do not change locked generator versions just to make this program run. That
+  changes the generated code. Ask the user.
+- `build.yaml` is read as by `build_runner`: `options`, `dev_options`,
+  `global_options`, `generate_for`, `enabled` and `sources`. Not supported:
+  more than one target, `auto_apply_builders: false`, and `build_extensions` of
+  `source_gen:combining_builder`. These are errors, not silent differences.
+- `dartrunner_r` has no options in `pubspec.yaml`. Remove
+  `freezed_before_retrofit` if you find it.
+- Files without a source are not deleted. After you delete or rename a Dart
+  file, delete its `.g.dart` and `.freezed.dart` files too.
+- envied files with `obfuscate: true` keep their keys while the values are the
+  same. A new file gets new random keys, so it is normal that it differs.
+- If a result looks wrong, run with `--no-cache` and compare. The cache is
+  outside of the project: `~/Library/Caches/drr` on macOS, `~/.cache/drr` on
+  Linux, or `DRR_CACHE`. It is safe to delete.
+
+## Text for the instructions of a project
+
+Copy this into the `AGENTS.md` or `CLAUDE.md` of a project that uses the
+package:
+
+```md
+## Code generation
+- Generate `.freezed.dart` and `.g.dart` files with `dart run dartrunner_r build`,
+  not with `build_runner`. Run it after a change to a class with `@freezed`,
+  `@JsonSerializable`, `@RestApi` or `@Envied`.
+- `dart run dartrunner_r check` compares and writes nothing.
+- Never edit generated files. Never pass `--delete-conflicting-outputs`.
+```
+
+## Report a bug
+
+<https://github.com/lovekid1997/dartrunner_r/issues>, with the versions from
+`pubspec.lock`, a small input file, and the difference to the output of
+`build_runner`. Do not post private code or `.env` values.
+
+# Part 2: work on this repository
+
+Written in Rust. The program is `drr`.
+
+- **The original generator is the specification.** The output must be the same,
+  byte for byte. When something is not supported, report an error: never guess.
+- Expected files in `fixtures/` come from the original generators. Never edit
+  them by hand to make a test pass.
+- Check before a commit:
+
+  ```sh
+  cargo fmt --check
+  cargo clippy --release --all-targets -- -D warnings
+  cargo test --release      # needs DRR_SDK or `dart` on PATH, and `dart pub get` in fixtures/*
+  ```
+
+- Do not claim support for a version before `tools/matrix.py` compared it with
+  the original of that version.
+
+| File | Content |
+|---|---|
+| [docs/SUPPORT.md](docs/SUPPORT.md) | exact versions, features and systems |
+| [docs/PORTING.md](docs/PORTING.md) | layout of the code, and how to add a version |
+| [docs/CORRECTNESS.md](docs/CORRECTNESS.md) | why the cache cannot change an output |
+| [QUIRKS.md](QUIRKS.md) | surprising behavior of the originals that is copied |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | branches and releases |

@@ -32,7 +32,7 @@ EOF
   chmod 755 "pub/lib/src/$folder/drr"
 done
 python3 tools/licenses.py >pub/THIRD_PARTY_LICENSES.txt
-cp CHANGELOG.md LICENSE THIRD_PARTY_NOTICES.md pub/
+cp AGENTS.md CHANGELOG.md LICENSE THIRD_PARTY_NOTICES.md pub/
 if grep -rnaoiE --exclude-dir=.dart_tool -e '/Users/[a-z]+' -f local/blocked_terms.txt pub; then
   echo "private information in pub/" >&2
   exit 1

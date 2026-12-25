@@ -26,6 +26,10 @@ it: `drr check` does that and writes nothing.
 - Other generators, such as mockito, riverpod and injectable, still need
   `build_runner`.
 
+**For AI agents:** [AGENTS.md](https://github.com/lovekid1997/dartrunner_r/blob/main/AGENTS.md)
+says how to use it in a project, what each message means, and what to check
+first.
+
 ## Benchmark
 
 Two generated sample packages that use all four generators, on an Apple M1 Pro

@@ -22,6 +22,9 @@ as freezed 3, are not supported yet.
 
 Planned: `drr watch`, which generates again when a file changes.
 
+**For AI agents:** [AGENTS.md](AGENTS.md) says how to use it in a project, what
+each message means, and what to check first.
+
 ## Benchmark
 
 Two generated sample packages that use all four generators, on an Apple M1 Pro
