@@ -6,5 +6,6 @@
   {"versions": ["6.5.4", "6.6.0", "6.6.1"], "dart": ["2.18"], "fixture": "json_options", "pins": {"logging": "1.1.1"}},
   {"versions": ["6.6.0", "6.6.1", "6.6.2"], "dart": ["3.5"], "fixture": "json_6_9", "pins": {"logging": "1.1.1"}, "exclude": ["lib/own/json_keys.dart", "lib/upstream/integration/json_keys_example.dart", "lib/own/records.dart", "lib/upstream/kitchen_sink/kitchen_sink.dart", "lib/upstream/kitchen_sink/kitchen_sink.g_any_map.dart", "lib/upstream/kitchen_sink/kitchen_sink.g_any_map__checked.dart", "lib/upstream/kitchen_sink/kitchen_sink.g_exclude_null.dart", "lib/upstream/kitchen_sink/kitchen_sink.g_explicit_to_json.dart"]},
   {"versions": ["6.7.0", "6.7.1"], "dart": ["3.5"], "fixture": "json_6_9", "pins": {"logging": "1.1.1"}, "exclude": ["lib/own/json_keys.dart", "lib/upstream/integration/json_keys_example.dart"]},
-  {"versions": ["6.8.0", "6.9.0"], "dart": ["3.5"], "fixture": "json_6_9", "pins": {"logging": "1.1.1"}}
+  {"versions": ["6.8.0", "6.9.0"], "dart": ["3.5"], "fixture": "json_6_9", "pins": {"logging": "1.1.1"}},
+  {"versions": ["6.8.0"], "dart": ["3.5"], "fixture": "json_options", "name": "analyzer 6.4", "pins": {"logging": "1.1.1", "analyzer": "6.4.1"}}
 ]

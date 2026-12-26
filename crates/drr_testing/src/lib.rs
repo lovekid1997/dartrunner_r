@@ -221,3 +221,14 @@ fn collect(folder: &Path, root: &Path, extension: &str, out: &mut Vec<String>) {
         }
     }
 }
+
+/// Changes the locked version of [name] in the package at [package].
+pub fn lock_version(package: &Path, name: &str, version: &str) {
+    let path = package.join("pubspec.lock");
+    let lock = fs::read_to_string(&path).unwrap();
+    let start = lock.find(&format!("\n  {name}:\n")).unwrap();
+    let start = start + lock[start..].find("version: ").unwrap();
+    let end = start + lock[start..].find('\n').unwrap();
+    let lock = format!("{}version: \"{version}\"{}", &lock[..start], &lock[end..]);
+    fs::write(&path, lock).unwrap();
+}

@@ -91,10 +91,12 @@ impl Config {
                 (Some("path" | "override"), Yaml::Null) => {}
                 (Some("path"), Yaml::String(path)) => config.path = Some(path.clone()),
                 (Some("override"), Yaml::Bool(value)) => config.is_override = *value,
-                _ => bail!(
+                (Some("path" | "override"), _) => bail!(
                     "build.yaml: wrong option of envied_generator: `{}`",
                     drr_core::package::option_name(key)
                 ),
+                // The original ignores others.
+                _ => {}
             }
         }
         Ok(config)
@@ -149,7 +151,14 @@ impl Generator for EnviedGenerator {
         input.reads_more();
         input.with_constants(|constants| {
             let with = |keys: &mut Keys| {
-                generate_with(constants, &classes, input.root, &self.config, keys)
+                generate_with(
+                    constants,
+                    &classes,
+                    input.root,
+                    &self.config,
+                    keys,
+                    input.release,
+                )
             };
             if let Some(existing) = input.existing {
                 let output = with(&mut Keys::existing(existing))?;
@@ -172,6 +181,7 @@ fn generate_with(
     root: &Path,
     config: &Config,
     keys: &mut Keys,
+    release: output::Release,
 ) -> Result<Option<String>> {
     let ctx = &constants.ctx();
     let mut outputs: Vec<String> = Vec::new();
@@ -187,7 +197,7 @@ fn generate_with(
         }
     }
     // The error of the formatter quotes the code, which has the values.
-    output::shared_part("EnviedGenerator", &outputs.join("\n\n"))
+    output::shared_part("EnviedGenerator", &outputs.join("\n\n"), release)
         .map(Some)
         .map_err(|_| {
             anyhow!("the generated code does not parse: a value has characters that need escaping")

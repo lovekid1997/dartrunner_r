@@ -118,9 +118,38 @@ impl<'a> Constants<'a> {
         nodes.iter().map(annotation).collect()
     }
 
+    /// The type of an annotation, for a [Ctx] without the elements of its unit:
+    /// type arguments that have such elements, the parameters of a function type,
+    /// become invalid.
+    fn global_type(&self, ty: TypeId, node: NodeRef) -> TypeId {
+        if !ty.is_local() {
+            return ty;
+        }
+        let unit = self.engine.unit(node.unit);
+        let mut ctx = self.ctx();
+        ctx.local = Some(&unit.local);
+        let TypeKind::Interface {
+            element,
+            nullability,
+            ..
+        } = *ctx.ty(ty)
+        else {
+            return ty;
+        };
+        let arguments = ctx.type_arguments(ty).iter();
+        let arguments: Vec<TypeId> = arguments
+            .map(|&a| if a.is_local() { TypeId::INVALID } else { a })
+            .collect();
+        ctx.instantiate_interface(element, &arguments, nullability)
+    }
+
     fn value(&self, node: NodeRef, element: ElementId) -> Result<Value> {
-        self.engine
-            .compute_annotation_constant_value(node)
+        let value = self.engine.compute_annotation_constant_value(node);
+        value
+            .map(|mut value| {
+                value.ty = self.global_type(value.ty, node);
+                value
+            })
             .with_context(|| {
                 let ctx = self.ctx();
                 let name = ctx.element_name(element).unwrap_or_default();
@@ -253,7 +282,8 @@ impl<'w> Units<'w> {
         let ctx = Ctx {
             world: self.world,
             current: None,
-            local: None,
+            // A type argument such as `void Function(int)` is only there.
+            local: Some(&unit.local),
             tp: self.tp,
             features: &features,
             req: &dartr_element::NoopSink,

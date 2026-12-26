@@ -30,7 +30,10 @@ pub fn is_named(ctx: &Ctx<'_>, e: ElementId, library: &str, name: &str) -> bool 
 /// The class that declares the value of an annotation: `Default` for
 /// `@Default(1)`, `Freezed` for `@freezed`.
 pub fn annotation_class(ctx: &Ctx<'_>, a: &AnnotationRef<'_>) -> Option<EId<InterfaceElement>> {
-    let element = a.element?;
+    class_of_annotation(ctx, a.element?)
+}
+
+fn class_of_annotation(ctx: &Ctx<'_>, element: ElementId) -> Option<EId<InterfaceElement>> {
     match element.tag() {
         Tag::Constructor => ctx.element_data(element)?.enclosing?.cast(),
         Tag::Getter => {
@@ -164,6 +167,12 @@ pub fn annotated_classes(
         }
         out.extend(element.cast::<InterfaceElement>());
     }
+    if other_annotation_classes(ctx, library)
+        .into_iter()
+        .any(is_wanted)
+    {
+        bail!("@{name} is only for classes");
+    }
     Ok(out)
 }
 
@@ -185,18 +194,56 @@ pub fn has_unresolved_annotation(ctx: &Ctx<'_>, library: EId<LibraryElement>) ->
     if { elements }.any(is_unresolved) {
         return true;
     }
+    directive_annotations(ctx, library)
+        .iter()
+        .any(Option::is_none)
+}
+
+/// The elements of the annotations of imports, exports and parts.
+fn directive_annotations(ctx: &Ctx<'_>, library: EId<LibraryElement>) -> Vec<Option<ElementId>> {
     let Some(ast) = ctx.store(library.store()).const_ast.try_get() else {
-        return false;
+        return Vec::new();
     };
     let ast = ast.ast();
-    let fragment = ctx.fragment(data.first_fragment());
+    let fragment = ctx.fragment(ctx.get(library).first_fragment());
     let imports = fragment.library_imports.iter().map(|d| &d.directive);
     let exports = fragment.library_exports.iter().map(|d| &d.directive);
-    let annotations = imports.chain(exports).flat_map(|d| &d.metadata.annotations);
-    { annotations }.any(|a| {
-        (ast.cast::<dartr_ast::Annotation>(a.annotation_ast.0))
-            .is_some_and(|node| annotation_element(ctx, ast, node, a.library_fragment).is_none())
-    })
+    let parts = fragment.parts.iter().map(|d| &d.directive);
+    let annotations = (imports.chain(exports).chain(parts)).flat_map(|d| &d.metadata.annotations);
+    { annotations }
+        .filter_map(|a| {
+            let node = ast.cast::<dartr_ast::Annotation>(a.annotation_ast.0)?;
+            Some(annotation_element(ctx, ast, node, a.library_fragment))
+        })
+        .collect()
+}
+
+/// The classes of the annotations of what is not in [top_level_elements]: the
+/// library, accessors and directives.
+pub fn other_annotation_classes(
+    ctx: &Ctx<'_>,
+    library: EId<LibraryElement>,
+) -> Vec<EId<InterfaceElement>> {
+    let data = ctx.get(library);
+    let accessors = (data.getters.iter().map(|e| e.raw()))
+        .chain(data.setters.iter().map(|e| e.raw()))
+        .filter(|&e| !dump::is_origin_variable(ctx, e));
+    let mut elements: Vec<Option<ElementId>> = (std::iter::once(library.raw()).chain(accessors))
+        .flat_map(|e| element_annotations(ctx, e, None))
+        .map(|a| a.element)
+        .collect();
+    elements.extend(directive_annotations(ctx, library));
+    (elements.into_iter().flatten())
+        .filter_map(|e| class_of_annotation(ctx, e))
+        .collect()
+}
+
+/// The place of the file of [element] in its library: 0, or that of a part.
+pub fn unit_of(ctx: &Ctx<'_>, library: EId<LibraryElement>, element: ElementId) -> usize {
+    let fragment = (ctx.element_data(element))
+        .and_then(|data| dartr_element::diagnostics::library_fragment_of(ctx, data.first_fragment));
+    let units = dump::library_fragments(ctx, library);
+    units.iter().position(|&u| Some(u) == fragment).unwrap_or(0)
 }
 
 /// Whether an annotation of a declaration of [library] has no value.
@@ -239,17 +286,19 @@ pub fn top_level_elements(ctx: &Ctx<'_>, library: EId<LibraryElement>) -> Vec<El
         .collect()
 }
 
-/// `ParameterElement.defaultValueCode`.
+/// `ParameterElement.defaultValueCode`. [is_old]: as before analyzer 6.5.0, where
+/// also `required super.x` has the value of the other parameter.
 pub fn default_value_code(
     ctx: &Ctx<'_>,
     parameter: EId<FormalParameterElement>,
+    is_old: bool,
 ) -> Result<Option<String>> {
     let Some(initializer) = dump::constant_initializer2(ctx, parameter.raw()) else {
         if parameter.raw().tag() == Tag::SuperFormalParameter
-            && !ctx.get(parameter).kind.is_required()
+            && (is_old || !ctx.get(parameter).kind.is_required())
             && let Some(inherited) = outline::super_constructor_parameter(ctx, parameter)
         {
-            return default_value_code(ctx, inherited);
+            return default_value_code(ctx, inherited, is_old);
         }
         return Ok(None);
     };

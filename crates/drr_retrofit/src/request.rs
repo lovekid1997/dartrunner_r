@@ -214,6 +214,7 @@ fn extra(
 
 /// The value of a `@Query`.
 fn query(types: Types<'_, '_, '_>, parser: Parser, p: &Parameter) -> Result<String> {
+    types.check_sent(p.ty, false)?;
     if is_plain(types, p.ty) {
         return Ok(p.name.clone());
     }

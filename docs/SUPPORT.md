@@ -42,12 +42,15 @@ A range means the versions of the first table that are in it. Some fixture
 files use features that a version does not have. They are left out for that
 version.
 
-**Line breaks.** With Dart 2.18 and freezed 2.2.0 to 2.3.3, one fixture file
-(`lib/upstream/json.freezed.dart`) may differ from the original in line breaks
-only. `drr` always formats like dart_style 2.3.2 to 2.3.x. With an older dart_style, a
-long annotation of a parameter can have other line breaks, and with 2.2.x also a
-parameter with a function type, as in mocks. The code is the
-same, but `drr check` reports a difference.
+**auto_register and mocks.** With `auto_register: true` of injectable, `drr` does not
+register classes of `.mocks.dart` files. The original does, when the init reads the
+folder of the tests.
+
+**Line breaks.** They follow the locked dart_style: 2.3.0 to 2.3.x were compared
+with the original formatter on 4,335 generated files. With dart_style 2.2.x, a
+parameter with a function type and a trailing comma can have other line breaks, as in
+mocks. The code
+is the same, but `drr check` reports a difference.
 
 The lists of versions and Dart versions for the tests are in
 `fixtures/<generator>.json`.
@@ -81,7 +84,6 @@ Refused with an error:
 - A `null` inside a list or map of `@TypedExtras`, from 9.1.2.
 - From 8.0.0, a `dynamic`, `Object` or mixin type where the original fails for
   it.
-- Another option of retrofit_generator in `build.yaml`.
 
 ### json_serializable
 

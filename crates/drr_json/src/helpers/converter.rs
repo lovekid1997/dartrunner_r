@@ -47,6 +47,9 @@ impl Helper<'_, '_, '_> {
         let Some(class) = interface_of(ctx, value.ty) else {
             return Ok(None);
         };
+        if class.raw().tag() != Tag::Class {
+            bail!("json_serializable fails for an enum value as an annotation");
+        }
         let this = dump::this_type(ctx, class);
         let supertype = ctx.all_supertypes(this).into_iter().find(|&s| {
             interface_of(ctx, s)

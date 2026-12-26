@@ -386,10 +386,12 @@ where
         let (names, bounded, plain) = self.open_scope(&parameters)?;
         let implemented = with_types(&self.imported(class.raw())?, &plain);
         let mut out = format!(
-            "{} extends {} implements {implemented} {{{name}(Object parent, Invocation \
-             parentInvocation, ) : super(parent, parentInvocation, );\n\n",
+            "{} extends {} implements {implemented} {{{name}({} parent, {} parentInvocation, ) : \
+             super(parent, parentInvocation, );\n\n",
             with_types(&format!("class {name}"), &bounded),
             reference("SmartFake", MOCKITO),
+            reference("Object", "dart:core"),
+            reference("Invocation", "dart:core"),
         );
         if let Some(method) = to_string_method(&ctx, class) {
             out.push_str(&self.method(method)?);

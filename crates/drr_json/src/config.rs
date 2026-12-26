@@ -101,6 +101,8 @@ pub fn flags(version: Version) -> Vec<Flag> {
 pub struct Options {
     pub class: ClassConfig,
     pub constructor: String,
+    /// Before analyzer 6.5.0.
+    pub old_analyzer: bool,
 }
 
 impl ClassConfig {

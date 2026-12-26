@@ -120,7 +120,10 @@ Only in some versions:
   analyzer reads the library from a summary, and so changes between builds.
   `drr` always writes the code.
 - **A provider with itself in `dependencies`** is a stack overflow in the original
-  in some builds and fine in others. `drr` writes the code.
+  in some builds and fine in others. `drr` writes the code. For a cycle of
+  several providers, it reports an error.
+- **A provider written by hand** as `prefix.Provider.autoDispose.family` makes the
+  original fail for the whole library.
 
 ## mockito
 
@@ -157,7 +160,7 @@ for with an internal error.
 `drr` reports an error in these cases, where freezed may continue:
 
 - `build.yaml` with several targets or `auto_apply_builders: false`.
-- A library that imports a file that is not in the `sources` of `build.yaml`.
+- `build_extensions` of freezed in `build.yaml`.
 - Generated code that does not parse. source_gen logs an error and writes the
   unformatted code, `drr` writes nothing. One cause is `required name` without
   a type.
@@ -178,5 +181,12 @@ The type `Null?` is an error, except for freezed, and so is a typedef for
 tool links the plugins of an app. `build_runner` follows the links of
 `example/`, and so writes into the cache of pub.
 
-And the other way around: `@freezed` or `@RestApi` on something other than
-a class is ignored, the original reports it.
+A library without a `part 'x.g.dart'` is not read for json_serializable. The
+original also reports errors for it.
+
+Generated files of other builders are read as they are on the disk. The original
+does not see the output of a builder that runs later: a json field with a type of
+such a file is then an error, `drr` writes the code.
+
+With build_resolvers 2.0 and a newer Dart SDK, the original does not know the
+types of `dart:ui` and writes `dynamic`. `drr` writes the types.

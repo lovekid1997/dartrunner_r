@@ -722,15 +722,17 @@ impl Resolver<'_, '_> {
     fn external(&self, ty: Option<TypeId>) -> Result<TypeRef> {
         let ctx = self.ctx();
         let ty = ty.context("an external module is not a type")?;
-        let is_module = |&&t: &&TypeId| {
+        let is_module = |&t: &TypeId| {
             interface_of(&ctx, t).is_some_and(|c| {
                 is_named(&ctx, c.raw(), MICRO_PACKAGE_MODULE, "MicroPackageModule")
             })
         };
         let class = interface_of(&ctx, ty).filter(|c| c.raw().tag() == Tag::Class);
-        let supertypes = class.map_or(&[][..], |c| ctx.element_all_supertypes(c));
+        // Only by `extends`.
+        let mut parents =
+            std::iter::successors(class.and(ctx.superclass(ty)), |&t| ctx.superclass(t));
         ensure!(
-            supertypes.iter().find(is_module).is_some(),
+            parents.any(|t| is_module(&t)),
             "an ExternalPackageModule must be a class that extends MicroPackageModule"
         );
         Ok(self.type_ref(ty))

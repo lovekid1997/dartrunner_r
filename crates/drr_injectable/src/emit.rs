@@ -435,9 +435,16 @@ impl Emitter<'_> {
         let function = match dep.kind {
             Kind::Factory => {
                 let factory_params = dep.dependencies.iter().filter(|d| d.is_factory_param);
-                params.extend(factory_params.map(|d| (d.param_name.as_str(), self.ty(&d.ty))));
+                // A map: a name has one type, the last.
+                fn add<'n>(params: &mut Vec<(&'n str, String)>, name: &'n str, ty: String) {
+                    match params.iter_mut().find(|p| p.0 == name) {
+                        Some(param) => param.1 = ty,
+                        None => params.push((name, ty)),
+                    }
+                }
+                factory_params.for_each(|d| add(&mut params, &d.param_name, self.ty(&d.ty)));
                 if params.len() == 1 {
-                    params.push(("_", "dynamic".to_owned()));
+                    add(&mut params, "_", "dynamic".to_owned());
                 }
                 match (params.is_empty(), is_async) {
                     (false, true) => "factoryParamAsync",

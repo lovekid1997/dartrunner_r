@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use anyhow::{Result, bail, ensure};
+use anyhow::{Context, Result, bail, ensure};
 
 use crate::Version;
 use crate::model::*;
@@ -194,26 +194,28 @@ pub fn check(all: &[Dep]) -> Result<()> {
 
 /// The modules of `**.module.dart` files in [root]: name and import, in the
 /// order of the file system, as `Directory.list` gives them.
-/// Without [own].
-pub fn module_files(root: &Path, own: &[PathBuf]) -> Vec<(String, String)> {
+/// Without those that [is_skipped].
+pub fn module_files(
+    root: &Path,
+    is_skipped: &dyn Fn(&Path) -> bool,
+) -> Result<Vec<(String, String)>> {
     let mut out = Vec::new();
-    let mut seen = Vec::new();
-    read_folder(root, own, &mut seen, &mut out);
-    out
+    read_folder(root, is_skipped, &mut Vec::new(), &mut out)?;
+    Ok(out)
 }
 
 fn read_folder(
     folder: &Path,
-    own: &[PathBuf],
+    is_skipped: &dyn Fn(&Path) -> bool,
     seen: &mut Vec<PathBuf>,
     out: &mut Vec<(String, String)>,
-) {
+) -> Result<()> {
     // Links can lead back.
     let Ok(real) = folder.canonicalize() else {
-        return;
+        return Ok(());
     };
     if seen.contains(&real) {
-        return;
+        return Ok(());
     }
     seen.push(real);
     for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
@@ -222,10 +224,13 @@ fn read_folder(
             continue;
         };
         if kind.is_dir() || kind.is_symlink() && path.is_dir() {
-            read_folder(&path, own, seen, out);
-        } else if path.to_string_lossy().ends_with(".module.dart") && !own.contains(&path) {
-            let text = std::fs::read_to_string(&path).unwrap_or_default();
-            let first = text.lines().next().unwrap_or_default();
+            read_folder(&path, is_skipped, seen, out)?;
+        } else if path.to_string_lossy().ends_with(".module.dart") && !is_skipped(&path) {
+            let name = path.display();
+            let text = std::fs::read_to_string(&path);
+            let text = text.with_context(|| format!("cannot read {name}"))?;
+            let first = text.lines().next();
+            let first = first.with_context(|| format!("{name} is empty"))?;
             let parts: Vec<&str> = first.split(';').collect();
             if let [annotation, name, import] = parts.as_slice()
                 && annotation.contains("@GeneratedMicroModule")
@@ -235,4 +240,5 @@ fn read_folder(
         }
     }
     seen.pop();
+    Ok(())
 }

@@ -131,12 +131,14 @@ pub struct Program {
 
 impl Program {
     /// Reads the libraries at [paths] (absolute). [previous]: a program of the
-    /// same package. Its analysis contexts are used again.
+    /// same package. Its analysis contexts are used again. [is_hidden]: whether
+    /// the original cannot see a file.
     pub fn read(
         paths: &[String],
         sdk: &Path,
         index: &mut Index,
         previous: Option<Program>,
+        is_hidden: &dyn Fn(&str) -> bool,
     ) -> Result<Program> {
         let _lock = lock();
         if let Some(previous) = previous {
@@ -151,6 +153,7 @@ impl Program {
                     contexts,
                     paths,
                     index,
+                    is_hidden,
                 ));
             }
         }
@@ -159,7 +162,9 @@ impl Program {
         let folder = common_folder(paths);
         let (collection, contexts) =
             contexts(&folder, paths, sdk).or_else(|_| contexts(paths, paths, sdk))?;
-        Ok(Program::with_contexts(collection, contexts, paths, index))
+        Ok(Program::with_contexts(
+            collection, contexts, paths, index, is_hidden,
+        ))
     }
 
     fn with_contexts(
@@ -167,13 +172,14 @@ impl Program {
         contexts: HashMap<String, usize>,
         paths: &[String],
         index: &mut Index,
+        is_hidden: &dyn Fn(&str) -> bool,
     ) -> Program {
         let mut graphs = Vec::new();
         for i in 0..collection.contexts.len() {
             let mut driver = context_driver(&collection, i, Arc::new(Generation::new(0)));
             let of_context = |p: &&String| contexts[*p] == i;
             let roots: Vec<String> = paths.iter().filter(of_context).cloned().collect();
-            graphs.push(Graph::new(&roots, &mut driver.fs, index));
+            graphs.push(Graph::new(&roots, &mut driver.fs, index, is_hidden));
         }
         Program {
             collection,
@@ -210,7 +216,7 @@ impl Program {
     }
 
     /// For each library, why it can have no output.
-    pub fn problems(&self, paths: &[String], rules: &Rules<'_>) -> Vec<Option<String>> {
+    pub fn problems(&self, paths: &[String], rules: &Rules) -> Vec<Option<String>> {
         self.each(paths, |graph, path| graph.problem(path, rules))
     }
 

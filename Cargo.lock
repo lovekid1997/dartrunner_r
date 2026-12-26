@@ -443,7 +443,7 @@ dependencies = [
 
 [[package]]
 name = "drr_cli"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -462,7 +462,7 @@ dependencies = [
 
 [[package]]
 name = "drr_core"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "dartr_ast",
@@ -476,6 +476,7 @@ dependencies = [
  "dartr_resolver",
  "dartr_syntax",
  "dartr_typesystem",
+ "dartr_yaml",
  "rayon",
  "regex",
  "serde_json",
@@ -484,7 +485,7 @@ dependencies = [
 
 [[package]]
 name = "drr_envied"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "dartr_element",
@@ -500,7 +501,7 @@ dependencies = [
 
 [[package]]
 name = "drr_freezed"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "dartr_ast",
@@ -517,7 +518,7 @@ dependencies = [
 
 [[package]]
 name = "drr_injectable"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "dartr_element",
@@ -528,6 +529,7 @@ dependencies = [
  "drr_riverpod",
  "drr_testing",
  "regex",
+ "regress",
  "serde",
  "serde_json",
  "serde_yaml_ng",
@@ -535,7 +537,7 @@ dependencies = [
 
 [[package]]
 name = "drr_json"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "dartr_ast",
@@ -555,7 +557,7 @@ dependencies = [
 
 [[package]]
 name = "drr_mockito"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "dartr_ast",
@@ -574,7 +576,7 @@ dependencies = [
 
 [[package]]
 name = "drr_retrofit"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "dartr_ast",
@@ -588,7 +590,7 @@ dependencies = [
 
 [[package]]
 name = "drr_riverpod"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "dartr_ast",
@@ -606,7 +608,7 @@ dependencies = [
 
 [[package]]
 name = "drr_testing"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "drr_core",

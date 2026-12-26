@@ -140,30 +140,28 @@ impl Config {
         };
         for (key, value) in options {
             match key.as_str() {
-                Some("empty_request_body") => {
-                    if version >= V6_0_0P2 {
-                        config.empty_request_body = flag(value);
-                    }
+                Some("empty_request_body") if version >= V6_0_0P2 => {
+                    config.empty_request_body = flag(value);
                 }
                 Some("class-name") => {
                     if version >= V8_0_1 {
-                        let Value::String(name) = value else {
-                            bail!("build.yaml: class-name of retrofit_generator is not a string");
+                        config.class_name = match value {
+                            Value::Null => None,
+                            Value::String(name) => Some(name.clone()),
+                            Value::Bool(value) => Some(value.to_string()),
+                            Value::Number(value) => Some(value.to_string()),
+                            _ => {
+                                bail!("build.yaml: class-name of retrofit_generator is not a name")
+                            }
                         };
-                        config.class_name = Some(name.clone());
                     }
                 }
-                Some("use_result") => {
-                    if version >= V8_0_6 {
-                        config.use_result = flag(value);
-                    }
+                Some("use_result") if version >= V8_0_6 => {
+                    config.use_result = flag(value);
                 }
-                // The generator reads this option but does not use it.
-                Some("auto_cast_response") => {}
-                _ => bail!(
-                    "build.yaml: unknown option of retrofit_generator: `{}`",
-                    drr_core::package::option_name(key)
-                ),
+                // The original ignores all others, and reads `auto_cast_response`
+                // but does not use it.
+                _ => {}
             }
         }
         Ok(config)
@@ -183,6 +181,7 @@ pub fn load(package: &Package) -> Result<Option<Box<dyn Generator>>> {
         builder,
         config,
         old_analyzer: package.is_older("analyzer", [5, 0, 0]),
+        old_source_gen: package.is_older("source_gen", [1, 3, 0]),
     })))
 }
 
@@ -191,6 +190,7 @@ struct Retrofit {
     config: Config,
     /// Before analyzer 5.0.0, enums and mixins are classes.
     old_analyzer: bool,
+    old_source_gen: bool,
 }
 
 impl Generator for Retrofit {
@@ -213,7 +213,7 @@ impl Generator for Retrofit {
             return Ok(None);
         }
         input
-            .with_constants(|constants| self.classes(constants, &classes))
+            .with_constants(|constants| self.classes(constants, &classes, input.release))
             .map(Some)
     }
 }
@@ -223,6 +223,7 @@ impl Retrofit {
         &self,
         constants: &Constants<'_>,
         classes: &[EId<InterfaceElement>],
+        release: output::Release,
     ) -> Result<String> {
         let ctx = &constants.ctx();
         let types = types::Types {
@@ -230,6 +231,7 @@ impl Retrofit {
             constants,
             version: self.config.version,
             old_analyzer: self.old_analyzer,
+            old_source_gen: self.old_source_gen,
         };
         let mut outputs: Vec<String> = Vec::new();
         // The original keeps this for all classes after the first `@DioOptions`,
@@ -239,12 +241,12 @@ impl Retrofit {
             let api = parse::RestApi::read(types, class)?;
             has_custom_options |= api.has_custom_options(ctx);
             let code = generator::class(types, &api, &self.config, has_custom_options)?;
-            let output = output::format(&code)?.trim().to_owned();
+            let output = output::format(&code, release)?.trim().to_owned();
             if !outputs.contains(&output) {
                 outputs.push(output);
             }
         }
-        output::shared_part("RetrofitGenerator", &outputs.join("\n\n"))
+        output::shared_part("RetrofitGenerator", &outputs.join("\n\n"), release)
     }
 }
 

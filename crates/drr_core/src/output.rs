@@ -5,8 +5,11 @@ use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use anyhow::{Context, Result, anyhow, bail};
+pub use dartr_format::Release;
 use dartr_format::{DartFormatter, FormatError, Version};
 use serde_yaml_ng::{Mapping, Value};
+
+use crate::package::Package;
 
 /// The language version that generated code is parsed with. It is the last
 /// version of the "short" style, which dart_style 2 always writes.
@@ -44,15 +47,15 @@ pub fn part_file(
 }
 
 /// The `.g.part` file that a `SharedPartBuilder` with one generator writes.
-pub fn shared_part(generator: &str, output: &str) -> Result<String> {
-    shared_parts(&[(generator, output)])
+pub fn shared_part(generator: &str, output: &str, release: Release) -> Result<String> {
+    shared_parts(&[(generator, output)], release)
 }
 
 /// The `.g.part` file of a `SharedPartBuilder`: the generators that have
 /// output, each with its output.
-pub fn shared_parts(outputs: &[(&str, &str)]) -> Result<String> {
+pub fn shared_parts(outputs: &[(&str, &str)], release: Release) -> Result<String> {
     let sections: Vec<String> = outputs.iter().map(|(g, o)| section(g, o)).collect();
-    format(&sections.join("\n"))
+    format(&sections.join("\n"), release)
 }
 
 /// The options of `source_gen:combining_builder`.
@@ -127,22 +130,35 @@ pub fn combine(
     )
 }
 
+/// The line breaks of the locked dart_style.
+pub fn release(package: &Package) -> Release {
+    if package.is_older("dart_style", [2, 3, 0]) {
+        Release::V2_2_0
+    } else if package.is_older("dart_style", [2, 3, 2]) {
+        Release::V2_3_0
+    } else if package.is_older("dart_style", [2, 3, 3]) {
+        Release::V2_3_2
+    } else {
+        Release::V2_3_3
+    }
+}
+
 /// `DartFormatter.format` of dart_style 2.
-pub fn format(source: &str) -> Result<String> {
-    DartFormatter::new(FORMAT_VERSION)
-        .format(source, None)
-        .map_err(|e| match e {
-            FormatError::Formatter(e) => {
-                let first = e.errors.first();
-                let message = first.map_or("unknown error", |e| e.message.as_str());
-                let code = first.and_then(|e| line_at(source, e.offset));
-                anyhow!(
-                    "the generated code does not parse: {message}: `{}`",
-                    code.unwrap_or_default().trim()
-                )
-            }
-            e => anyhow!("cannot format the generated code: {e}"),
-        })
+pub fn format(source: &str, release: Release) -> Result<String> {
+    let mut formatter = DartFormatter::new(FORMAT_VERSION);
+    formatter.release = release;
+    formatter.format(source, None).map_err(|e| match e {
+        FormatError::Formatter(e) => {
+            let first = e.errors.first();
+            let message = first.map_or("unknown error", |e| e.message.as_str());
+            let code = first.and_then(|e| line_at(source, e.offset));
+            anyhow!(
+                "the generated code does not parse: {message}: `{}`",
+                code.unwrap_or_default().trim()
+            )
+        }
+        e => anyhow!("cannot format the generated code: {e}"),
+    })
 }
 
 /// The line of [source] at [offset] (UTF-16), shortened.
@@ -162,22 +178,38 @@ fn next_id() -> usize {
     LAST.fetch_add(1, Ordering::Relaxed)
 }
 
+/// Whether the file at [path] has this name only for a file system that ignores
+/// upper and lower case: `a.g.dart` after `a.dart` became `A.dart`.
+pub fn has_other_case(path: &Path) -> bool {
+    if !cfg!(target_os = "macos") {
+        return false;
+    }
+    let real = fs::canonicalize(path).ok();
+    let (Some(name), Some(real)) = (path.file_name(), real.as_deref().and_then(Path::file_name))
+    else {
+        return false;
+    };
+    // The name of the target of a link is another one.
+    name != real && name.to_string_lossy().to_lowercase() == real.to_string_lossy().to_lowercase()
+}
+
 /// Writes [content] unless the file already has it. Readers never see a
 /// partial file. Returns whether the file changed.
 pub fn write_if_changed(path: &Path, content: &str) -> Result<bool> {
-    if fs::read(path).is_ok_and(|old| old == content.as_bytes()) {
+    let is_renamed = has_other_case(path);
+    if !is_renamed && fs::read(path).is_ok_and(|old| old == content.as_bytes()) {
         return Ok(false);
     }
     let folder = path.parent().context("output has no parent folder")?;
     fs::create_dir_all(folder)?;
-    let name = path
-        .file_name()
-        .context("output has no name")?
-        .to_string_lossy();
+    if is_renamed {
+        // A new file at an old name keeps the letters of the old one.
+        fs::remove_file(path).with_context(|| format!("cannot remove {}", path.display()))?;
+    }
     // Whole or not at all, and without a file in `lib/` when the run is killed.
     let tools = folder.ancestors().map(|f| f.join(".dart_tool"));
     let tools = tools.into_iter().find(|f| f.is_dir());
-    let temporary = format!(".{name}.{}.{}.tmp", std::process::id(), next_id());
+    let temporary = format!(".drr.{}.{}.tmp", std::process::id(), next_id());
     let write = |folder: &Path| {
         let temporary = folder.join(&temporary);
         let result = fs::write(&temporary, content).and_then(|()| fs::rename(&temporary, path));

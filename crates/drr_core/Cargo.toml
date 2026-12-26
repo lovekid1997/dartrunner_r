@@ -17,6 +17,7 @@ dartr_project.workspace = true
 dartr_resolver.workspace = true
 dartr_syntax.workspace = true
 dartr_typesystem.workspace = true
+dartr_yaml.workspace = true
 anyhow.workspace = true
 rayon.workspace = true
 regex.workspace = true

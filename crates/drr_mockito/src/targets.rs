@@ -9,7 +9,7 @@ use dartr_element::{
 use dartr_link::dump;
 use dartr_resolver::element_metadata::element_annotations;
 use dartr_typesystem::TypeExt;
-use drr_core::constants::{Constants, Source, Value, peek, type_value};
+use drr_core::constants::{Constants, Source, Value, class_of, peek, type_value};
 use drr_core::element::{display, interface_of};
 use drr_core::generator::Input;
 use drr_core::source::to_source;
@@ -234,6 +234,10 @@ fn target_of(
                 .context("mockito can only mock a named type")?,
         ),
     };
+    let class = class_of(ctx, spec).map(|c| ctx.element_name(c.raw()));
+    if class != Some(Some("MockSpec")) {
+        bail!("mockito fails for a subclass of MockSpec");
+    }
     let ty = *(ctx.type_arguments(spec.ty).first()).context("MockSpec without a type argument")?;
     if matches!(ctx.ty(ty), TypeKind::Dynamic | TypeKind::Invalid) {
         match written {

@@ -272,8 +272,8 @@ fn a_nested_package_configuration() {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, text).unwrap();
     };
-    write("one/lib/t.dart", "typedef T = int;\n");
-    write("two/lib/t.dart", "typedef T = String;\n");
+    write("tool/one/lib/t.dart", "typedef T = int;\n");
+    write("tool/two/lib/t.dart", "typedef T = String;\n");
     write(
         "example/pubspec.yaml",
         "name: example\nenvironment:\n  sdk: '>=3.0.0 <4.0.0'\n",
@@ -285,7 +285,7 @@ fn a_nested_package_configuration() {
         for (name, folder) in [("first", a), ("second", b)] {
             packages.push(serde_json::json!({
                 "name": name,
-                "rootUri": format!("../../{folder}"),
+                "rootUri": format!("../../tool/{folder}"),
                 "packageUri": "lib/",
                 "languageVersion": "3.0",
             }));

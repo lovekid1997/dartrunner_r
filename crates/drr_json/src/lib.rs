@@ -22,9 +22,10 @@ use anyhow::{Context, Result, bail};
 use dartr_element::{Ctx, EId, ElementId, InterfaceElement};
 use dartr_typesystem::TypeExt;
 use drr_core::constants::{Constants, peek, peek_string};
+use drr_core::element::{other_annotation_classes, unit_of};
 use drr_core::generator::{Generator, Input, Kind};
 use drr_core::output;
-use drr_core::package::{BuilderConfig, Package};
+use drr_core::package::{BuilderConfig, Package, normalized};
 
 use crate::config::ClassConfig;
 
@@ -60,7 +61,8 @@ pub fn load(package: &Package) -> Result<Option<Box<dyn Generator>>> {
     }
     let version = package.require_version(name, VERSIONS)?;
     let builder = package.builder_config(name, name)?;
-    let defaults = ClassConfig::from_options(&builder.options, version)?;
+    let mut defaults = ClassConfig::from_options(&builder.options, version)?;
+    defaults.old_analyzer = package.is_older("analyzer", [6, 5, 0]);
     Ok(Some(Box::new(JsonSerializable {
         builder,
         version,
@@ -109,6 +111,9 @@ impl JsonSerializable {
         let classes = library.classes.iter().map(|e| e.raw());
         let enums = library.enums.iter().map(|e| e.raw());
         let others: Vec<ElementId> = (library.mixins.iter().map(|e| e.raw()))
+            .chain(library.extensions.iter().map(|e| e.raw()))
+            .chain(library.type_aliases.iter().map(|e| e.raw()))
+            .chain(library.top_level_variables.iter().map(|e| e.raw()))
             .chain(library.extension_types.iter().map(|e| e.raw()))
             .chain(library.top_level_functions.iter().map(|e| e.raw()))
             .collect();
@@ -136,6 +141,15 @@ impl JsonSerializable {
             }
         }
 
+        for class in other_annotation_classes(ctx, input.library.element) {
+            if meta::is_json_class(ctx, class, "json_serializable", "JsonSerializable") {
+                bail!("`@JsonSerializable` can only be used on classes.");
+            }
+            if meta::is_json_class(ctx, class, "json_enum", "JsonEnum") {
+                bail!("`@JsonEnum` can only be used on enum elements.");
+            }
+        }
+
         // The sections of both generators go into one set.
         let mut values: Vec<String> = Vec::new();
         let mut add = |value: String| {
@@ -159,13 +173,18 @@ impl JsonSerializable {
         }
 
         let mut literals: Vec<String> = Vec::new();
-        for element in all.filter(|&e| annotated(ctx, e, "json_literal", "JsonLiteral")) {
+        let mut literal_elements: Vec<ElementId> = all
+            .filter(|&e| annotated(ctx, e, "json_literal", "JsonLiteral"))
+            .collect();
+        // File by file.
+        literal_elements.sort_by_key(|&e| unit_of(ctx, input.library.element, e));
+        for element in literal_elements {
             let annotated = Annotated {
                 element,
                 name: ctx.element_name(element).unwrap_or_default().to_owned(),
             };
             input.reads_more();
-            let literal = json_literal(constants, &annotated, &input.library.path)
+            let literal = json_literal(constants, &annotated, input)
                 .with_context(|| format!("`{}`", annotated.name))?;
             if !literals.contains(&literal) {
                 literals.push(literal);
@@ -184,7 +203,7 @@ impl JsonSerializable {
         if sections.is_empty() {
             return Ok(None);
         }
-        output::shared_parts(&sections).map(Some)
+        output::shared_parts(&sections, input.release).map(Some)
     }
 }
 
@@ -199,7 +218,7 @@ fn annotated(ctx: &Ctx<'_>, element: ElementId, file: &str, name: &str) -> bool 
 fn json_literal(
     constants: &Constants<'_>,
     annotated: &Annotated,
-    library_path: &str,
+    input: &Input<'_, '_>,
 ) -> Result<String> {
     let ctx = &constants.ctx();
     let annotation = meta::first(constants, annotated.element, "json_literal", "JsonLiteral")?
@@ -208,8 +227,13 @@ fn json_literal(
     if Path::new(&path).is_absolute() {
         bail!("`annotation.path` must be relative path to the source file.");
     }
-    let folder = Path::new(library_path).parent().context("no folder")?;
-    let file = folder.join(&path);
+    let folder = Path::new(&input.library.path)
+        .parent()
+        .context("no folder")?;
+    let file = normalized(&folder.join(&path));
+    if (input.is_hidden)(&file.to_string_lossy()) {
+        bail!("{path} is not in the sources of the package");
+    }
     let text = std::fs::read_to_string(&file)
         .with_context(|| format!("cannot read {}", file.display()))?;
     let text = text.strip_prefix('\u{feff}').unwrap_or(&text);

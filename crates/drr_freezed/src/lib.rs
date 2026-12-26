@@ -12,7 +12,7 @@ mod prototypes;
 mod semantic;
 mod templates;
 
-use anyhow::Result;
+use anyhow::{Result, ensure};
 use drr_core::constants::Constants;
 use drr_core::generator::{Generator, Input, Kind};
 use drr_core::output;
@@ -85,6 +85,26 @@ pub fn load(package: &Package) -> Result<Option<Box<dyn Generator>>> {
     }
     let version = package.require_version("freezed", VERSIONS)?;
     let builder = package.builder_config("freezed", "freezed")?;
+    if builder.options.contains_key("build_extensions") {
+        for file in package.dart_files()? {
+            let text = std::fs::read_to_string(package.root.join(&file)).unwrap_or_default();
+            ensure!(
+                !["@freezed", "@Freezed(", "@unfreezed"]
+                    .iter()
+                    .any(|a| text.contains(a)),
+                "build.yaml: `build_extensions` of freezed is not supported"
+            );
+        }
+    }
+    if package.is_older("freezed_annotation", [2, 4, 1]) {
+        for name in ["map", "when"] {
+            let is_bool = builder.options.get(name).is_some_and(|v| v.is_bool());
+            ensure!(
+                !is_bool,
+                "build.yaml: `{name}: true` or `false` needs freezed_annotation 2.4.1"
+            );
+        }
+    }
     let mut config = Config::from_yaml(&builder.options, version)?;
     config.invalid_is_dynamic = package.is_older("analyzer", [5, 13, 0]);
     config.knows_extension_types = !package.is_older("analyzer", [6, 0, 0]);
@@ -151,5 +171,5 @@ fn generate(
     if !config.format {
         return Ok(Some(source));
     }
-    output::format(&source).map(Some)
+    output::format(&source, input.release).map(Some)
 }

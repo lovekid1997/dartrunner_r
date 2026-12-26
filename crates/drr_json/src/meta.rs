@@ -79,3 +79,21 @@ pub fn first(
         .map(|(_, value)| value)
         .find(|v| class_of(&ctx, v).is_some_and(|c| is_json_class(&ctx, c, file, name))))
 }
+
+/// `firstAnnotationOfExact`: without subclasses.
+pub fn first_exact(
+    constants: &Constants<'_>,
+    element: ElementId,
+    file: &str,
+    name: &str,
+) -> Result<Option<Value>> {
+    let ctx = constants.ctx();
+    let uri = format!("package:json_annotation/src/{file}.dart");
+    let is_exact = |c: EId<InterfaceElement>| is_named(&ctx, c.raw(), &uri, name);
+    if !classes_of(&ctx, element).into_iter().any(is_exact) {
+        return Ok(None);
+    }
+    let values = annotations(constants, element)?;
+    Ok((values.into_iter().map(|(_, value)| value))
+        .find(|v| class_of(&ctx, v).is_some_and(is_exact)))
+}

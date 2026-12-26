@@ -3,6 +3,54 @@
 One program supports several versions of a generator: it reads the version
 from `pubspec.lock`. Each release is a git tag.
 
+## 0.5.0
+
+Many differences in rare code are fixed. They were found with 147 more open source
+packages and with a test for each branch of the original generators.
+
+`drr` now sees the same files of a package as `build_runner`:
+
+- A file that `build_runner` cannot see is like a missing file: one outside of the
+  default folders or `sources`, also of a dependency, and `package:flutter_gen`.
+  Before, its types were used.
+- `additional_public_assets` and `<package>.build.yaml` are used, and members of a
+  pub workspace work.
+- A wrong key in `build.yaml`, or a target with another name, is an error.
+- A wrong `build.yaml` of a dependency is an error.
+- Links to nothing and `._*.dart` files are ignored.
+- YAML is read like in Dart, for example `[:name]`.
+
+Other fixes, all compared with the originals:
+
+- json_serializable with analyzer before 6.5.0: the default value of
+  `required super.x`.
+- injectable: `generate_for` of the first builder does not hide the init file. The
+  micro package module of the package itself is registered in the first build.
+- retrofit_generator: options that it does not know are ignored.
+- `build_extensions` of freezed is an error. Before, the files were missing.
+- More code with syntax errors is refused, such as a `const` without a value.
+- The line breaks are those of the locked dart_style, also for 2.3.0 to 2.3.2.
+- A text block at the end of `build.yaml` without a last line break is read as by the
+  locked `yaml`.
+- `--build-filter` takes several filters with commas, as `build_runner` does.
+- On macOS, outputs get the new name when only the case of a file name changed.
+- An annotation with a function type as type argument, such as `@Native` of
+  `dart:ffi`, does not stop the program any more.
+- riverpod_generator: comments in files with Windows line ends, and `build` without
+  a return type before 2.3.5.
+- mockito: names of members such as `Object`, paths with spaces, and typedefs of the
+  annotations.
+- freezed: `@freezed` on a getter is an error. Before 2.4.8, `=` in the body of a
+  factory constructor is an error, as in the original.
+- json_serializable: subclasses of `JsonValue` are not read, the order of
+  `@JsonLiteral` in parts, and helpers with optional parameters. Annotations at a
+  wrong place are errors.
+- envied: other options in `build.yaml` are ignored.
+- injectable: a config does not use modules that were removed or have an error, and
+  the patterns of `auto_register` have the syntax of Dart.
+- retrofit_generator: values of `@TypedExtras` that are equal after the conversion
+  are written once. An empty `class-name` is the default.
+
 ## 0.4.0
 
 New: **riverpod_generator** 2.3.0 to 2.6.3, **mockito** 5.3.2 to 5.4.4 and

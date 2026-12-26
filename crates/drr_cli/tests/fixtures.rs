@@ -47,11 +47,37 @@ fn build_writes_what_check_accepts() {
     assert!(!output.exists());
     let filtered = drr(&["build", "--build-filter", "lib/b*"], &package);
     assert!(filtered.status.success() && !output.exists());
+    let filter = ["build", "--build-filter", "lib/b*,lib/a.freezed.dart"];
+    assert!(drr(&filter, &package).status.success() && output.exists());
+    fs::remove_file(&output).unwrap();
     assert!(drr(&["build"], &package).status.success());
     assert!(output.exists());
     assert!(drr(&["check"], &package).status.success());
     fs::write(&output, "changed").unwrap();
     assert!(!drr(&["check"], &package).status.success());
+}
+
+/// Also on a disk for which `a.dart` and `A.dart` are the same file.
+#[test]
+fn a_file_with_other_letters() {
+    let package = copy("letters");
+    empty_copy("freezed_2_5", &package);
+    fs::write(package.join("lib/a.dart"), FREEZED).unwrap();
+    assert!(drr(&["build"], &package).status.success());
+    fs::remove_file(package.join("lib/a.dart")).unwrap();
+    let code = FREEZED.replace("'a.", "'A.");
+    fs::write(package.join("lib/A.dart"), code).unwrap();
+    assert!(drr(&["build"], &package).status.success());
+    let files = fs::read_dir(package.join("lib")).unwrap();
+    let mut names = files.map(|f| f.unwrap().file_name());
+    assert!(names.any(|n| n == "A.freezed.dart"));
+    assert!(drr(&["check"], &package).status.success());
+
+    // A name that is almost too long.
+    let name = "n".repeat(238);
+    let code = FREEZED.replace("'a.", &format!("'{name}."));
+    fs::write(package.join(format!("lib/{name}.dart")), code).unwrap();
+    assert!(drr(&["build"], &package).status.success());
 }
 
 /// The parser goes on after an error, so there could be a wrong output.
@@ -123,11 +149,8 @@ fn options_of_the_target() {
     );
     assert_eq!(outputs, "lib/a");
     assert!(a.contains("'some-name'"), "{a}");
-    assert!(errors.contains("✗ lib/c.g.dart\n  it needs"), "{errors}");
-    assert!(
-        errors.contains("kind.dart, which is not in the `sources`"),
-        "{errors}"
-    );
+    // For build_runner, there is no `kind.dart`.
+    assert!(errors.contains("✗ lib/c.g.dart\n"), "{errors}");
     let (outputs, a, errors) = generate(
         "targets:\n  $default:\n    sources: ['lib/**', 'other/**', $package$]\n    builders:\n      \
          json_serializable:\n        generate_for: []\n\
@@ -353,4 +376,86 @@ fn the_log() {
     let (lines, _) = run(&["build"]);
     assert_eq!(lines[..4], list);
     assert_eq!(lines[4..], ["✓ 1 changed, 1 new"]);
+}
+
+/// What `build_runner` sees of a package.
+#[cfg(unix)]
+#[test]
+fn structure_of_the_package() {
+    let root = copy("structure");
+    let package = root.join("member");
+    empty_copy("json_6_9", &package);
+    let write = |file: &str, text: &str| {
+        let path = package.join(file);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    };
+    let model = |import: &str, name: &str, field: &str| {
+        format!(
+            "import 'package:json_annotation/json_annotation.dart';\n{import}\
+             part '{name}.g.dart';\n@JsonSerializable()\nclass A {{ {field} }}\n"
+        )
+    };
+    // Not in the default folders: to build_runner, it does not exist.
+    write("scripts/kind.dart", "enum Kind { a }\n");
+    write("scripts/hidden.dart", &model("", "hidden", "int? a;"));
+    let import = "import '../scripts/kind.dart';\n";
+    write("test/unknown.dart", &model(import, "unknown", "Kind? k;"));
+    write("lib/a.dart", &model("", "a", "int? someName;"));
+    // A lock file of Emacs, and data of macOS.
+    std::os::unix::fs::symlink("user@host.1", package.join("lib/.#a.dart")).unwrap();
+    fs::write(package.join("lib/._a.dart"), [0xff, 0xfe, 0]).unwrap();
+    // A member of a workspace: the parent has the resolved packages.
+    let pubspec = fs::read_to_string(package.join("pubspec.yaml")).unwrap();
+    write("pubspec.yaml", &format!("{pubspec}resolution: workspace\n"));
+    fs::rename(package.join("pubspec.lock"), root.join("pubspec.lock")).unwrap();
+    let _ = fs::remove_dir_all(root.join(".dart_tool"));
+    fs::rename(package.join(".dart_tool"), root.join(".dart_tool")).unwrap();
+
+    let exists = |file: &str| package.join(file).exists();
+    let run = drr(&["build"], &package);
+    let errors = String::from_utf8(run.stderr).unwrap();
+    assert!(errors.contains("✗ test/unknown.g.dart"), "{errors}");
+    assert!(exists("lib/a.g.dart"), "{errors}");
+    assert!(!exists("scripts/hidden.g.dart"));
+
+    let name = pubspec
+        .lines()
+        .find_map(|l| l.strip_prefix("name: "))
+        .unwrap();
+    write(
+        &format!("{name}.build.yaml"),
+        "additional_public_assets: ['scripts/**']\ntargets:\n  $default:\n    builders:\n      \
+         json_serializable:\n        options: {field_rename: snake}\n",
+    );
+    let run = drr(&["build"], &package);
+    assert_eq!(String::from_utf8(run.stderr).unwrap(), "");
+    assert!(exists("scripts/hidden.g.dart") && exists("test/unknown.g.dart"));
+    let code = fs::read_to_string(package.join("lib/a.g.dart")).unwrap();
+    assert!(code.contains("'some_name'"), "{code}");
+
+    for wrong in [
+        "target: {}",
+        "targets: {other: {}}",
+        "targets: {$default: {source: []}}",
+    ] {
+        write(&format!("{name}.build.yaml"), wrong);
+        assert_eq!(drr(&["build"], &package).status.code(), Some(1), "{wrong}");
+    }
+    write(&format!("{name}.build.yaml"), "");
+
+    // Also the files of dependencies count, and those that replace them.
+    for wrong in ["targets: [ sources", "nokey: 1", "targets: {other: {}}"] {
+        write("json_annotation.build.yaml", wrong);
+        assert_eq!(drr(&["build"], &package).status.code(), Some(1), "{wrong}");
+    }
+    write("json_annotation.build.yaml", "{}");
+    assert_eq!(drr(&["build"], &package).status.code(), Some(1)); // `test/unknown.dart`
+    fs::remove_file(package.join("test/unknown.dart")).unwrap();
+    assert_eq!(drr(&["build"], &package).status.code(), Some(0));
+    // Without its builder.
+    write("json_serializable.build.yaml", "{}");
+    write("lib/b.dart", &model("", "b", "int? a;"));
+    drr(&["build"], &package);
+    assert!(!exists("lib/b.g.dart"));
 }

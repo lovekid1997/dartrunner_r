@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::Path;
 
-use drr_testing::{compare, empty_copy, error_of, generate};
+use drr_testing::{compare, empty_copy, error_of, generate, lock_version};
 
 #[test]
 fn retrofit_options() {
@@ -125,6 +125,18 @@ fn refuse_in(package: &Path, cases: &[(&str, &str)]) {
     }
 }
 
+#[test]
+fn never() {
+    let part = "@POST('/') @MultiPart() Future<void> m(@Part() Never n);";
+    let field = "@POST('/') Future<void> m(@Field() Never? n);";
+    let message = "is not supported here";
+    refuse(
+        "retrofit_9_1",
+        "never",
+        &[(part, message), (field, message)],
+    );
+}
+
 /// Code that the original refuses only up to one release.
 #[test]
 fn refusals_end_at_the_right_release() {
@@ -150,15 +162,8 @@ fn refusals_end_at_the_right_release() {
     }
 }
 
-/// Makes the package use another release of retrofit_generator.
 fn lock_release(package: &Path, version: &str) {
-    let path = package.join("pubspec.lock");
-    let lock = fs::read_to_string(&path).unwrap();
-    let start = lock.find("\n  retrofit_generator:\n").unwrap();
-    let start = start + lock[start..].find("version: ").unwrap();
-    let end = start + lock[start..].find('\n').unwrap();
-    let lock = format!("{}version: \"{version}\"{}", &lock[..start], &lock[end..]);
-    fs::write(&path, lock).unwrap();
+    lock_version(package, "retrofit_generator", version);
 }
 
 /// From 9.1.2, the original fails for a null inside a list of `@TypedExtras`.

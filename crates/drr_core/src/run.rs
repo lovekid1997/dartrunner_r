@@ -223,13 +223,18 @@ impl Run<'_> {
         out.push(format!("{:?}", names.collect::<Vec<_>>()).into_bytes());
         // As the package was read, and as it is now.
         out.extend(self.package.texts.iter().map(|t| t.clone().into_bytes()));
-        for file in [
-            "pubspec.yaml",
-            "pubspec.lock",
-            "build.yaml",
-            ".dart_tool/package_config.json",
+        let others = self.package.other_texts();
+        out.extend(others.into_iter().map(String::into_bytes));
+        let Package {
+            root, resolved_in, ..
+        } = self.package;
+        for (folder, file) in [
+            (root, "pubspec.yaml"),
+            (root, "build.yaml"),
+            (resolved_in, "pubspec.lock"),
+            (resolved_in, ".dart_tool/package_config.json"),
         ] {
-            out.push(std::fs::read(self.package.root.join(file)).unwrap_or_default());
+            out.push(std::fs::read(folder.join(file)).unwrap_or_default());
         }
         // Flutter's `dart:ui` is not a part of the Dart SDK.
         if let Some(folder) = self.package.dependency("sky_engine") {
@@ -527,7 +532,14 @@ impl Run<'_> {
         let paths: Vec<String> = jobs.iter().map(|j| self.absolute(&j.file)).collect();
         let progress = self.options.progress;
         progress(&Progress::Reading);
-        let program = Program::read(&paths, self.options.sdk, &mut cache.index, previous.take())?;
+        let is_hidden = |path: &str| self.package.is_hidden(path);
+        let program = Program::read(
+            &paths,
+            self.options.sdk,
+            &mut cache.index,
+            previous.take(),
+            &is_hidden,
+        )?;
         let cache = &*cache;
         let name = |job: &Job, g: usize, view: View| {
             let View { freezed, shared } = view;
@@ -544,19 +556,8 @@ impl Run<'_> {
         };
         // For each job, its key and the saved results, or the generators that
         // must run.
-        let is_hidden = |path: &str| {
-            let root = self.package.root.to_string_lossy();
-            let file = path.strip_prefix(&*root).and_then(|p| p.strip_prefix('/'));
-            file.is_some_and(|f| {
-                !f.ends_with(SHARED_EXTENSION)
-                    && !f.ends_with(FREEZED_EXTENSION)
-                    && Path::new(path).exists()
-                    && !self.package.is_source(f)
-            })
-        };
         let rules = Rules {
             doc_errors: !self.package.is_older("analyzer", [6, 3, 0]),
-            is_hidden: self.package.has_sources().then_some(&is_hidden),
         };
         let mut problems = program.problems(&paths, &rules);
         if self.package.is_older("analyzer", [6, 0, 0]) {
@@ -624,6 +625,8 @@ impl Run<'_> {
                     let existing = std::fs::read_to_string(self.options.target.join(&output)).ok();
                     let reads_more = Cell::new(false);
                     let input = Input {
+                        release: crate::output::release(self.package),
+                        is_hidden: &|path: &str| self.package.is_hidden(path),
                         ctx,
                         library,
                         session: &session,
@@ -644,22 +647,9 @@ impl Run<'_> {
                         }
                         Ok(result)
                     });
-                    IS_GENERATING.set(true);
-                    let result = std::panic::catch_unwind(generate);
-                    IS_GENERATING.set(false);
-                    let content = result.unwrap_or_else(|panic| {
-                        let text = (panic.downcast_ref::<String>().map(String::as_str))
-                            .or_else(|| panic.downcast_ref::<&str>().copied());
-                        let text = text.unwrap_or("internal error");
-                        if text.contains("LocalArena") {
-                            return Err(anyhow!(
-                                "a function type with parameters is not supported as a type \
-                                 argument in an annotation"
-                            ));
-                        }
-                        Err(anyhow!("something in this code is not supported ({text})"))
-                    });
-                    let part = content.and_then(|content| {
+                    let content = guarded(generate);
+                    let part = guarded(AssertUnwindSafe(|| {
+                        let content = content?;
                         let Some(content) = content else {
                             return Ok(None);
                         };
@@ -687,7 +677,7 @@ impl Run<'_> {
                             part_of: part_of.clone(),
                         };
                         Ok(Some((content, header)))
-                    });
+                    }));
                     if let Ok(part) = &part
                         && !reads_more.get()
                         && is_current[index]
@@ -854,9 +844,7 @@ impl Run<'_> {
                 }
                 let output = g.output(&file);
                 let is_combined = matches!(g.kind(), Kind::Shared(_));
-                if !g.builder().matches(&file)
-                    || is_combined && !self.combining_builder.matches(&file)
-                {
+                if !g.matches(&file) || is_combined && !self.combining_builder.matches(&file) {
                     return false;
                 }
                 if matches!(g.kind(), Kind::Library(_)) {
@@ -926,7 +914,7 @@ fn has_annotation(text: &str, annotations: &[&str]) -> bool {
             })
         })
     };
-    lines.any(is_annotation) && !text.lines().any(|l| l.starts_with("part of "))
+    lines.any(is_annotation) && !is_part(text)
 }
 
 /// The sections that the ported generators write to a `.g.dart` file.
@@ -963,9 +951,29 @@ pub fn is_generated(output: &str, text: &str) -> bool {
     sections.peek().is_some() && sections.all(|s| SECTIONS.contains(&s))
 }
 
+/// Runs [f] for one library. What is not supported can also be a panic.
+fn guarded<T>(f: impl FnOnce() -> Result<T> + std::panic::UnwindSafe) -> Result<T> {
+    IS_GENERATING.set(true);
+    let result = std::panic::catch_unwind(f);
+    IS_GENERATING.set(false);
+    result.unwrap_or_else(|panic| {
+        let text = (panic.downcast_ref::<String>().map(String::as_str))
+            .or_else(|| panic.downcast_ref::<&str>().copied());
+        let text = text.unwrap_or("internal error");
+        if text.contains("LocalArena") {
+            bail!(
+                "a function type with parameters is not supported as a type argument in an \
+                 annotation"
+            );
+        }
+        bail!("something in this code is not supported ({text})")
+    })
+}
+
 static PART: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"(?m)^\s*part\s+['"]([^'"]+)['"]"#).unwrap());
-static PART_OF: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^\s*part\s+of\s").unwrap());
+static PART_OF: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^\u{feff}?(?:\s|/\*.*?\*/)*part\s+of\s").unwrap());
 /// Whether the file is a part of a library. Such a line can also be in a string
 /// or a comment.
 fn is_part(text: &str) -> bool {
@@ -1008,6 +1016,7 @@ const NO_SHARED_PART: &[&str] = &[
     "envied",
     "flutter",
     "freezed_annotation",
+    "injectable",
     "json_annotation",
     "meta",
     "retrofit",

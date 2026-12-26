@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::Path;
 
-use drr_testing::{compare, empty_copy, error_of, generate};
+use drr_testing::{compare, empty_copy, error_of, generate, lock_version};
 
 #[test]
 fn freezed_2_5() {
@@ -10,14 +10,7 @@ fn freezed_2_5() {
 
 #[test]
 fn freezed_2_2() {
-    // dart_style 2.2.4 indents split annotations of parameters in another way.
-    let line_breaks = &["lib/upstream/json.freezed.dart"];
-    compare(
-        "freezed_2_2",
-        ".freezed.dart",
-        &[drr_freezed::load],
-        line_breaks,
-    );
+    compare("freezed_2_2", ".freezed.dart", &[drr_freezed::load], &[]);
 }
 
 #[test]
@@ -43,6 +36,10 @@ fn code_that_the_original_refuses() {
             "only for classes",
         ),
         (
+            "class C {} @freezed int get x => 1;".to_owned(),
+            "only for classes",
+        ),
+        (
             "@freezed class C with _$C { const factory C({@Default(1 + '') int a}) = _C; }"
                 .to_owned(),
             "cannot evaluate an annotation",
@@ -65,5 +62,44 @@ fn code_that_the_original_refuses() {
     for (i, (code, message)) in cases.iter().enumerate() {
         let error = error_of(&results, &format!("lib/c{i}.freezed.dart"));
         assert!(error.contains(message), "{code}\n{error}");
+    }
+}
+
+/// Before 2.4.8, the original takes the text after the last `=` of a constructor.
+#[test]
+fn text_of_a_redirect() {
+    let package = Path::new(env!("CARGO_TARGET_TMPDIR")).join("freezed_redirect");
+    empty_copy("freezed_2_5", &package);
+    let cases = [
+        (
+            "factory C.b(List<int> v) => C(v..[0] = 1);",
+            Err("the last `=`"),
+        ),
+        ("factory C.b({int a = 3}) => C(a);", Ok("implements _C")),
+        ("factory C.b() = _B /* c */;", Ok("implements _B /* c */")),
+        ("factory C.b() = /* c */ _B;", Err("does not parse")),
+    ];
+    for (i, (member, _)) in cases.iter().enumerate() {
+        let source = format!(
+            "import 'package:freezed_annotation/freezed_annotation.dart';\n\
+             part 'r{i}.freezed.dart';\n@Freezed(copyWith: false)\n\
+             class C with _$C {{ factory C(int a) = _C; {member} }}\n"
+        );
+        fs::write(package.join(format!("lib/r{i}.dart")), source).unwrap();
+    }
+    let run = || generate(&package, &package, &[drr_freezed::load]);
+    assert!(run().iter().all(|r| r.1.is_ok()));
+    lock_version(&package, "freezed", "2.3.2");
+    let results = run();
+    for (i, (member, expected)) in cases.iter().enumerate() {
+        let output = format!("lib/r{i}.freezed.dart");
+        match expected {
+            Err(message) => assert!(error_of(&results, &output).contains(message), "{member}"),
+            Ok(code) => {
+                let result = results.iter().find(|r| r.0 == output).unwrap();
+                let content = result.1.as_ref().unwrap().as_ref().unwrap();
+                assert!(content.contains(code), "{member}\n{content}");
+            }
+        }
     }
 }

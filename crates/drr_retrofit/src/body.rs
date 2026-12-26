@@ -96,6 +96,7 @@ fn body(
     remove_nulls: bool,
     blocks: &mut Vec<String>,
 ) -> Result<()> {
+    types.check_sent(p.ty, false)?;
     let name = &p.name;
     let message = format!("final _data = {name}.writeToBuffer();");
     let add_all = |value: &str, blocks: &mut Vec<String>| {
@@ -184,6 +185,7 @@ fn fields(
 ) -> Result<()> {
     let mut entries = Vec::new();
     for (p, annotation) in fields {
+        types.check_sent(p.ty, true)?;
         if types.is_a(p.ty, "dart:io", "File") {
             bail!("File is not support by @Field(). Please use @Part() instead.");
         }
@@ -212,6 +214,7 @@ fn part(
     annotation: &Value,
     blocks: &mut Vec<String>,
 ) -> Result<()> {
+    types.check_sent(p.ty, true)?;
     let name = &p.name;
     let field = match peek_string(annotation, "name")? {
         Some(field) => field,

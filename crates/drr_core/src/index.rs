@@ -361,7 +361,28 @@ fn scan_with(text: &str, parse: impl Fn(&str) -> ParsedUnit) -> Scanned {
             hash: content_hash(text),
             directives_hash: content_hash_bytes(code.as_bytes()),
             prelude,
-            syntax_error: error(false),
+            syntax_error: error(false).or_else(|| {
+                let unit = parsed.unit.into();
+                let version = &parsed.language_version;
+                if let Some(v) = version.override_
+                    && v > version.package.max(NEWEST)
+                {
+                    return Some(format!(
+                        "line 1: The language version {}.{} is not supported.",
+                        v.0, v.1
+                    ));
+                }
+                let found = missed_error(ast, unit).or_else(|| {
+                    let has_this = text.contains("this.");
+                    has_this.then(|| wrong_local(ast, unit, false)).flatten()
+                });
+                let (offset, message) = found.or_else(|| {
+                    let has_yield = text.contains("yield") && text.contains("async");
+                    has_yield.then(|| wrong_yield(ast, unit, false)).flatten()
+                })?;
+                let line = parsed.line_info.get_location(offset as u32).line_number;
+                Some(format!("line {line}: {message}"))
+            }),
             doc_error: error(true),
             is_unreadable: false,
             directives,
@@ -369,6 +390,134 @@ fn scan_with(text: &str, parse: impl Fn(&str) -> ParsedUnit) -> Scanned {
         },
         names: names.all,
     }
+}
+
+/// The offset and the message of the first error below [node] that is one of
+/// the parser only for older analyzers. For newer ones, it is an error of a
+/// later step.
+fn missed_error(ast: &Ast, node: NodeId) -> Option<(usize, &'static str)> {
+    let has_body = |body: Id<FunctionBody>| !ast.is::<EmptyFunctionBody>(body);
+    let mut found = None;
+    if let Some(list) = ast.cast::<VariableDeclarationList>(node) {
+        let list = &ast[list];
+        let keyword = list.keyword.map(|k| ast.tokens.lexeme(k));
+        let variables = ast.list(list.variables).iter();
+        let is_open = variables.clone().any(|&v| ast[v].initializer.is_none());
+        let parent = ast.parent(node);
+        let is_top_level = parent.is_some_and(|p| {
+            let parent = ast.cast::<TopLevelVariableDeclaration>(p);
+            parent.is_some_and(|p| ast[p].external_keyword.is_none())
+        });
+        if is_open && keyword == Some("const") {
+            found = Some("A constant must be initialized.");
+        } else if is_open && keyword == Some("final") && is_top_level && list.late_keyword.is_none()
+        {
+            found = Some("A final variable must be initialized.");
+        }
+    } else if let Some(function) = ast.cast::<FunctionDeclaration>(node) {
+        let function = &ast[function];
+        if function.external_keyword.is_some() && has_body(ast[function.function_expression].body) {
+            found = Some("An external function cannot have a body.");
+        }
+    } else if let Some(method) = ast.cast::<MethodDeclaration>(node) {
+        if ast[method].external_keyword.is_some() && has_body(ast[method].body) {
+            found = Some("An external method cannot have a body.");
+        }
+    } else if ast.is::<FieldFormalParameter>(node) {
+        // The list of the parameter itself, not one around a function type.
+        let mut parents = std::iter::successors(ast.parent(node), |&p| ast.parent(p));
+        let list = parents.find(|&p| ast.is::<FormalParameterList>(p));
+        let owner = list.and_then(|l| ast.parent(l));
+        if !owner.is_some_and(|o| ast.is::<ConstructorDeclaration>(o)) {
+            found = Some("Field formal parameters can only be used in a constructor.");
+        }
+    } else if let Some(ty) = ast.cast::<ExtensionTypeDeclaration>(node) {
+        let part = ast[ty].name_part;
+        if let Some(primary) = ast.cast::<PrimaryConstructorDeclaration>(part) {
+            let list = &ast[ast[primary].formal_parameters];
+            let end = ast.tokens.previous(list.right_parenthesis);
+            let is_right = match ast.list(list.parameters) {
+                &[only] => (ast.cast::<RegularFormalParameter>(only)).is_some_and(|p| {
+                    let p = &ast[p];
+                    p.type_.is_some() && p.const_final_or_var_keyword.is_none()
+                }),
+                _ => false,
+            };
+            if !is_right || ast.tokens.lexeme(end) == "," {
+                found = Some("An extension type needs one representation field with a type.");
+            }
+        }
+    } else if let Some(constructor) = ast.cast::<ConstructorDeclaration>(node) {
+        let constructor = &ast[constructor];
+        let mut initializers = ast.list(constructor.initializers).iter();
+        if !has_body(constructor.body) {
+        } else if constructor.external_keyword.is_some() {
+            found = Some("An external constructor cannot have a body.");
+        } else if constructor.const_keyword.is_some() && constructor.factory_keyword.is_some() {
+            found = Some("Only redirecting factory constructors can be `const`.");
+        } else if constructor.const_keyword.is_some() {
+            found = Some("A const constructor cannot have a body.");
+        } else if initializers.any(|&i| ast.is::<RedirectingConstructorInvocation>(i)) {
+            found = Some("Redirecting constructors cannot have a body.");
+        }
+    } else if let Some(extension) = ast.cast::<ExtensionDeclaration>(node)
+        && let Some(body) = ast.cast::<BlockClassBody>(ast[extension].body)
+    {
+        let mut members = ast.list(ast[body].members).iter();
+        let is_wrong =
+            |f: &FieldDeclaration| f.static_keyword.is_none() && f.external_keyword.is_none();
+        let is_abstract = |&m: &Id<ClassMember>| {
+            (ast.cast::<MethodDeclaration>(m))
+                .is_some_and(|m| ast[m].external_keyword.is_none() && !has_body(ast[m].body))
+        };
+        if members.clone().any(is_abstract) {
+            found = Some("Extensions cannot declare abstract members.");
+        }
+        if members.any(|&m| {
+            ast.cast::<FieldDeclaration>(m)
+                .is_some_and(|f| is_wrong(&ast[f]))
+        }) {
+            found = Some("Extensions cannot have fields.");
+        }
+    }
+    if let Some(message) = found {
+        return Some((ast.offset(node) as usize, message));
+    }
+    // Errors in function bodies are reported by the parser.
+    if ast.is::<FunctionBody>(node) || ast.is::<Expression>(node) {
+        return None;
+    }
+    (ast.children(node).into_iter()).find_map(|child| missed_error(ast, child))
+}
+
+/// The first `this.x` as a parameter of a function in a function. [is_local]:
+/// whether [node] is in one.
+fn wrong_local(ast: &Ast, node: NodeId, is_local: bool) -> Option<(usize, &'static str)> {
+    if is_local && ast.is::<FieldFormalParameter>(node) {
+        let message = "Field formal parameters can only be used in a constructor.";
+        return Some((ast.offset(node) as usize, message));
+    }
+    let is_local = is_local || ast.is::<FunctionBody>(node);
+    (ast.children(node).into_iter()).find_map(|child| wrong_local(ast, child, is_local))
+}
+
+/// The newest version of the language that this program is compared with.
+const NEWEST: (u32, u32) = (3, 5);
+
+/// The first `yield` in a function with `async`. [is_async]: whether [node] is in
+/// one.
+fn wrong_yield(ast: &Ast, node: NodeId, is_async: bool) -> Option<(usize, &'static str)> {
+    let mut is_async = is_async;
+    if ast.is::<FunctionBody>(node) {
+        is_async = ast.cast::<BlockFunctionBody>(node).is_some_and(|b| {
+            let keyword = ast[b].keyword.map(|k| ast.tokens.lexeme(k));
+            keyword == Some("async") && ast[b].star.is_none()
+        });
+    } else if is_async && ast.is::<YieldStatement>(node) {
+        let message = "`yield` is only for functions with `async*` or `sync*`.";
+        return Some((ast.offset(node) as usize, message));
+    }
+    (ast.children(node).into_iter()).find_map(|child| wrong_yield(ast, child, is_async))
 }
 
 /// The names that the generated code [text] declares, and whether it has
@@ -951,6 +1100,56 @@ mod tests {
         let is_broken = |text: &str| scan(text, "/a.dart", &config()).file.syntax_error.is_some();
         assert!(is_broken("class A { int }"));
         assert!(!is_broken("class A { int? a; }"));
+        for code in [
+            "const x;",
+            "class A { static const int x; }",
+            "final int x;",
+            "external void f() {}",
+            "extension E on int { int x = 1; }",
+            "class A { const factory A() { return A._(); } }",
+            "class A { A() : this.b() {} }",
+            "void f() async { yield 1; }",
+        ] {
+            assert!(is_broken(code), "{code}");
+        }
+        for code in [
+            "late final int x; external final int y; const z = 1;",
+            "class A { static final int x; final int y; }",
+            "external void f();",
+            "f() async* { yield 1; } g() async { h() sync* { yield 1; } }",
+            "extension E on int { static int x = 1; external int y; }",
+            "class A { const factory A() = B; A.b() : this(); factory A.c() { return A(); } }",
+        ] {
+            assert!(!is_broken(code), "{code}");
+        }
+        let wrong = [
+            "class B { Bx(this.a); int a = 0; }",
+            "class B { m(int this.a()) {} }",
+            "void g() { void f(this.a) {} }",
+            "class B { external int m() => 1; }",
+            "class B { external B() {} }",
+            "class B { const B() {} }",
+            "extension on int { void m(); }",
+            "extension type T(final int a) {}",
+            "extension type T(int a,) {}",
+            "extension type T(int a, int b) {}",
+            "extension type T(_) {}",
+            "// @dart=3.8\nclass A {}",
+        ];
+        for text in wrong {
+            assert!(is_broken(text), "{text}");
+        }
+        let right = [
+            "class B { B(this.a, void this.f(int x)); int a; Function f; }",
+            "class B { external int m(); external B(); const B.a(); }",
+            "extension on int { external void m(); static void n() {} }",
+            "extension type const T<X>(@a int a) implements int {}",
+            "void g(x) { f(this.a); (y) => this.a; }",
+            "// @dart=3.0\nclass A {}",
+        ];
+        for text in right {
+            assert!(!is_broken(text), "{text}");
+        }
     }
 
     #[test]

@@ -121,6 +121,7 @@ impl Field {
             }
             None => name.to_owned(),
         };
+        let default = default_value(annotation)?;
         let value = if since(Version::V1_0_1, "environment", envied.environment)? {
             let key = env.get(&variable).with_context(|| {
                 format!(
@@ -135,7 +136,7 @@ impl Field {
         } else if let Some(value) = system_variable(&variable) {
             Some(value)
         } else {
-            default_value(annotation)?.map(EnvVal::plain)
+            default.map(EnvVal::plain)
         };
 
         let text = display(ctx, ty);

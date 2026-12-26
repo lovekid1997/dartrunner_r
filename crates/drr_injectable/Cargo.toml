@@ -13,6 +13,7 @@ dartr_resolver.workspace = true
 dartr_typesystem.workspace = true
 anyhow.workspace = true
 regex.workspace = true
+regress.workspace = true
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 serde_yaml_ng.workspace = true

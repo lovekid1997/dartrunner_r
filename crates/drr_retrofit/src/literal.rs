@@ -257,14 +257,27 @@ pub fn typed(types: Types<'_, '_, '_>, value: &Value) -> Result<Option<String>> 
         return Ok(Some(sequence('[', &items, ']')));
     }
     if let Some(entries) = value.to_map_value() {
-        let entries = entries
-            .iter()
-            .map(|(k, v)| Ok((item(k)?, item(v)?)))
-            .collect::<Result<Vec<_>>>()?;
+        // Values that are equal after the conversion are one key.
+        let mut found: Vec<(String, String)> = Vec::new();
+        for (key, value) in entries.iter() {
+            let is_simple = is_simple(types, key);
+            let (key, value) = (item(key)?, item(value)?);
+            match found.iter_mut().find(|e| is_simple && e.0 == key) {
+                Some(entry) => entry.1 = value,
+                None => found.push((key, value)),
+            }
+        }
+        let entries = found;
         return Ok(Some(map("", &entries)));
     }
     if let Some(set) = value.to_set_value() {
-        let items = set.iter().map(item).collect::<Result<Vec<_>>>()?;
+        let mut items = Vec::new();
+        for value in set.iter() {
+            let code = item(value)?;
+            if !is_simple(types, value) || !items.contains(&code) {
+                items.push(code);
+            }
+        }
         return Ok(Some(sequence('{', &items, '}')));
     }
     if types.version < V9_1_5 {
@@ -279,6 +292,18 @@ pub fn typed(types: Types<'_, '_, '_>, value: &Value) -> Result<Option<String>> 
         }
     }
     Ok(Some(map("", &entries)))
+}
+
+/// Whether the original converts [value] to something that is equal to another
+/// one with the same code: not to a list, set or map.
+fn is_simple(types: Types<'_, '_, '_>, value: &Value) -> bool {
+    let is_collection = value.to_list_value().is_some()
+        || value.to_map_value().is_some()
+        || value.to_set_value().is_some();
+    let class = class_of(types.ctx, value);
+    let is_enum = class.is_some_and(|c| c.raw().tag() == Tag::Enum);
+    let is_primitive = value.is_null() || matches!(primitive(value), Ok(Some(_)));
+    !is_collection && (is_primitive || is_enum || types.version < V9_1_5)
 }
 
 /// The name and value of an instance field of [object].

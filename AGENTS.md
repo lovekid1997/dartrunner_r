@@ -101,7 +101,8 @@ Use the exit code in scripts, not the text. `--quiet` prints only problems, and
 | 64 | the system is not supported |
 | 70 | the program is missing in the package |
 
-A file that fails does not stop the others: they are still written.
+A file that fails does not stop the others: they are still written. Only a Dart
+file that cannot be read, or is not UTF-8, stops the run.
 
 | Message | What to do |
 |---|---|

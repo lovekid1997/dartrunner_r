@@ -101,11 +101,9 @@ pub struct Graph {
 }
 
 /// What else makes an output impossible.
-pub struct Rules<'r> {
+pub struct Rules {
     /// Whether a wrong directive in a doc comment is a syntax error.
     pub doc_errors: bool,
-    /// Whether the original cannot see the file at a path.
-    pub is_hidden: Option<&'r (dyn Fn(&str) -> bool + Sync)>,
 }
 
 /// The declarations that a set of libraries can depend on.
@@ -141,7 +139,12 @@ impl Reach {
 impl Graph {
     /// Finds all files that the libraries at [roots] import. [fs] only
     /// resolves URIs; it reads no file.
-    pub fn new(roots: &[String], fs: &mut FileSystemState, index: &mut Index) -> Graph {
+    pub fn new(
+        roots: &[String],
+        fs: &mut FileSystemState,
+        index: &mut Index,
+        is_hidden: &dyn Fn(&str) -> bool,
+    ) -> Graph {
         let looked_up = index.looked_up();
         let mut graph = Graph {
             nodes: Vec::new(),
@@ -154,7 +157,7 @@ impl Graph {
         let mut ids: Vec<FileId> = Vec::new();
         for root in roots {
             let id = fs.get_file_for_path(root);
-            graph.node(id, fs, &mut ids);
+            graph.node(id, fs, &mut ids, is_hidden);
         }
         let mut done = 0;
         while done < ids.len() {
@@ -172,7 +175,7 @@ impl Graph {
             }
             for n in new {
                 if !fs.file(ids[n]).uri_properties.is_dart {
-                    graph.add_file(n, fs, &mut ids, index);
+                    graph.add_file(n, fs, &mut ids, index, is_hidden);
                 }
             }
         }
@@ -180,11 +183,25 @@ impl Graph {
         graph
     }
 
-    fn node(&mut self, id: FileId, fs: &FileSystemState, ids: &mut Vec<FileId>) -> usize {
+    fn node(
+        &mut self,
+        id: FileId,
+        fs: &FileSystemState,
+        ids: &mut Vec<FileId>,
+        is_hidden: &dyn Fn(&str) -> bool,
+    ) -> usize {
         let path = fs.file(id).path.to_string();
         let uri = fs.file(id).uri.to_string();
         if let Some(&n) = self.by_path.get(&path) {
             return n;
+        }
+        // To the code that imports it, an empty file is like a missing one.
+        if !fs.file(id).uri_properties.is_dart
+            && is_hidden(&path)
+            && !project_fs::has_overlay(&path)
+            && std::path::Path::new(&path).exists()
+        {
+            project_fs::set_overlay(&path, Some(String::new()));
         }
         ids.push(id);
         self.by_path.insert(path.clone(), self.nodes.len());
@@ -206,6 +223,7 @@ impl Graph {
         fs: &mut FileSystemState,
         ids: &mut Vec<FileId>,
         index: &mut Index,
+        is_hidden: &dyn Fn(&str) -> bool,
     ) {
         let file = index.file(&self.nodes[n].path);
         let base = fs.file(ids[n]).uri.clone();
@@ -220,7 +238,7 @@ impl Graph {
                 let Some(id) = id else {
                     continue;
                 };
-                let target = self.node(id, fs, ids);
+                let target = self.node(id, fs, ids, is_hidden);
                 hash.write_str(&self.nodes[target].path);
                 targets.push(target);
                 match directive.kind {
@@ -434,7 +452,7 @@ impl Graph {
     /// Why there can be no output for the library at [path]: a syntax error in
     /// it or in its parts, or a file that cannot be read among all that it
     /// needs.
-    pub fn problem(&self, path: &str, rules: &Rules<'_>) -> Option<String> {
+    pub fn problem(&self, path: &str, rules: &Rules) -> Option<String> {
         for n in self.library(self.by_path[path]) {
             let Some(file) = &self.nodes[n].file else {
                 continue;
@@ -449,11 +467,7 @@ impl Graph {
         if let Some(file) = self.find_import(path, &is_unreadable) {
             return Some(format!("{file} is not UTF-8"));
         }
-        let is_hidden = rules.is_hidden?;
-        let file = self.find_import(path, &|n| is_hidden(&self.nodes[n].path))?;
-        Some(format!(
-            "it needs {file}, which is not in the `sources` of build.yaml"
-        ))
+        None
     }
 
     /// The first file that is [wanted] among those that the library at [path]

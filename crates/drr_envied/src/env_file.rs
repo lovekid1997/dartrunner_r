@@ -122,6 +122,10 @@ fn quoted(value: &str) -> Option<(char, &str)> {
     let rest = &value[1..];
     let mut previous = None;
     for (i, c) in rest.char_indices() {
+        // `.` does not match these.
+        if matches!(c, '\u{2028}' | '\u{2029}') {
+            return None;
+        }
         if c == quote && previous.is_some_and(|p| p != '\\') {
             return Some((quote, &rest[..i]));
         }

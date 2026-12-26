@@ -24,12 +24,14 @@ impl Helper<'_, '_, '_> {
         };
         let exact = meta::classes_of(types.ctx, class.raw())
             .into_iter()
-            .any(|c| {
+            .filter(|c| {
                 types.name(c.raw()) == "JsonSerializable"
-                    && meta::is_json_class(types.ctx, c, "json_serializable", "JsonSerializable")
+                    && meta::is_json_class(types.ctx, *c, "json_serializable", "JsonSerializable")
             });
-        if !exact {
-            return Ok(None);
+        match exact.count() {
+            0 => return Ok(None),
+            1 => {}
+            _ => bail!("`{}` has two `@JsonSerializable`", types.name(class.raw())),
         }
         let value = meta::first(
             self.class.constants,
@@ -107,11 +109,11 @@ impl Helper<'_, '_, '_> {
         let TypeKind::Function(function) = *ctx.ty(t) else {
             return None;
         };
-        let parameters = ctx.list(function.params);
-        match parameters {
-            [only] if only.kind == ParameterKind::Required => Some((only.ty, function.ret)),
-            _ => None,
-        }
+        // `normalParameterTypes`: optional parameters do not count.
+        let mut required =
+            (ctx.list(function.params).iter()).filter(|p| p.kind == ParameterKind::Required);
+        let only = required.next()?;
+        required.next().is_none().then_some((only.ty, function.ret))
     }
 
     /// The index in the class of [t] of the type parameter [parameter].

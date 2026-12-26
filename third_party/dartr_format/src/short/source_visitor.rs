@@ -13,7 +13,7 @@ use crate::ast_extensions::{
 };
 use crate::comment_type::CommentType;
 use crate::constants::{Cost, Indent};
-use crate::dart_formatter::DartFormatter;
+use crate::dart_formatter::{DartFormatter, Release};
 use crate::source_code::SourceCode;
 use crate::text::utf16_len;
 
@@ -58,6 +58,12 @@ fn is_named_or_optional_positional(ast: &Ast, parameter: NodeId) -> bool {
 pub struct SourceVisitor<'a> {
     /// The builder for the block that is currently being visited.
     pub builder: ChunkBuilder,
+
+    release: Release,
+
+    /// Dart `_metadataRules`, until dart_style 2.3.1: the rule for all
+    /// annotations of the parameters in a list.
+    metadata_rules: Vec<RuleId>,
 
     pub ast: &'a Ast,
 
@@ -138,6 +144,8 @@ impl<'a> SourceVisitor<'a> {
     ) -> Self {
         SourceVisitor {
             builder: ChunkBuilder::new(formatter.page_width as i32, formatter.indent as i32),
+            release: formatter.release,
+            metadata_rules: Vec::new(),
             ast,
             line_info,
             source,
@@ -1666,6 +1674,7 @@ impl<'a> SourceVisitor<'a> {
             self.builder.nest();
         }
         self.token(n.left_parenthesis);
+        self.start_metadata_rule();
 
         let mut rule = None;
         if !required_params.is_empty() {
@@ -1696,7 +1705,13 @@ impl<'a> SourceVisitor<'a> {
             }
 
             // Make sure record and function type parameter lists are indented.
-            self.builder.start_block_argument_nesting();
+            let is_nested = self.release > Release::V2_2_0;
+            if is_nested {
+                self.builder.start_block_argument_nesting();
+            } else if let Some(&metadata) = self.metadata_rules.last() {
+                let rule = self.builder.arena.rule_mut(metadata);
+                rule.constrain_when_fully_split(positional);
+            }
             self.builder.start_span_normal();
 
             for &param in &required_params {
@@ -1712,7 +1727,9 @@ impl<'a> SourceVisitor<'a> {
                 }
             }
 
-            self.builder.end_block_argument_nesting();
+            if is_nested {
+                self.builder.end_block_argument_nesting();
+            }
             self.builder.end_span();
             self.builder.end_rule();
         }
@@ -1724,6 +1741,13 @@ impl<'a> SourceVisitor<'a> {
                     .arena
                     .rule_mut(rule)
                     .add_named_args_constraints(named_rule);
+            }
+
+            if self.release == Release::V2_2_0
+                && let Some(&metadata) = self.metadata_rules.last()
+            {
+                let rule = self.builder.arena.rule_mut(metadata);
+                rule.constrain_when_fully_split(named_rule);
             }
 
             self.builder.start_rule(Some(named_rule));
@@ -1760,6 +1784,7 @@ impl<'a> SourceVisitor<'a> {
             // "]" or "}" for optional parameters.
             self.token_opt(n.right_delimiter);
         }
+        self.metadata_rules.pop();
 
         self.token(n.right_parenthesis);
         if nest_expression {
@@ -2174,7 +2199,7 @@ impl<'a> SourceVisitor<'a> {
         //
         // To do that, if we see that either clause is a spread collection, we
         // create a single rule and force both collections to use it.
-        let spread_rule = self.builder.arena.new_rule();
+        let spread_rule = self.builder.arena.new_rule_with_cost(Cost::NORMAL);
         let mut spread_brackets: Vec<NodeId> = Vec::new();
         for &element in &if_elements {
             let spread_bracket = spread_collection_bracket(ast, ast[element].then_element.raw());
@@ -2708,12 +2733,26 @@ impl<'a> SourceVisitor<'a> {
         let n = &ast[node];
         if let Some(import_prefix) = n.import_prefix {
             let import_prefix = &ast[import_prefix];
+            // Until 2.3.1, the name is visited as a call chain.
+            let is_chain = self.release <= Release::V2_3_0;
+            if is_chain {
+                self.builder.nest();
+            }
             self.builder.start_span_normal();
             self.token(import_prefix.name);
             self.solo_zero_split();
             self.token(import_prefix.period);
             self.token(n.name);
+            if self.release == Release::V2_3_2 {
+                self.visit_opt(n.type_arguments);
+                self.token_opt(n.question);
+                self.builder.end_span();
+                return;
+            }
             self.builder.end_span();
+            if is_chain {
+                self.builder.unnest();
+            }
         } else {
             self.token(n.name);
         }
@@ -3036,6 +3075,7 @@ impl<'a> SourceVisitor<'a> {
             return;
         }
 
+        self.start_metadata_rule();
         self.token(n.left_parenthesis);
         self.builder.start_rule(None);
 
@@ -3094,6 +3134,7 @@ impl<'a> SourceVisitor<'a> {
 
         self.builder.end_block(force);
         self.builder.end_rule();
+        self.metadata_rules.pop();
 
         // Now write the delimiter(s) themselves.
         self.write_text(
@@ -3604,11 +3645,13 @@ impl<'a> SourceVisitor<'a> {
     fn visit_type_parameter_list(&mut self, node: Id<TypeParameterList>) {
         let ast = self.ast;
         let n = &ast[node];
+        self.start_metadata_rule();
         self.visit_generic_list(
             n.left_bracket,
             n.right_bracket,
             ast.list_raw(n.type_parameters),
         );
+        self.metadata_rules.pop();
     }
 
     fn visit_variable_declaration(&mut self, node: Id<VariableDeclaration>) {
@@ -3800,6 +3843,26 @@ impl<'a> SourceVisitor<'a> {
     ) {
         if metadata.is_empty() {
             visit_parameter(self);
+            return;
+        }
+
+        if let Some(&rule) = self.metadata_rules.last() {
+            // Split before all of the annotations or none.
+            self.builder.start_lazy_rule(Some(rule));
+            let ast = self.ast;
+            self.visit_nodes(
+                ast.list_raw(metadata),
+                None,
+                Some(Self::split_callback),
+                Some(|v: &mut Self| {
+                    // Only indents the parameter.
+                    v.builder.nest_expression(None, true);
+                    v.split();
+                }),
+            );
+            visit_parameter(self);
+            self.builder.unnest();
+            self.builder.end_rule();
             return;
         }
 
@@ -4433,6 +4496,8 @@ impl<'a> SourceVisitor<'a> {
         let n = &ast[node];
         let parameters = ast.list_raw(n.parameters);
 
+        self.start_metadata_rule();
+
         // Always split the parameters.
         let rule = self.builder.arena.new_hard_rule();
         self.builder.start_rule(Some(rule));
@@ -4461,6 +4526,9 @@ impl<'a> SourceVisitor<'a> {
 
         for &parameter in parameters {
             self.builder.write_newline(false, false, false);
+            if self.release == Release::V2_3_0 {
+                self.builder.prevent_divide();
+            }
             self.visit(parameter);
             self.write_comma_after(parameter);
 
@@ -4482,6 +4550,7 @@ impl<'a> SourceVisitor<'a> {
 
         self.builder.end_block(true);
         self.builder.end_rule();
+        self.metadata_rules.pop();
 
         // Now write the delimiter itself.
         self.write_text(
@@ -4492,6 +4561,15 @@ impl<'a> SourceVisitor<'a> {
         );
         if first_delimiter != n.right_parenthesis {
             self.token(n.right_parenthesis);
+        }
+    }
+
+    /// Starts a list of parameters. Only for releases with one rule for all
+    /// annotations in it.
+    fn start_metadata_rule(&mut self) {
+        if self.release <= Release::V2_3_0 {
+            let rule = self.builder.arena.new_rule_with_cost(Cost::NORMAL);
+            self.metadata_rules.push(rule);
         }
     }
 

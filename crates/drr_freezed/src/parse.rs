@@ -44,6 +44,33 @@ struct TypedParameter {
     ty: TypeId,
 }
 
+/// The text between the last `=` of a constructor and `<` or `;`, unless a `=>`
+/// is after it: `_getConstructorRedirectedName`.
+fn text_after_equals(ast: &Ast, node: Id<ConstructorDeclaration>) -> Option<String> {
+    let tokens = &ast.tokens;
+    let end = ast.end_token(node);
+    if tokens.lexeme(end) != ";" {
+        return None;
+    }
+    let first = ast[node]
+        .type_name
+        .map_or(ast.begin_token(node), |t| ast[t].token);
+    let first = tokens.offset(first);
+    let mut equals = end;
+    while tokens.lexeme(equals) != "=" {
+        if tokens.lexeme(equals) == "=>" || tokens.offset(equals) <= first {
+            return None;
+        }
+        equals = tokens.previous(equals);
+    }
+    let mut last = equals;
+    while !matches!(tokens.lexeme(last), "<" | ";") {
+        last = tokens.next(last);
+    }
+    let range = tokens.byte_range(equals).end..tokens.byte_range(last).start;
+    Some(tokens.source[range].trim().to_owned())
+}
+
 impl<'c, 'a, 'e> Parser<'c, 'a, 'e> {
     pub fn new(
         ctx: &'c Ctx<'a>,
@@ -111,7 +138,18 @@ impl<'c, 'a, 'e> Parser<'c, 'a, 'e> {
         if self.defaults.version < Version::V2_4_4 {
             check_annotations(self.constants, library, &["Freezed"])?;
         }
-        for element in top_level_elements(self.ctx, library) {
+        let data = self.ctx.get(library);
+        let accessors = (data.getters.iter().map(|e| e.raw()))
+            .chain(data.setters.iter().map(|e| e.raw()))
+            .filter(|&e| !dump::is_origin_variable(self.ctx, e));
+        let elements = top_level_elements(self.ctx, library).into_iter();
+        for element in elements.chain(accessors) {
+            // For newer versions, a declaration of variables has no element.
+            if self.defaults.version >= Version::V2_4_8
+                && element.tag() == dartr_element::Tag::TopLevelVariable
+            {
+                continue;
+            }
             let is_class = element.cast::<ClassElement>().is_some()
                 && !dump::is_mixin_application(self.ctx, element);
             if !is_class && self.freezed_annotation(element)?.is_some() {
@@ -305,6 +343,14 @@ impl<'c, 'a, 'e> Parser<'c, 'a, 'e> {
         let c = &ast[node];
         let name = c.name.map(|n| ast.tokens.lexeme(n)).unwrap_or_default();
         let parameters = ast.list(ast[c.parameters].parameters);
+        // Before 2.4.8, the original takes the text after the last `=`.
+        let is_read = c.factory_keyword.is_some() && name != "fromJson";
+        let last_equals = (is_read && self.defaults.version < Version::V2_4_8)
+            .then(|| text_after_equals(ast, node))
+            .flatten();
+        if last_equals.is_some() && c.redirected_constructor.is_none() {
+            bail!("constructor {class_name}.{name}: freezed takes the last `=` for a redirect");
+        }
         if c.factory_keyword.is_none() {
             if name != "_" || !parameters.is_empty() {
                 bail!(
@@ -319,10 +365,10 @@ impl<'c, 'a, 'e> Parser<'c, 'a, 'e> {
         if name == "fromJson" {
             return Ok(None);
         }
-        let redirected_name = ast
-            .tokens
-            .lexeme(ast[ast[redirected].type_].name)
-            .to_owned();
+        let redirected_name = last_equals.unwrap_or_else(|| {
+            let ty = &ast[ast[redirected].type_];
+            ast.tokens.lexeme(ty.name).to_owned()
+        });
         let element = ctx
             .get(class)
             .constructors

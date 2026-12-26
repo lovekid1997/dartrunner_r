@@ -7,13 +7,13 @@ mod revive;
 mod targets;
 mod uris;
 
-use std::sync::LazyLock;
+use std::sync::{LazyLock, OnceLock};
 
 use anyhow::{Context, Result, bail};
 use dartr_link::dump;
 use drr_core::generator::{Generator, Input, Kind};
 use drr_core::output;
-use drr_core::package::{BuilderConfig, Package};
+use drr_core::package::{BuilderConfig, Package, encode_path};
 use regex::Regex;
 
 /// The behaviors of `package:mockito`.
@@ -69,6 +69,7 @@ pub fn load(package: &Package) -> Result<Option<Box<dyn Generator>>> {
         version,
         has_invalid_type: !package.is_older("analyzer", [5, 13, 0]),
         end: drr_core::emit::end_of_lambda(package),
+        aliases: OnceLock::new(),
         name,
         extensions,
     })))
@@ -110,6 +111,8 @@ struct Mockito {
     version: Version,
     has_invalid_type: bool,
     end: &'static str,
+    /// Typedefs of the annotations in the package.
+    aliases: OnceLock<Vec<String>>,
     extensions: Vec<(String, String)>,
     /// The version, for the header.
     name: String,
@@ -137,6 +140,9 @@ impl Mockito {
     }
 }
 
+static ALIAS: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\btypedef\s+(\w+)\s*=\s*(?:\w+\s*\.\s*)?(\w+)\s*;").unwrap());
+
 impl Generator for Mockito {
     fn builder(&self) -> &BuilderConfig {
         &self.builder
@@ -148,6 +154,29 @@ impl Generator for Mockito {
 
     fn annotations(&self) -> &'static [&'static str] {
         &["GenerateMocks", "GenerateNiceMocks"]
+    }
+
+    /// Typedefs of the annotations also count.
+    fn see_all(&self, texts: &[&str]) {
+        let mut names: Vec<String> = Vec::new();
+        loop {
+            let is_known =
+                |c: &str| self.annotations().contains(&c) || names.iter().any(|n| n == c);
+            let aliases = texts.iter().flat_map(|t| ALIAS.captures_iter(t));
+            let new = aliases.filter(|c| is_known(&c[2]) && !is_known(&c[1]));
+            let new: Vec<String> = new.map(|c| c[1].to_owned()).collect();
+            if new.is_empty() {
+                break;
+            }
+            names.extend(new);
+        }
+        let _ = self.aliases.set(names);
+    }
+
+    fn may_have_output(&self, _file: &str, text: &str) -> bool {
+        let aliases = self.aliases.get().into_iter().flatten().map(String::as_str);
+        let mut names = self.annotations().iter().copied().chain(aliases);
+        names.any(|n| text.contains(n))
     }
 
     fn has_output(&self, file: &str) -> bool {
@@ -210,7 +239,7 @@ impl Generator for Mockito {
         let uri = dump::library_uri(ctx, input.library.element);
         let path = match uri.strip_prefix("package:") {
             Some(path) => path.to_owned(),
-            None => format!("{}/{file}", input.package),
+            None => encode_path(&format!("{}/{file}", input.package)),
         };
         let language = match self.version {
             V5_4_1 => "// @dart=2.19",
@@ -222,7 +251,7 @@ impl Generator for Mockito {
              no_leading_underscores_for_library_prefixes\n{imports}{body}\n",
             self.name,
         );
-        output::format(&code).map(Some)
+        output::format(&code, input.release).map(Some)
     }
 }
 

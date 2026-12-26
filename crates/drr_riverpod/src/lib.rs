@@ -57,7 +57,7 @@ pub struct Behavior {
     build_returns_future_or: bool,
     /// The analyzer has `InvalidType`.
     has_invalid_type: bool,
-    /// The analyzer writes `for (var(a, b) in c)`.
+    /// Before analyzer 6.5.0, which writes `for (var(a, b) in c)`.
     old_for: bool,
 }
 
@@ -199,7 +199,7 @@ impl Generator for Riverpod {
             return Ok(None);
         }
         out.push_str(&templates::ignores(self.behavior.version));
-        output::shared_part("RiverpodGenerator", out.trim()).map(Some)
+        output::shared_part("RiverpodGenerator", out.trim(), input.release).map(Some)
     }
 }
 

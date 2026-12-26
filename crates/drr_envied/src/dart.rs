@@ -112,7 +112,11 @@ pub fn is_date_time(text: &str) -> bool {
         )
         .expect("the pattern is valid")
     });
-    DATE.is_match(text)
+    // A DateTime is less than 100,000,000 days from 1970.
+    DATE.captures(text).is_some_and(|c| {
+        c[1].parse::<i32>()
+            .is_ok_and(|y| -271_821 < y && y < 275_760)
+    })
 }
 
 /// `constantCase` of recase 4.1.0.

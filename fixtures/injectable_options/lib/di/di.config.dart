@@ -13,6 +13,7 @@ import 'package:injectable/injectable.dart' as _i526;
 
 import '../a_bloc.dart' as _i961;
 import '../b.dart' as _i741;
+import '../first/patterns.dart' as _i173;
 import '../first/same.dart' as _i179;
 import '../second/same.dart' as _i387;
 import '../user.dart' as _i205;
@@ -36,6 +37,7 @@ extension GetItInjectableX on _i174.GetIt {
           gh<_i741.BPart>(),
           owner: gh<_i741.BOwner>(),
         ));
+    gh.factoryParam<_i173.Unnamed, dynamic>((_) => _i173.Unnamed(_));
     gh.factory<_i179.Same>(() => _i179.Same());
     gh.factory<_i387.Same>(() => _i387.Same());
     return this;

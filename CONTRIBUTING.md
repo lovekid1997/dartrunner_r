@@ -11,6 +11,7 @@ starts with 0.3.2: the older releases in the table are only in the changelog.
 | `v0.2.0` | also 3.3 | 2.2.0, 2.5.2 | 4.2.0, 7.0.8 | 1.1.1 | | |
 | `v0.3.0` | 3.3, 3.24 | 2.2.0 to 2.5.7 | 4.2.0 to 9.1.5 | 0.3.0+1 to 1.1.1 | 6.5.4 to 6.9.0 | |
 | `v0.4.0` | 3.24 | same | same | same | same | 2.3.0 to 2.6.3, 5.3.2 to 5.4.4, 2.2.0 to 2.6.2 |
+| `v0.5.0` | 3.24 | same | same | same | same | same |
 
 - New work goes into a branch `release/vX.Y.Z`. It starts with `release/`
   because a branch and a tag with the same name are ambiguous for git.

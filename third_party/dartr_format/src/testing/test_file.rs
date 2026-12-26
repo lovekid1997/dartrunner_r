@@ -352,6 +352,7 @@ impl TestFile {
         experiment_flags.extend(test.options.experiment_flags.iter().cloned());
 
         DartFormatter {
+            release: Default::default(),
             language_version: version.unwrap_or(default_language_version),
             line_ending: None,
             page_width: self.page_width.unwrap_or(DartFormatter::DEFAULT_PAGE_WIDTH),

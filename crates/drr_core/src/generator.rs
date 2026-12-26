@@ -8,6 +8,7 @@ use dartr_element::Ctx;
 
 use crate::constants::Constants;
 use crate::graph::Exporters;
+use crate::output::Release;
 use crate::package::BuilderConfig;
 use crate::run::Output;
 use crate::session::{Library, Session};
@@ -49,6 +50,10 @@ pub struct Input<'i, 'c> {
     pub package: &'i str,
     /// The present content of the output.
     pub existing: Option<&'i str>,
+    /// The line breaks of the locked dart_style.
+    pub release: Release,
+    /// Whether the original cannot see the file at an absolute path.
+    pub is_hidden: &'i dyn Fn(&str) -> bool,
     pub(crate) reads_more: &'i Cell<bool>,
 }
 
@@ -96,6 +101,11 @@ pub struct Collected {
 
 pub trait Generator: Sync {
     fn builder(&self) -> &BuilderConfig;
+
+    /// Whether `build.yaml` lets the builder run for [file].
+    fn matches(&self, file: &str) -> bool {
+        self.builder().matches(file)
+    }
 
     fn kind(&self) -> Kind;
 

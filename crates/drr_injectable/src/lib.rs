@@ -57,14 +57,14 @@ pub const VERSIONS: &[(&str, Version)] = &[
 /// The option `auto_register`: which classes need no annotation.
 #[derive(Debug, Default)]
 pub struct AutoRegister {
-    class: Option<Regex>,
-    file: Option<Regex>,
+    class: Option<regress::Regex>,
+    file: Option<regress::Regex>,
 }
 
 impl AutoRegister {
     fn matches(&self, class: &str, file: &str) -> bool {
-        self.class.as_ref().is_some_and(|r| r.is_match(class))
-            || self.file.as_ref().is_some_and(|r| r.is_match(file))
+        self.class.as_ref().is_some_and(|r| r.find(class).is_some())
+            || self.file.as_ref().is_some_and(|r| r.find(file).is_some())
     }
 }
 
@@ -82,6 +82,7 @@ struct Injectable {
     declared: OnceLock<HashSet<String>>,
     has_invalid_type: bool,
     end: &'static str,
+    release: output::Release,
 }
 
 /// The generator, when [package] uses injectable_generator.
@@ -100,12 +101,12 @@ pub fn load(package: &Package) -> Result<Option<Box<dyn Generator>>> {
     if let Some(value) = option("auto_register") {
         let value = value.as_bool();
         if value.context("build.yaml: `auto_register` of injectable_generator must be a bool")? {
-            let pattern = |name: &str| -> Result<Option<Regex>> {
+            let pattern = |name: &str| -> Result<Option<regress::Regex>> {
                 let Some(value) = option(name) else {
                     return Ok(None);
                 };
                 let text = value.as_str().context("not a string");
-                let regex = text.and_then(|t| Ok(Regex::new(t)?));
+                let regex = text.and_then(|t| Ok(regress::Regex::new(t)?));
                 Ok(Some(regex.with_context(|| {
                     format!("build.yaml: `{name}` of injectable_generator")
                 })?))
@@ -127,6 +128,7 @@ pub fn load(package: &Package) -> Result<Option<Box<dyn Generator>>> {
         declared: OnceLock::new(),
         has_invalid_type: !package.is_older("analyzer", [5, 13, 0]),
         end: drr_core::emit::end_of_lambda(package),
+        release: output::release(package),
     })))
 }
 
@@ -209,6 +211,11 @@ impl Generator for Injectable {
         &self.builder
     }
 
+    /// The file with the init needs only the second builder.
+    fn matches(&self, file: &str) -> bool {
+        self.builder.matches(file) || self.config.matches(file)
+    }
+
     fn kind(&self) -> Kind {
         Kind::Library(".config.dart")
     }
@@ -233,7 +240,9 @@ impl Generator for Injectable {
         }
         // A class can also be in a part, with another file name.
         let AutoRegister { class, file } = &self.auto_register;
-        text.contains("class") && (class.is_some() || file.is_some())
+        // Generated code in a part has classes too.
+        let has_class = text.contains("class") || text.contains("part");
+        has_class && (class.is_some() || file.is_some())
     }
 
     fn outputs(&self, file: &str) -> Vec<String> {
@@ -271,7 +280,7 @@ impl Generator for Injectable {
         for (file, text) in texts {
             let summary = match text {
                 Ok(None) => continue,
-                Ok(Some(text)) => serde_json::from_str(text).map_err(Into::into),
+                Ok(Some(text)) => serde_json::from_str::<Summary>(text).map_err(Into::into),
                 Err(error) => {
                     // The original goes on without this library, but the build
                     // fails.
@@ -283,32 +292,42 @@ impl Generator for Injectable {
                     Err(anyhow!("it needs {file}, which has an error"))
                 }
             };
+            let mut summary = summary;
+            if let Ok(summary) = &mut summary
+                && !self.builder.matches(file)
+            {
+                summary.dependencies.clear();
+            }
             summaries.push((file, summary));
         }
-        for (file, summary) in &summaries {
-            let Ok(summary) = summary else {
-                continue;
-            };
+        // The modules first: a config does not use one that has an error.
+        let is_micro = |s: &Summary| matches!(s.inits.as_slice(), [i] if i.is_micro_package);
+        let mut in_order: Vec<(&str, &Summary, bool)> = (summaries.iter())
+            .filter_map(|(file, s)| s.as_ref().ok().map(|s| (*file, s, is_micro(s))))
+            .collect();
+        in_order.sort_by_key(|&(_, _, is_micro)| !is_micro);
+        let mut failed: Vec<String> = Vec::new();
+        for (file, summary, is_micro) in in_order {
             if summary.inits.is_empty() || !self.config.matches(file) {
                 continue;
             }
             let [config, module] = <[String; 2]>::try_from(self.outputs(file)).expect("two");
-            let output = match summary.inits.as_slice() {
-                [init] if init.is_micro_package => module,
-                _ => config,
-            };
+            let output = if is_micro { module } else { config };
             let result = if let [init] = summary.inits.as_slice() {
                 self.write(
                     file,
                     init,
                     &summaries,
                     collection,
-                    &output,
+                    &failed,
                     &mut out.warnings,
                 )
             } else {
                 Err(anyhow!("a library can only have one @InjectableInit"))
             };
+            if is_micro && result.is_err() {
+                failed.push(output.clone());
+            }
             out.outputs.push((output, result.map(Some)));
         }
         out
@@ -331,9 +350,15 @@ impl Injectable {
         init: &Init,
         summaries: &[(&str, Result<Summary>)],
         collection: &Collection<'_>,
-        output: &str,
+        failed: &[String],
         warnings: &mut Vec<String>,
     ) -> Result<String> {
+        let [config, module] = <[String; 2]>::try_from(self.outputs(file)).expect("two");
+        let output = &if init.is_micro_package {
+            module
+        } else {
+            config
+        };
         let folders = match init.folders.as_slice() {
             [folder] => folder.clone(),
             folders => format!("{{{}}}", folders.join(",")),
@@ -390,15 +415,47 @@ impl Injectable {
                 inits.is_ok_and(|i| i.iter().any(|i| i.is_micro_package))
             };
             // Those that this build writes: in the original, it is a matter
-            // of time whether they are there. So the present file counts.
-            let present = existing.as_deref().unwrap_or_default();
+            // of time whether they are there. So the present file counts, and
+            // without one they are.
             let own = summaries.iter().filter(|s| is_micro(&s.1));
-            let own: Vec<PathBuf> = own
-                .map(|(file, _)| self.outputs(file).swap_remove(1))
-                .filter(|module| !present.contains(&format!("'{}'", uri(module))))
-                .map(|module| self.root.join(module))
-                .collect();
-            for (name, import) in config::module_files(&self.root.join(Path::new(root)), &own) {
+            let own = own.map(|(file, _)| self.outputs(file).swap_remove(1));
+            let own: Vec<String> = own.collect();
+            let is_used = |module: &String| {
+                let import = uri(module);
+                let relative = emit::relative_import(&import, &uri(&target));
+                let has = |text: &str| {
+                    [&import, &relative]
+                        .iter()
+                        .any(|i| text.contains(&format!("'{i}'")))
+                };
+                !failed.contains(module) && existing.as_deref().is_none_or(has)
+            };
+            let used: Vec<&String> = own.iter().filter(|m| is_used(m)).collect();
+            let has_error = |file: &str| summaries.iter().any(|s| s.0 == file && s.1.is_err());
+            // Also not what a build before this one wrote: it is removed.
+            let is_skipped = |path: &Path| {
+                let module = path.strip_prefix(&self.root).ok().and_then(Path::to_str);
+                let Some(module) = module.filter(|m| !used.iter().any(|u| u == m)) else {
+                    return false;
+                };
+                let source = module.replace(".module.dart", ".dart");
+                own.iter().any(|o| o == module)
+                    || self.config.matches(&source)
+                        && self.root.join(&source).is_file()
+                        && !has_error(&source)
+            };
+            let folder = self.root.join(Path::new(root));
+            let mut modules = config::module_files(&folder, &is_skipped)?;
+            for module in used {
+                let import = uri(module);
+                if self.root.join(module).starts_with(&folder)
+                    && !modules.iter().any(|m| m.1 == import)
+                {
+                    let name = emit::capitalize(&pascal_case(&self.package));
+                    modules.push((format!("{name}PackageModule"), import));
+                }
+            }
+            for (name, import) in modules {
                 let module = Type {
                     name,
                     import: Some(import),
@@ -439,7 +496,7 @@ impl Injectable {
             end: self.end,
         };
         let write = |emitter: &Emitter<'_>, all: &[Dep]| -> Result<String> {
-            let code = output::format(&emitter.library(all)?)?;
+            let code = output::format(&emitter.library(all)?, self.release)?;
             const HEADER: &str = "// GENERATED CODE - DO NOT MODIFY BY HAND";
             if init.is_micro_package {
                 let name = emit::capitalize(&pascal_case(&self.package));
@@ -449,10 +506,11 @@ impl Injectable {
                 ));
             }
             let line = format!("// {}", "*".repeat(74));
-            output::format(&format!(
+            let code = format!(
                 "{HEADER}\n\n{line}\n// InjectableConfigGenerator\n{line}\n\n{}\n",
                 code.trim()
-            ))
+            );
+            output::format(&code, self.release)
         };
         // First the order of the file system, then that of the present file.
         let first = write(&emitter, &all)?;

@@ -6,5 +6,5 @@ targets:
           exclude: ["lib/excluded/**"]
         options:
           auto_register: true
-          class_name_pattern: "Repository$"
+          class_name_pattern: '^(?!Base).*Repository$'
           file_name_pattern: "_bloc$|_service$"

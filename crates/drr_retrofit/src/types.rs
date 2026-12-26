@@ -19,6 +19,8 @@ pub struct Types<'c, 'a, 'k> {
     pub constants: &'c Constants<'k>,
     pub version: Version,
     pub old_analyzer: bool,
+    /// Before source_gen 1.3.0, a function or a record is an error.
+    pub old_source_gen: bool,
 }
 
 impl Types<'_, '_, '_> {
@@ -27,6 +29,19 @@ impl Types<'_, '_, '_> {
         let text = display(self.ctx, ty);
         if text.contains("InvalidType") {
             bail!("`{text}` contains a type that is not resolved");
+        }
+        Ok(())
+    }
+
+    /// Fails for the type of a parameter for which the original fails.
+    pub fn check_sent(&self, ty: TypeId, is_field: bool) -> Result<()> {
+        let is_wrong = match self.ctx.ty(ty) {
+            TypeKind::Never(_) => is_field,
+            TypeKind::Function(_) | TypeKind::Record { .. } => self.old_source_gen,
+            _ => false,
+        };
+        if is_wrong {
+            bail!("the type `{}` is not supported here", display(self.ctx, ty));
         }
         Ok(())
     }

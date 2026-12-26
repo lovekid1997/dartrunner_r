@@ -96,8 +96,12 @@ pub(crate) fn write(path: &Path, salt: &Hash128, payload: &[u8]) -> std::io::Res
         std::fs::create_dir_all(folder)?;
     }
     let temporary = path.with_extension(std::process::id().to_string());
-    std::fs::write(&temporary, wrap_payload(payload, salt))?;
-    std::fs::rename(&temporary, path)
+    let result = std::fs::write(&temporary, wrap_payload(payload, salt))
+        .and_then(|()| std::fs::rename(&temporary, path));
+    if result.is_err() {
+        let _ = std::fs::remove_file(&temporary);
+    }
+    result
 }
 
 fn encode(outputs: &HashMap<String, (Hash128, Saved)>) -> Vec<u8> {

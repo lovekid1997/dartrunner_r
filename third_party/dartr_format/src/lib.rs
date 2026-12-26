@@ -38,7 +38,7 @@ pub mod string_compare;
 pub mod testing;
 pub mod text;
 
-pub use dart_formatter::{DartFormatter, TrailingCommas};
+pub use dart_formatter::{DartFormatter, Release, TrailingCommas};
 pub use dart_version_history::{DartVersionHistory, Version};
 pub use exceptions::{FormatError, FormatterError, FormatterException};
 pub use source_code::SourceCode;

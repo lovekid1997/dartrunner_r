@@ -19,7 +19,13 @@ pub struct ConvertData {
 
 impl Helper<'_, '_, '_> {
     /// The data of `fromJson` or of `toJson`.
+    /// `_ConvertPair`: both functions are checked, also when one is not used.
     pub fn convert_data(&self, is_from: bool) -> Result<Option<ConvertData>> {
+        self.convert_function(!is_from)?;
+        self.convert_function(is_from)
+    }
+
+    fn convert_function(&self, is_from: bool) -> Result<Option<ConvertData>> {
         let option = if is_from { "fromJson" } else { "toJson" };
         let Some(annotation) = self.class.json_key_value(self.field)? else {
             return Ok(None);

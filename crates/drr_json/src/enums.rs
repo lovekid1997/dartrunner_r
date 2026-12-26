@@ -95,7 +95,7 @@ fn entry(
 ) -> Result<Literal> {
     let ctx = &constants.ctx();
     let name = ctx.element_name(field.raw()).unwrap_or_default();
-    let json_value = meta::first(constants, field.raw(), "json_value", "JsonValue")?;
+    let json_value = meta::first_exact(constants, field.raw(), "json_value", "JsonValue")?;
     if let Some(json_value) = json_value {
         return valid_value(peek(&json_value, "value"))
             .context("`JsonValue` does not have a value of type String, int, or null.");
@@ -116,9 +116,7 @@ fn entry(
         }
         Some(found) if !dump::is_static(ctx, found.raw()) => {
             let value = constant_of(ctx, field.raw()).context("an enum value has no constant")?;
-            if !has_field(&value, value_field) {
-                bail!("`{value_field}` is not a field of the enum value");
-            }
+            // A getter has no value: `null`.
             valid_value(peek(&value, value_field)).context(
                 "the field of `JsonEnum.valueField` does not have a type of String, int, or null.",
             )
@@ -144,13 +142,6 @@ fn constant_of(ctx: &Ctx<'_>, element: ElementId) -> Option<Value> {
     let engine =
         ConstantEvaluationEngine::new(ctx.world, ctx.tp, library, &VARIABLES, &[], Some(&external));
     engine.compute_constant_value_of(element)
-}
-
-fn has_field(value: &Value, name: &str) -> bool {
-    value.get_field(name).is_some()
-        || value
-            .get_field("(super)")
-            .is_some_and(|s| has_field(s, name))
 }
 
 /// `validValueType`: a string, an int or null.

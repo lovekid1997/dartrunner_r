@@ -39,7 +39,7 @@ struct Options {
     #[arg(long)]
     sdk: Option<PathBuf>,
     /// Only outputs that match one of these globs (relative to the package).
-    #[arg(long)]
+    #[arg(long, value_delimiter = ',')]
     build_filter: Vec<String>,
     /// Write the outputs below this folder instead of the package.
     #[arg(long)]
@@ -84,7 +84,8 @@ fn generators(package: &Package) -> Result<Vec<Box<dyn Generator>>> {
         drr_injectable::load(package)?,
         drr_envied::load(package)?,
     ];
-    let out: Vec<_> = all.into_iter().flatten().collect();
+    let mut out: Vec<_> = all.into_iter().flatten().collect();
+    out.retain(|g| package.has_builder(&g.builder().key));
     if out.is_empty() {
         bail!("this package uses none of the supported generators");
     }
@@ -267,7 +268,9 @@ fn cache_folder(root: &Path) -> Option<PathBuf> {
 /// Writes the file if it is different, unless this is only a [check].
 fn apply(path: &Path, content: &str, check: bool) -> Result<Change> {
     let change = match std::fs::read(path) {
-        Ok(old) if old == content.as_bytes() => return Ok(Change::Same),
+        Ok(old) if old == content.as_bytes() && !output::has_other_case(path) => {
+            return Ok(Change::Same);
+        }
         Ok(_) => Change::Changed,
         Err(_) if path.exists() => Change::Changed,
         Err(_) => Change::New,

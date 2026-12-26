@@ -113,7 +113,7 @@ impl<'c> Class<'c, '_> {
         let mut param_defaults = Vec::new();
         if let Some(found) = constructor_by_name(ctx, element, &constructor) {
             for &parameter in &ctx.get(found).formal_params {
-                if let Some(code) = default_value_code(ctx, parameter)? {
+                if let Some(code) = default_value_code(ctx, parameter, defaults.old_analyzer)? {
                     let name = types.name(parameter.raw()).to_owned();
                     param_defaults.push((name, code));
                 }

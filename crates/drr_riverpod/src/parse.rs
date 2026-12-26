@@ -7,10 +7,10 @@
 
 use anyhow::{Context, Result, bail};
 use dartr_ast::{
-    Annotation as AnnotationNode, Ast, BlockClassBody, ClassDeclaration, Comment,
+    Annotation as AnnotationNode, Ast, BlockClassBody, ClassDeclaration, Comment, FunctionBody,
     FunctionDeclaration, FunctionDeclarationStatement, Id, ListLiteral, MethodDeclaration,
-    NameWithTypeParameters, NamedArgument, NodeId, NodeList, ParameterKind, SimpleIdentifier,
-    TypeAnnotation,
+    MethodInvocation, NameWithTypeParameters, NamedArgument, NodeId, NodeList, ParameterKind,
+    PrefixedIdentifier, SimpleIdentifier, TypeAnnotation, VariableDeclaration,
 };
 use dartr_ast_builder::ParsedUnit;
 use dartr_element::{
@@ -93,6 +93,18 @@ pub fn providers(
     for &element in &elements {
         any |= annotation_index(constants, element)?.is_some();
     }
+    for unit in &library.units {
+        let ast = &unit.ast;
+        let children = ast.list(ast[unit.unit].declarations).iter();
+        for child in children.flat_map(|&d| ast.children(d)) {
+            if let Some(annotation) = ast.cast::<AnnotationNode>(child)
+                && ast[annotation].arguments.is_some()
+                && to_source(ast, ast[annotation].name) == "riverpod"
+            {
+                bail!("@riverpod has no arguments: use @Riverpod(...)");
+            }
+        }
+    }
     if !any {
         return Ok(Vec::new());
     }
@@ -105,7 +117,7 @@ pub fn providers(
     let mut out = Vec::new();
     for unit in &library.units {
         let ast = &unit.ast;
-        check_functions(ast, unit.unit.into())?;
+        check_functions(ctx, library.element, ast, unit.unit.into())?;
         for &member in ast.list(ast[unit.unit].declarations) {
             let named = |name: &str| {
                 let is_wanted = |e: &ElementId| ctx.element_name(*e) == Some(name);
@@ -160,18 +172,23 @@ fn annotation_index(constants: &Constants<'_>, element: ElementId) -> Result<Opt
     Ok(None)
 }
 
-/// `findAsyncValue`: whether a library that [library] imports exports the
-/// class of riverpod.
-fn has_async_value(ctx: &Ctx<'_>, library: EId<LibraryElement>) -> bool {
+/// Whether [library] imports the class [name] of riverpod.
+fn imports(ctx: &Ctx<'_>, library: EId<LibraryElement>, name: &str) -> bool {
     let fragment = ctx.fragment(ctx.get(library).first_fragment());
     fragment.library_imports.iter().any(|import| {
         let DirectiveUri::Library { library, .. } = &import.directive.uri else {
             return false;
         };
-        let element = exported(ctx, *library, "AsyncValue");
+        let element = exported(ctx, *library, name);
         let library = element.and_then(|e| ctx.element_data(e)?.library);
         library.is_some_and(|l| dump::library_uri(ctx, l).starts_with("package:riverpod/"))
     })
+}
+
+/// `findAsyncValue`: whether a library that [library] imports exports the
+/// class of riverpod.
+fn has_async_value(ctx: &Ctx<'_>, library: EId<LibraryElement>) -> bool {
+    imports(ctx, library, "AsyncValue")
 }
 
 struct Parser<'c, 'a> {
@@ -320,6 +337,17 @@ impl Parser<'_, '_> {
         {
             bail!("{UNSUPPORTED_DEPENDENCY} (`{name}`)");
         }
+        // Or they have the same name.
+        let library = self.ctx.element_data(element).and_then(|d| d.library);
+        let library = self.ctx.get(library.context("no library")?);
+        let aliases = (library.top_level_variables.iter().map(|e| e.raw()))
+            .chain(library.type_aliases.iter().map(|e| e.raw()));
+        for alias in aliases {
+            let name = self.ctx.element_name(alias).unwrap_or_default();
+            if found.contains(&name) {
+                bail!("{UNSUPPORTED_DEPENDENCY} (`{name}`)");
+            }
+        }
         Ok(annotation)
     }
 
@@ -419,7 +447,7 @@ impl Parser<'_, '_> {
                 name: ctx.element_name(p.raw()).unwrap_or_default().to_owned(),
                 ty: self.display(dump::formal_parameter_type(ctx, p)),
                 kind: ctx.get(p).kind,
-                default: default_value_code(ctx, p)?,
+                default: default_value_code(ctx, p, self.behavior.old_for)?,
             })
         };
         parameters.iter().map(parameter).collect()
@@ -433,7 +461,8 @@ impl Parser<'_, '_> {
         };
         let tokens = ast.token_list(ast[comment].tokens).iter();
         let lines: Vec<&str> = tokens.map(|&t| ast.tokens.lexeme(t)).collect();
-        format!("{}\n///\n/// Copied from [{name}].", lines.join("\n"))
+        let lines = lines.join("\n").replace("\r\n", "\n");
+        format!("{lines}\n///\n/// Copied from [{name}].")
     }
 
     fn kind(&self, ty: TypeId) -> Async {
@@ -469,6 +498,11 @@ impl Parser<'_, '_> {
         if self.behavior.version < Version::V2_3_5 {
             // Types, not code. The generator then writes `FutureOr` only for
             // functions.
+            let (kind, ty) = match node {
+                Some(_) => (kind, ty),
+                // Also when `build` overrides one with a type.
+                None => (Async::No, TypeId::DYNAMIC),
+            };
             let created = self.display(ty);
             let value = match ctx.ty(ty) {
                 TypeKind::Interface { args, .. } if kind != Async::No => {
@@ -548,20 +582,47 @@ impl Parser<'_, '_> {
 }
 
 /// The original also reads functions inside of functions, for code that then
-/// does not compile, and fails for setters.
-fn check_functions(ast: &Ast, unit: NodeId) -> Result<()> {
+/// does not compile, and fails for setters. It fails for some providers that are
+/// written by hand.
+fn check_functions(
+    ctx: &Ctx<'_>,
+    library: EId<LibraryElement>,
+    ast: &Ast,
+    unit: NodeId,
+) -> Result<()> {
+    // The names in bodies are not linked: there, each one can be of riverpod.
+    let is_provider = |name: &str, in_body: bool| {
+        name.ends_with("Provider") && (in_body || imports(ctx, library, name))
+    };
     let is_annotated = |function: &FunctionDeclaration| {
         ast.list(function.metadata).iter().any(|&a| {
             let name = to_source(ast, ast[a].name);
             matches!(name.rsplit('.').next(), Some("riverpod" | "Riverpod"))
         })
     };
-    let mut todo: Vec<NodeId> = vec![unit];
-    while let Some(node) = todo.pop() {
+    // With whether it is in the body of a function.
+    let mut todo: Vec<(NodeId, bool)> = vec![(unit, false)];
+    while let Some((node, in_body)) = todo.pop() {
         if let Some(statement) = ast.cast::<FunctionDeclarationStatement>(node)
             && is_annotated(&ast[ast[statement].function_declaration])
         {
             bail!("@riverpod for a function in a function is not supported");
+        }
+        if let Some(variable) = ast.cast::<VariableDeclaration>(node)
+            && let Some(value) = ast[variable].initializer
+            && let Some(call) = ast.cast::<MethodInvocation>(value)
+            && let Some(target) = ast[call].target
+            && !ast.is::<SimpleIdentifier>(target)
+            && !ast.is::<PrefixedIdentifier>(target)
+        {
+            let name = to_source(ast, ast[call].method_name);
+            let target = to_source(ast, target);
+            let mut names = target.split(['(', ')', '.']);
+            if ["family", "autoDispose"].contains(&name.as_str())
+                && names.any(|n| is_provider(n, in_body))
+            {
+                bail!("the original fails for the provider `{target}.{name}`");
+            }
         }
         if let Some(function) = ast.cast::<FunctionDeclaration>(node)
             && let Some(keyword) = ast[function].property_keyword
@@ -570,7 +631,8 @@ fn check_functions(ast: &Ast, unit: NodeId) -> Result<()> {
         {
             bail!("@riverpod is not for setters");
         }
-        todo.extend(ast.children(node));
+        let in_body = in_body || ast.is::<FunctionBody>(node);
+        todo.extend(ast.children(node).into_iter().map(|c| (c, in_body)));
     }
     Ok(())
 }

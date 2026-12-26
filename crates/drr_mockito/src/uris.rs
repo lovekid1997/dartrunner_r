@@ -12,6 +12,7 @@ use dartr_link::dump;
 use dartr_typesystem::{TypeExt, lookup, member};
 use drr_core::constants::{Constants, Value, class_of};
 use drr_core::element::exported;
+use drr_core::package::decode_uri;
 
 use crate::Version::{self, *};
 use crate::revive::revive;
@@ -298,7 +299,7 @@ impl<'c, 'a> Uris<'c, 'a> {
 
     /// The URI in the output: relative for a file that is not in `lib/`.
     fn path_of(&self, uri: &str) -> Result<String> {
-        let Some(path) = uri.strip_prefix("file://") else {
+        let Some(path) = uri.strip_prefix("file://").map(decode_uri) else {
             return Ok(uri.to_owned());
         };
         let path = path.strip_prefix(&format!("{}/", self.root));

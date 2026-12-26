@@ -46,6 +46,27 @@ fn own_module() {
         fs::write(folder.join(output), content).unwrap();
     }
     assert_eq!(build(), first);
+
+    // A module with an error is not used, and neither is an old one.
+    let config = |results: &[(String, anyhow::Result<Option<String>>)]| {
+        let found = results.iter().find(|r| r.0 == "lib/b.config.dart");
+        let result = found.unwrap().1.as_ref();
+        result.unwrap().as_ref().unwrap().clone()
+    };
+    let module = "a.module.dart";
+    assert!(config(&generate(&folder, &folder, LOAD)).contains(module));
+    let init = fs::read_to_string(folder.join("lib/a.dart")).unwrap();
+    fs::create_dir_all(folder.join("lib/a")).unwrap();
+    let scoped =
+        format!("{import}@Scope('s')\n@injectable\nclass S {{}}\n@injectable\nclass T {{}}\n");
+    fs::write(folder.join("lib/a/s.dart"), scoped).unwrap();
+    let results = generate(&folder, &folder, LOAD);
+    assert!(error_of(&results, "lib/a.module.dart").contains("scopes"));
+    assert!(!config(&results).contains(module));
+    fs::remove_file(folder.join("lib/a/s.dart")).unwrap();
+    let without = init.replace("@Inj", "// @Inj");
+    fs::write(folder.join("lib/a.dart"), without).unwrap();
+    assert!(!config(&generate(&folder, &folder, LOAD)).contains(module));
 }
 
 /// What the original refuses.

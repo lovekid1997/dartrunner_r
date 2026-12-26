@@ -88,6 +88,9 @@ struct BuilderLevel {
     ///
     /// When this is non-zero, splits are ignored.
     prevent_split_nesting: i32,
+
+    /// Dart `_pendingPreventDivide` (until dart_style 2.3.1).
+    pending_prevent_divide: bool,
 }
 
 impl BuilderLevel {
@@ -107,6 +110,7 @@ impl BuilderLevel {
             nesting: NestingBuilder::new(arena),
             block_argument_nesting: Vec::new(),
             prevent_split_nesting: 0,
+            pending_prevent_divide: false,
         }
     }
 }
@@ -199,6 +203,13 @@ impl ChunkBuilder {
         let level = self.level();
         level.nesting.commit_nesting();
         level.after_comment = false;
+        level.pending_prevent_divide = false;
+    }
+
+    /// The next hard split does not divide the chunks for line splitting: they
+    /// have a rule in common.
+    pub fn prevent_divide(&mut self) {
+        self.level().pending_prevent_divide = true;
     }
 
     /// Dart `_lazyRules.forEach(_activateRule); _lazyRules.clear();`.
@@ -1029,6 +1040,9 @@ impl ChunkBuilder {
         let chunk = self.arena.add_chunk(chunk);
         level.chunks.push(chunk);
 
+        if is_hard && level.pending_prevent_divide {
+            self.arena.chunk_mut(chunk).prevent_divide();
+        }
         level.pending_flush_left = false;
         chunk
     }

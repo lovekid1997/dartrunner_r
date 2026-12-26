@@ -72,6 +72,23 @@ pub struct DartFormatter {
     ///
     /// See dart.dev/go/experiments for details.
     pub experiment_flags: Vec<String>,
+
+    /// The release of dart_style 2 whose line breaks are wanted.
+    pub release: Release,
+}
+
+/// Releases of dart_style 2 with other line breaks in the "short" style.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Release {
+    /// 2.2.x.
+    V2_2_0,
+    /// 2.3.0 and 2.3.1.
+    V2_3_0,
+    /// Only 2.3.2.
+    V2_3_2,
+    /// 2.3.3 and later.
+    #[default]
+    V2_3_3,
 }
 
 /// Regular expression that matches a format width comment like:
@@ -116,6 +133,7 @@ impl DartFormatter {
             indent: 0,
             trailing_commas: TrailingCommas::Automate,
             experiment_flags: Vec::new(),
+            release: Release::default(),
         }
     }
 

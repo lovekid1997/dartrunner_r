@@ -1,12 +1,13 @@
 //! The root package: `pubspec.yaml`, `pubspec.lock`, `build.yaml` and the
 //! Dart SDK of the resolved packages.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::OnceLock;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, anyhow, bail};
+use dartr_yaml::{NodeKind, Scalar, YamlNode};
 use regex::Regex;
 use serde_yaml_ng::{Mapping, Value};
 
@@ -37,52 +38,126 @@ const PORTED_SHARED: &[&str] = &[
 
 pub struct Package {
     pub root: PathBuf,
+    /// The folder with `pubspec.lock` and `.dart_tool`: [root](Package::root),
+    /// or that of the workspace.
+    pub(crate) resolved_in: PathBuf,
     pub name: String,
     lock: Value,
     build: Value,
     /// The texts of these three files.
     pub(crate) texts: [String; 3],
-    sources: Option<Sources>,
+    /// The texts of `<package>.build.yaml` in the root: they replace the
+    /// `build.yaml` of a package.
+    overrides: BTreeMap<String, String>,
+    sources: Sources,
+    /// What the original sees of a package at a folder, for the packages where
+    /// that is not all of `lib/`.
+    limited: HashMap<PathBuf, Visible>,
     build_files: OnceLock<Vec<(String, String, Value)>>,
 }
 
-/// `sources` of the target in `build.yaml`.
-#[derive(Debug)]
+/// The files that the original sees of a package.
+enum Visible {
+    /// Those of the root package.
+    Root,
+    /// The `sources` of a dependency.
+    Of(Vec<Sources>),
+    /// The original does not know the package.
+    Nothing,
+    /// All that can be imported.
+    All,
+}
+
+/// `sources` of a target in `build.yaml`.
+#[derive(Debug, Default)]
 struct Sources {
     set: InputSet,
-    /// There are only files to exclude.
+    /// Only the default folders can have sources.
     default_folders: bool,
     /// An empty list to include. For `generate_for`, that means all files.
     is_empty: bool,
 }
 
 impl Sources {
-    fn from_yaml(build: &Value, glob: Glob<'_>) -> Result<Option<Sources>> {
-        let sources = &target_of(build)?["sources"];
-        if sources.is_null() {
-            return Ok(None);
-        }
+    /// [defaults]: the folders without a list to include.
+    fn from_yaml(
+        sources: &Value,
+        defaults: &[&str],
+        public: &Value,
+        glob: Glob<'_>,
+    ) -> Result<Sources> {
         let list = if sources.is_mapping() {
             &sources["include"]
         } else {
             sources
         };
-        Ok(Some(Sources {
-            set: InputSet::from_yaml(sources, glob)?,
+        let mut set = InputSet::from_yaml(sources, glob)?;
+        let mut default_folders = false;
+        if list.is_null() {
+            let folders = defaults.iter().map(|f| glob(&format!("{f}/**")));
+            set.include = folders.collect::<Result<_>>()?;
+            // Before others, so that only a file elsewhere needs more.
+            set.include
+                .extend(InputSet::from_yaml(public, glob)?.include);
+            default_folders = public.as_sequence().is_none_or(Vec::is_empty);
+        }
+        Ok(Sources {
+            set,
             is_empty: list.as_sequence().is_some_and(Vec::is_empty),
-            default_folders: sources.is_mapping() && sources["include"].is_null(),
-        }))
+            default_folders,
+        })
+    }
+
+    fn has(&self, path: &str) -> bool {
+        !self.is_empty && self.set.matches(path)
     }
 }
 
+/// Fails for a key that the original does not know.
+fn check_keys(value: &Value, known: &[&str], place: &str) -> Result<()> {
+    for key in value.as_mapping().into_iter().flat_map(Mapping::keys) {
+        let key = option_name(key);
+        if !known.contains(&key) {
+            bail!("build.yaml: `{key}` is not a key of {place}");
+        }
+    }
+    Ok(())
+}
+
+/// The keys of `build.yaml`.
+const FILE_KEYS: &[&str] = &[
+    "builders",
+    "post_process_builders",
+    "targets",
+    "global_options",
+    "additional_public_assets",
+];
+const TARGET_KEYS: &[&str] = &["auto_apply_builders", "builders", "dependencies", "sources"];
+
+/// Fails when no target is the default one of [package].
+fn check_target_names(targets: &Mapping, package: &str) -> Result<()> {
+    let names = [
+        "$default".to_owned(),
+        package.to_owned(),
+        format!(":{package}"),
+        format!("{package}:{package}"),
+    ];
+    let mut keys = targets.keys().filter_map(Value::as_str);
+    if !targets.is_empty() && !keys.any(|k| names.iter().any(|n| n == k)) {
+        bail!("build.yaml: no target with the name `{package}` or `$default`");
+    }
+    Ok(())
+}
+
 /// The only target of `build.yaml`.
-fn target_of(build: &Value) -> Result<Value> {
+fn target_of(build: &Value, package: &str) -> Result<Value> {
     let Some(targets) = build["targets"].as_mapping() else {
         return Ok(Value::Null);
     };
     if targets.len() > 1 {
         bail!("build.yaml: more than one target is not supported");
     }
+    check_target_names(targets, package)?;
     Ok(targets.values().next().cloned().unwrap_or_default())
 }
 
@@ -109,6 +184,7 @@ struct InputSet {
 
 impl InputSet {
     fn from_yaml(value: &Value, compile: Glob<'_>) -> Result<InputSet> {
+        check_keys(value, &["include", "exclude"], "a list of files")?;
         let globs = |value: &Value| -> Result<Vec<Regex>> {
             let items = match value {
                 Value::Null => return Ok(Vec::new()),
@@ -146,9 +222,24 @@ impl BuilderConfig {
     }
 }
 
-/// The folder at a `rootUri` of `package_config.json`, which is in [folder].
-fn path_of_uri(folder: &Path, uri: &str) -> PathBuf {
-    let encoded = uri.strip_prefix("file://").unwrap_or(uri).as_bytes();
+/// Without `.` and `..`.
+pub fn normalized(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            part => out.push(part),
+        }
+    }
+    out
+}
+
+/// The text of a URI without `%20` and others.
+pub fn decode_uri(uri: &str) -> String {
+    let encoded = uri.as_bytes();
     let mut path = Vec::with_capacity(encoded.len());
     let mut i = 0;
     while i < encoded.len() {
@@ -158,15 +249,78 @@ fn path_of_uri(folder: &Path, uri: &str) -> PathBuf {
         path.push(code.unwrap_or(encoded[i]));
         i += if code.is_some() { 3 } else { 1 };
     }
+    String::from_utf8_lossy(&path).into_owned()
+}
+
+/// [path] as the path of a URI.
+pub fn encode_path(path: &str) -> String {
+    let mut out = String::new();
+    for byte in path.bytes() {
+        if byte.is_ascii_alphanumeric() || b"/-._~!$&'()*+,;=:@".contains(&byte) {
+            out.push(byte as char);
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
+}
+
+/// The folder at a `rootUri` of `package_config.json`, which is in [folder].
+fn path_of_uri(folder: &Path, uri: &str) -> PathBuf {
     // An absolute path replaces the folder.
-    folder.join(String::from_utf8_lossy(&path).as_ref())
+    folder.join(decode_uri(uri.strip_prefix("file://").unwrap_or(uri)))
+}
+
+/// Reads YAML as `package:yaml`, which knows a newer version than most readers.
+fn parse_yaml(text: &str) -> Result<Value> {
+    fn value(node: YamlNode) -> Value {
+        match node.kind {
+            NodeKind::Scalar(Scalar::Null) => Value::Null,
+            NodeKind::Scalar(Scalar::Bool(value)) => value.into(),
+            NodeKind::Scalar(Scalar::Int(value)) => value.into(),
+            NodeKind::Scalar(Scalar::Float(value)) => value.into(),
+            NodeKind::Scalar(Scalar::String(value)) => value.into(),
+            NodeKind::List(items) => Value::Sequence(items.into_iter().map(value).collect()),
+            NodeKind::Map(entries) => {
+                let entries = entries.into_iter().map(|(k, v)| (value(k), value(v)));
+                Value::Mapping(entries.collect())
+            }
+        }
+    }
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let node = dartr_yaml::load_yaml_node(text).map_err(|e| anyhow!("{e}"))?;
+    Ok(value(node))
+}
+
+/// Before `package:yaml` 3.1.4, a text block at the end of a file without a last
+/// line break has none either.
+fn trim_last_text(value: &mut Value, text: &str) {
+    match value {
+        Value::Mapping(entries) => {
+            if let Some((_, last)) = entries.iter_mut().last() {
+                trim_last_text(last, text);
+            }
+        }
+        Value::Sequence(items) => {
+            if let Some(last) = items.last_mut() {
+                trim_last_text(last, text);
+            }
+        }
+        Value::String(value) => {
+            let last_line = |t: &str| t.lines().last().unwrap_or_default().trim().to_owned();
+            if !text.ends_with('\n') && value.ends_with('\n') && last_line(value) == last_line(text)
+            {
+                value.pop();
+            }
+        }
+        _ => {}
+    }
 }
 
 fn read_yaml(path: &Path) -> Result<(String, Value)> {
     let text =
         fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
-    let value = serde_yaml_ng::from_str(text.strip_prefix('\u{feff}').unwrap_or(&text))
-        .with_context(|| format!("invalid YAML in {}", path.display()))?;
+    let value = parse_yaml(&text).with_context(|| format!("invalid YAML in {}", path.display()))?;
     Ok((text, value))
 }
 
@@ -184,24 +338,156 @@ impl Package {
             .as_str()
             .context("pubspec.yaml has no `name`")?
             .to_owned();
+        let resolved_in = if pubspec["resolution"].as_str() == Some("workspace") {
+            let is_resolved = |f: &&Path| f.join("pubspec.lock").is_file();
+            let folder = root.ancestors().skip(1).find(is_resolved);
+            folder.context("no pubspec.lock of the workspace: run `dart pub get`")?
+        } else {
+            &root
+        };
+        let resolved_in = resolved_in.to_owned();
+        let mut overrides = BTreeMap::new();
+        for entry in fs::read_dir(&root)? {
+            let entry = entry?;
+            let file = entry.file_name().to_string_lossy().into_owned();
+            if let Some(package) = file.strip_suffix(".build.yaml") {
+                let package = package.split('.').next().unwrap_or_default();
+                overrides.insert(package.to_owned(), fs::read_to_string(entry.path())?);
+            }
+        }
         let build_yaml = root.join("build.yaml");
-        let (build_text, build) = if build_yaml.exists() {
+        let (build_text, build) = if let Some(text) = overrides.get(&name) {
+            let build = parse_yaml(text);
+            let build = build.with_context(|| format!("invalid YAML in {name}.build.yaml"))?;
+            (text.clone(), build)
+        } else if build_yaml.exists() {
             read_yaml(&build_yaml)?
         } else {
             (String::new(), Value::Null)
         };
-        let (lock_text, lock) = read_yaml(&root.join("pubspec.lock"))?;
+        check_keys(&build, FILE_KEYS, "the file")?;
+        let (lock_text, lock) = read_yaml(&resolved_in.join("pubspec.lock"))?;
         let mut package = Package {
             name,
             lock,
             texts: [pubspec_text, lock_text, build_text],
-            sources: None,
+            overrides,
+            sources: Sources::default(),
+            limited: HashMap::new(),
             build_files: OnceLock::new(),
             build,
+            resolved_in,
             root,
         };
-        package.sources = Sources::from_yaml(&package.build, &|g| package.glob(g))?;
+        if package.is_older("yaml", [3, 1, 4]) {
+            trim_last_text(&mut package.build, &package.texts[2]);
+        }
+        package.sources = package.root_sources()?;
+        package.limited = package.limited()?;
         Ok(package)
+    }
+
+    fn root_sources(&self) -> Result<Sources> {
+        let sources = &target_of(&self.build, &self.name)?["sources"];
+        let public = &self.build["additional_public_assets"];
+        Sources::from_yaml(sources, SOURCE_FOLDERS, public, &|g| self.glob(g))
+    }
+
+    /// The text of the `build.yaml` of the package [name] at [folder].
+    fn build_text(&self, name: &str, folder: &Path) -> Option<String> {
+        let own = self.overrides.get(name).cloned();
+        own.or_else(|| fs::read_to_string(folder.join("build.yaml")).ok())
+    }
+
+    fn limited(&self) -> Result<HashMap<PathBuf, Visible>> {
+        let mut out = HashMap::new();
+        let folder = self.resolved_in.join(".dart_tool");
+        let text = fs::read_to_string(folder.join("package_config.json"));
+        let config: serde_json::Value = text
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or_default();
+        for package in config["packages"].as_array().into_iter().flatten() {
+            let (Some(name), Some(uri)) = (package["name"].as_str(), package["rootUri"].as_str())
+            else {
+                continue;
+            };
+            let root = normalized(&path_of_uri(&folder, uri));
+            // Such as `flutter_gen`, which the Flutter tool adds.
+            if package["packageUri"].is_null() {
+                out.insert(root, Visible::Nothing);
+                continue;
+            }
+            let text = self.build_text(name, &root).unwrap_or_default();
+            let mut visible = Visible::All;
+            if name != self.name {
+                let targets = self.targets_of(name, &text);
+                let targets = targets.with_context(|| format!("build.yaml of package {name}"))?;
+                if text.contains("sources") && !targets.is_empty() {
+                    visible = Visible::Of(targets);
+                }
+            }
+            out.insert(root, visible);
+        }
+        out.insert(self.root.clone(), Visible::Root);
+        Ok(out)
+    }
+
+    /// The sources of the targets of the dependency [name], with [text] as its
+    /// `build.yaml`. A wrong file ends the build.
+    fn targets_of(&self, name: &str, text: &str) -> Result<Vec<Sources>> {
+        if text.is_empty() {
+            return Ok(Vec::new());
+        }
+        let build = parse_yaml(text)?;
+        check_keys(&build, FILE_KEYS, "the file")?;
+        let Some(targets) = build["targets"].as_mapping() else {
+            return Ok(Vec::new());
+        };
+        check_target_names(targets, name)?;
+        let public = &build["additional_public_assets"];
+        let sources = |target: &Value| {
+            check_keys(target, TARGET_KEYS, "a target")?;
+            let glob = |g: &str| self.glob(g);
+            Sources::from_yaml(&target["sources"], &["lib", "bin"], public, &glob)
+        };
+        targets.values().map(sources).collect()
+    }
+
+    /// Whether the package [name] of [key], `package:builder`, still has this builder:
+    /// `<package>.build.yaml` can remove it.
+    pub fn has_builder(&self, key: &str) -> bool {
+        let (package, name) = key.split_once(':').unwrap_or((key, key));
+        let Some(text) = self.overrides.get(package) else {
+            return true;
+        };
+        let build = parse_yaml(text).unwrap_or_default();
+        !build["builders"][name].is_null()
+    }
+
+    /// Whether the original cannot see the file at the absolute [path]. For it,
+    /// there is no such file.
+    pub fn is_hidden(&self, path: &str) -> bool {
+        let path = Path::new(path);
+        let found = path
+            .ancestors()
+            .skip(1)
+            .find_map(|f| Some((f, self.limited.get(f)?)));
+        let Some((root, visible)) = found else {
+            return false;
+        };
+        let file = path.strip_prefix(root).unwrap_or(path).to_string_lossy();
+        match visible {
+            Visible::All => false,
+            Visible::Nothing => true,
+            Visible::Of(targets) => !targets.iter().any(|t| t.has(&file)),
+            // The outputs of this build have their own rules.
+            Visible::Root => {
+                !file.ends_with(".g.dart")
+                    && !file.ends_with(".freezed.dart")
+                    && !self.is_source(&file)
+            }
+        }
     }
 
     /// Compiles a glob with the behavior of the locked `package:glob`.
@@ -267,7 +553,7 @@ impl Package {
     /// Fails when a locked package is not there: then its annotations have no
     /// meaning, and a library seems to have nothing to generate.
     pub fn check_dependencies(&self) -> Result<()> {
-        let folder = self.root.join(".dart_tool");
+        let folder = self.resolved_in.join(".dart_tool");
         let path = folder.join("package_config.json");
         let text = fs::read_to_string(&path)
             .with_context(|| format!("no {}: run `dart pub get`", path.display()))?;
@@ -303,7 +589,7 @@ impl Package {
         if let Some(files) = self.build_files.get() {
             return Ok(files);
         }
-        let folder = self.root.join(".dart_tool");
+        let folder = self.resolved_in.join(".dart_tool");
         let path = folder.join("package_config.json");
         let text = fs::read_to_string(&path)
             .with_context(|| format!("no {}: run `dart pub get`", path.display()))?;
@@ -314,18 +600,17 @@ impl Package {
             else {
                 continue;
             };
-            let path = path_of_uri(&folder, uri).join("build.yaml");
             if name == self.name {
                 continue;
             }
-            let Ok(text) = fs::read_to_string(path) else {
+            let Some(text) = self.build_text(name, &path_of_uri(&folder, uri)) else {
                 continue;
             };
             if !text.contains("builders:") {
                 continue;
             }
-            // The original goes on without the builders of a wrong file.
-            if let Ok(build) = serde_yaml_ng::from_str(&text) {
+            // See `targets_of` for wrong files.
+            if let Ok(build) = parse_yaml(&text) {
                 out.push((name.to_owned(), text, build));
             }
         }
@@ -393,7 +678,8 @@ impl Package {
                 .unwrap_or(Value::Null)
         };
         let global = find(&self.build["global_options"]);
-        let target = target_of(&self.build)?;
+        let target = target_of(&self.build, &self.name)?;
+        check_keys(&target, TARGET_KEYS, "a target")?;
         if target["auto_apply_builders"] == Value::Bool(false) {
             bail!("build.yaml: `auto_apply_builders: false` is not supported");
         }
@@ -410,9 +696,9 @@ impl Package {
             }
         }
         // What the package of the builder sets for all packages.
-        let own = self.dependency(package).map(|f| f.join("build.yaml"));
-        let own = own.and_then(|f| fs::read_to_string(f).ok());
-        let own: Value = own.map_or(Ok(Value::Null), |text| serde_yaml_ng::from_str(&text))?;
+        let own = self.dependency(package);
+        let own = own.and_then(|f| self.build_text(package, &f));
+        let own: Value = own.map_or(Ok(Value::Null), |text| parse_yaml(&text))?;
         let defaults = own["builders"][name]["defaults"].clone();
         // Global options override the options of the target.
         for level in [&defaults, &target, &global] {
@@ -438,31 +724,42 @@ impl Package {
     /// the root, sorted.
     pub fn dart_files(&self) -> Result<Vec<String>> {
         let mut out = Vec::new();
-        match &self.sources {
-            Some(sources) if !sources.default_folders => self.collect(&self.root, &mut out)?,
-            _ => {
-                for folder in SOURCE_FOLDERS {
-                    let path = self.root.join(folder);
-                    if path.is_dir() {
-                        self.collect(&path, &mut out)?;
-                    }
+        if self.sources.default_folders {
+            for folder in SOURCE_FOLDERS {
+                let path = self.root.join(folder);
+                if path.is_dir() {
+                    self.collect(&path, &mut out)?;
                 }
             }
+        } else {
+            self.collect(&self.root, &mut out)?;
         }
         out.retain(|f| self.is_source(f));
         out.sort();
         Ok(out)
     }
 
-    /// Whether `build.yaml` limits the files of the build.
-    pub fn has_sources(&self) -> bool {
-        self.sources.is_some()
+    /// Whether the file at [path] (relative to the package) is in the `sources`
+    /// of the package.
+    fn is_source(&self, path: &str) -> bool {
+        self.sources.has(path)
     }
 
-    /// Whether the file at [path] (relative to the package) is in the `sources`
-    /// of `build.yaml`. The original cannot see other files.
-    pub fn is_source(&self, path: &str) -> bool {
-        (self.sources.as_ref()).is_none_or(|s| !s.is_empty && s.set.matches(path))
+    /// The texts of files besides [texts](Package::texts) that an output can
+    /// depend on.
+    pub(crate) fn other_texts(&self) -> Vec<String> {
+        let limited = self.limited.iter().filter_map(|(folder, visible)| {
+            let text = fs::read_to_string(folder.join("build.yaml"));
+            matches!(visible, Visible::Of(_)).then(|| text.unwrap_or_default())
+        });
+        let mut out: Vec<String> = limited.collect();
+        out.sort();
+        let overrides = self
+            .overrides
+            .iter()
+            .map(|(name, text)| format!("{name}: {text}"));
+        out.extend(overrides);
+        out
     }
 
     /// Follows links, as the original.
@@ -484,6 +781,10 @@ impl Package {
         for entry in entries {
             let entry = entry?;
             let path = entry.path();
+            // The data of macOS for a file on another file system.
+            if entry.file_name().to_string_lossy().starts_with("._") {
+                continue;
+            }
             let kind = entry.file_type()?;
             let is_folder = kind.is_dir() || kind.is_symlink() && path.is_dir();
             if is_folder {
@@ -509,6 +810,8 @@ impl Package {
                     parents.pop();
                 }
             } else if path.extension().is_some_and(|e| e == "dart")
+                // Not a link to nothing.
+                && (!kind.is_symlink() || path.is_file())
                 && let Ok(relative) = path.strip_prefix(&self.root)
             {
                 out.push(relative.to_string_lossy().replace('\\', "/"));
@@ -519,7 +822,7 @@ impl Package {
 
     /// The folder of the package [name], from `package_config.json`.
     pub fn dependency(&self, name: &str) -> Option<PathBuf> {
-        let folder = self.root.join(".dart_tool");
+        let folder = self.resolved_in.join(".dart_tool");
         let text = fs::read_to_string(folder.join("package_config.json")).ok()?;
         let config: serde_json::Value = serde_json::from_str(&text).ok()?;
         let mut packages = config["packages"].as_array()?.iter();
@@ -552,7 +855,13 @@ mod tests {
             lock: serde_yaml_ng::from_str(&lock).unwrap(),
             build: Value::Null,
             texts: Default::default(),
-            sources: None,
+            overrides: BTreeMap::new(),
+            sources: Sources {
+                default_folders: true,
+                ..Sources::default()
+            },
+            limited: HashMap::new(),
+            resolved_in: PathBuf::new(),
             build_files: OnceLock::new(),
         }
     }
@@ -568,7 +877,7 @@ mod tests {
     fn with_build(build: &str) -> Package {
         let mut package = package(&[("build_runner", "2.4.13"), ("glob", "2.2.0")]);
         package.build = serde_yaml_ng::from_str(build).unwrap();
-        package.sources = Sources::from_yaml(&package.build, &|g| package.glob(g)).unwrap();
+        package.sources = package.root_sources().unwrap();
         package
     }
 
@@ -595,7 +904,28 @@ mod tests {
         assert!(!sees("[]"));
         assert!(!sees("{include: []}"));
         assert!(sees("{exclude: []}"));
+        assert!(!sees("{exclude: ['lib/a*']}"));
         assert!(sees("['lib/**/*.dart']"));
+    }
+
+    /// As `package:yaml`: names can start with `:`, and `yes` is a text.
+    #[test]
+    fn yaml() {
+        let value = parse_yaml("\u{feff}a: [:b, :c]\nd: yes\n").unwrap();
+        assert_eq!(value["a"][1], Value::from(":c"));
+        assert_eq!(value["d"], Value::from("yes"));
+        assert!(parse_yaml("# nothing\n").unwrap().is_null());
+        assert!(parse_yaml("a: [ b").is_err());
+
+        for (text, expected) in [
+            ("a:\n  b: |\n    c\n    d", "c\nd"),
+            ("a:\n  b: |\n    c\n    d\n", "c\nd\n"),
+            ("a:\n  b: \"c\\n\"", "c\n"),
+        ] {
+            let mut value = parse_yaml(text).unwrap();
+            trim_last_text(&mut value, text);
+            assert_eq!(value["a"]["b"], Value::from(expected), "{text}");
+        }
     }
 
     #[test]
