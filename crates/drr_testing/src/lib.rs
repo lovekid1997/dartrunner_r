@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 use drr_core::generator::Generator;
-use drr_core::package::Package;
+use drr_core::package::{Package, from_os, real_path};
 use drr_core::run::{Options, run};
 
 /// The `load` function of a generator crate.
@@ -21,7 +21,10 @@ pub fn sdk() -> PathBuf {
     }
     let path = std::env::var_os("PATH").expect("PATH is not set");
     std::env::split_paths(&path)
-        .filter_map(|folder| fs::canonicalize(folder.join("dart")).ok())
+        .filter_map(|folder| {
+            let name = if cfg!(windows) { "dart.exe" } else { "dart" };
+            fs::canonicalize(folder.join(name)).ok()
+        })
         .filter_map(|dart| Some(dart.parent()?.parent()?.to_path_buf()))
         .find(|sdk| sdk.join("lib/core/core.dart").exists())
         .expect("no Dart SDK: set DRR_SDK")
@@ -30,7 +33,7 @@ pub fn sdk() -> PathBuf {
 pub fn fixture(name: &str) -> PathBuf {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures");
     let path = folder.join(name);
-    fs::canonicalize(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+    real_path(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
 }
 
 /// An empty package in [folder] with the dependencies of a fixture. Pass
@@ -49,7 +52,10 @@ pub fn empty_copy(name: &str, folder: &Path) {
     // A path to a package next to the fixture.
     let config = folder.join(".dart_tool/package_config.json");
     let text = fs::read_to_string(&config).unwrap();
-    let fixtures = format!("\"rootUri\": \"file://{}/", fixture("").display());
+    let fixtures = format!(
+        "\"rootUri\": \"file://{}/",
+        from_os(&fixture("")).trim_end_matches('/')
+    );
     let text = text.replace("\"rootUri\": \"../../", &fixtures);
     fs::write(&config, text).unwrap();
 }
@@ -124,7 +130,7 @@ pub fn check(load: &[Load]) -> std::process::ExitCode {
     let folder = arguments.next().expect("a package folder");
     let line_breaks: Vec<String> = arguments.collect();
     let line_breaks: Vec<&str> = line_breaks.iter().map(String::as_str).collect();
-    let path = fs::canonicalize(&folder).expect("a package folder");
+    let path = real_path(Path::new(&folder)).expect("a package folder");
     let (files, problems) = differences(&path, &extension, load, &line_breaks);
     println!("{files} files, {} problems: {folder}", problems.len());
     for problem in &problems {

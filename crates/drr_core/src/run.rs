@@ -26,7 +26,7 @@ use crate::generator::{Collection, Generator, Input, Kind, SHARED_EXTENSION};
 use crate::graph::{Reach, Rules};
 use crate::index::{declared_names, folder_state, has_part_directive, is_part_file};
 use crate::output::{Combining, combine};
-use crate::package::{BuilderConfig, Package};
+use crate::package::{BuilderConfig, Package, from_os, to_os};
 use crate::session::{Library, Program, hide_part, show_part};
 
 pub const FREEZED_EXTENSION: &str = ".freezed.dart";
@@ -416,8 +416,7 @@ impl Run<'_> {
         }
         let mut outputs = collected.outputs;
         for output in files.iter().flat_map(|f| generator.outputs(f)) {
-            if !outputs.iter().any(|o| o.0 == output) && Path::new(&self.absolute(&output)).exists()
-            {
+            if !outputs.iter().any(|o| o.0 == output) && to_os(&self.absolute(&output)).exists() {
                 outputs.push((output, Ok(None)));
             }
         }
@@ -604,7 +603,7 @@ impl Run<'_> {
         if self.package.is_older("analyzer", [6, 5, 0]) {
             let has_no_types = self.package.is_older("analyzer", [6, 0, 0]);
             let problem = |path: &String| {
-                let text = std::fs::read_to_string(path).unwrap_or_default();
+                let text = std::fs::read_to_string(to_os(path)).unwrap_or_default();
                 if has_no_types && EXTENSION_TYPE.is_match(&text) {
                     return Some("extension types need analyzer 6 or later".to_owned());
                 }
@@ -851,7 +850,7 @@ impl Run<'_> {
     }
 
     fn absolute(&self, file: &str) -> String {
-        self.package.root.join(file).to_string_lossy().into_owned()
+        from_os(&self.package.root.join(file))
     }
 
     /// Finds the libraries to generate for, and hides the present outputs.
@@ -862,8 +861,8 @@ impl Run<'_> {
         files.retain(|f| !extensions.iter().any(|e| f.ends_with(e)));
         let read = |file: String| {
             let path = self.absolute(&file);
-            let text =
-                std::fs::read_to_string(&path).with_context(|| format!("cannot read {path}"))?;
+            let text = std::fs::read_to_string(to_os(&path))
+                .with_context(|| format!("cannot read {file}"))?;
             Ok((file, path, text))
         };
         let files: Vec<(String, String, String)> =
@@ -885,7 +884,7 @@ impl Run<'_> {
                     // Not an output of this build, so always there.
                     continue;
                 }
-                let content = std::fs::read_to_string(&part).ok();
+                let content = std::fs::read_to_string(to_os(&part)).ok();
                 if content.is_some() || has_part_directive(&text, file_name(&part)) {
                     hide_part(&part, file_name(&file));
                 }
@@ -913,7 +912,7 @@ impl Run<'_> {
                         if is_input {
                             // Not there yet when the generator runs.
                             show_part(&present, String::new());
-                        } else if Path::new(&present).exists() {
+                        } else if to_os(&present).exists() {
                             found.old.push(output);
                         }
                     }
@@ -929,7 +928,7 @@ impl Run<'_> {
                 // Without the directive, there is no output any more.
                 if !has_part
                     && !found.old.contains(&output)
-                    && Path::new(&self.absolute(&output)).exists()
+                    && to_os(&self.absolute(&output)).exists()
                     && !is_part(&text)
                 {
                     found.old.push(output);
@@ -948,7 +947,8 @@ impl Run<'_> {
 
     /// Whether [has_name] is true for the library at [path] or one of its parts.
     fn names_annotation(&self, path: &str, text: &str, has_name: &dyn Fn(&str) -> bool) -> bool {
-        let folder = Path::new(path).parent().unwrap_or(Path::new(""));
+        let path = to_os(path);
+        let folder = path.parent().unwrap_or(Path::new(""));
         let in_part = |part: regex::Captures<'_>| {
             let is_generated = [SHARED_EXTENSION, FREEZED_EXTENSION]
                 .iter()

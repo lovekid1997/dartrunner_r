@@ -14,7 +14,7 @@ use dartr_link::dump;
 use drr_core::emit::CodeBuilder;
 use drr_core::generator::{Generator, Input, Kind};
 use drr_core::output;
-use drr_core::package::{BuilderConfig, Package, encode_path};
+use drr_core::package::{BuilderConfig, Package, encode_path, from_os};
 use regex::Regex;
 
 /// The behaviors of `package:mockito`.
@@ -247,7 +247,7 @@ impl Generator for Mockito {
         if targets.is_empty() {
             return Ok(None);
         }
-        let root = input.root.to_string_lossy().into_owned();
+        let root = from_os(input.root);
         let file = input.library.path.strip_prefix(&format!("{root}/"));
         let file = file.unwrap_or(&input.library.path);
         let output = self.output(file);

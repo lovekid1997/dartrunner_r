@@ -18,7 +18,7 @@ use drr_core::emit::CodeBuilder;
 use drr_core::generator::{Collected, Collection, Generator, Input, Kind};
 use drr_core::glob;
 use drr_core::output;
-use drr_core::package::{BuilderConfig, Package};
+use drr_core::package::{BuilderConfig, Package, from_os, slashes, to_os};
 use regex::Regex;
 
 use crate::config::Dep;
@@ -98,6 +98,8 @@ struct Injectable {
     version: Version,
     auto_register: AutoRegister,
     root: PathBuf,
+    /// [root](Injectable::root) as in the paths of libraries.
+    root_path: String,
     package: String,
     glob_matches_no_folder: bool,
     /// Which of [HARMLESS] the package declares.
@@ -149,6 +151,7 @@ pub fn load(package: &Package) -> Result<Option<Box<dyn Generator>>> {
         version,
         auto_register,
         root: package.root.clone(),
+        root_path: from_os(&package.root),
         package: package.name.clone(),
         glob_matches_no_folder: !package.is_older("glob", [2, 2, 0]),
         declared: OnceLock::new(),
@@ -369,7 +372,7 @@ impl Injectable {
     fn importer<'i>(&'i self, collection: &'i Collection<'_>, file: &str) -> Result<Importer<'i>> {
         Ok(Importer {
             exporters: (collection.exporters)(file),
-            root: self.root.to_str().context("the path is not UTF-8")?,
+            root: &self.root_path,
             package: &self.package,
         })
     }
@@ -412,9 +415,8 @@ impl Injectable {
                 all.push(Rc::new(dependency.with_context(|| format!("in {file}"))?));
             }
         }
-        let library = std::path::Path::new(&init.file);
-        let target = library.strip_prefix(&self.root).unwrap_or(library);
-        let target = target.to_string_lossy();
+        let library = to_os(&init.file);
+        let target = slashes(library.strip_prefix(&self.root).unwrap_or(&library));
         let uri = |file: &str| match file.strip_prefix("lib/") {
             Some(path) => format!("package:{}/{path}", self.package),
             None => format!("asset:{}/{file}", self.package),
@@ -465,12 +467,12 @@ impl Injectable {
             let has_error = |file: &str| summaries.iter().any(|s| s.0 == file && s.1.is_err());
             // Also not what a build before this one wrote: it is removed.
             let is_skipped = |path: &Path| {
-                let module = path.strip_prefix(&self.root).ok().and_then(Path::to_str);
-                let Some(module) = module.filter(|m| !used.iter().any(|u| u == m)) else {
+                let module = path.strip_prefix(&self.root).ok().map(slashes);
+                let Some(module) = module.filter(|m| !used.contains(&m)) else {
                     return false;
                 };
                 let source = module.replace(".module.dart", ".dart");
-                own.iter().any(|o| o == module)
+                own.contains(&module)
                     || self.config.matches(&source)
                         && self.root.join(&source).is_file()
                         && !has_error(&source)

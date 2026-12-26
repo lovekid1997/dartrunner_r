@@ -156,7 +156,10 @@ impl Config {
 impl Config {
     /// Whether the original can read the file at [path], if there is one.
     fn can_read(&self, path: &str) -> bool {
-        if self.version < Version::V1_3_6 || path.starts_with('/') {
+        if self.version < Version::V1_3_6
+            || path.starts_with('/')
+            || std::path::Path::new(path).is_absolute()
+        {
             return true;
         }
         let mut parts: Vec<&str> = Vec::new();

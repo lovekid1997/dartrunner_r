@@ -348,7 +348,7 @@ fn add_package(test: &Test, name: &str) {
     let entry = format!(
         "\"packages\": [{{\"name\": \"{name}\", \"rootUri\": \"file://{}\", \
          \"packageUri\": \"lib/\", \"languageVersion\": \"3.0\"}},",
-        test.package.join(name).display()
+        drr_core::package::from_os(&test.package.join(name))
     );
     let start = config.find("\"packages\"").unwrap();
     let end = start + config[start..].find('[').unwrap() + 1;

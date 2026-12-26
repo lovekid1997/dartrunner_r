@@ -14,6 +14,7 @@ use dartr_driver::cache_store::{ByteWriter, Hash128, content_hash, content_hash_
 use dartr_driver::file_state::{FileId, FileSystemState};
 use dartr_driver::uri::Uri;
 use dartr_project::fs as project_fs;
+use dartr_project::paths::to_os;
 use rayon::prelude::*;
 
 use crate::generator::SHARED_EXTENSION;
@@ -199,7 +200,7 @@ impl Graph {
         if !fs.file(id).uri_properties.is_dart
             && is_hidden(&path)
             && !project_fs::has_overlay(&path)
-            && std::path::Path::new(&path).exists()
+            && to_os(&path).exists()
         {
             project_fs::set_overlay(&path, Some(String::new()));
         }

@@ -18,9 +18,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, ubuntu-24.04]
+        os: [macos-15, ubuntu-24.04, windows-2025]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal -c clippy -c rustfmt && rustup default stable
@@ -28,7 +31,7 @@ jobs:
       - run: tools/ci_setup.sh "$RUNNER_TEMP/sdks"
       - run: cargo fmt --check
       - run: cargo clippy --release --locked --all-targets -- -D warnings
-      - run: DRR_SDK="$RUNNER_TEMP/sdks/3.5.4/dart-sdk" cargo test --release --locked --workspace
+      - run: DRR_SDK="$RUNNER_TEMP/sdks/3.5.4/dart-sdk" cargo test --release --locked --workspace --no-fail-fast
 
   # The programs of the pub.dev package. An old Debian, so that they also run
   # on systems with an old glibc.
@@ -55,4 +58,26 @@ jobs:
         with:
           name: ${{ matrix.folder }}
           path: programs/${{ matrix.folder }}/drr
+          if-no-files-found: error
+
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      # Without the C runtime of Visual Studio, which not every system has.
+      RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: RUSTFLAGS="$RUSTFLAGS --remap-path-prefix=$(cygpath -w ~)=/build --remap-path-prefix=$(cygpath -w "$PWD")=/src" cargo build --release --locked
+      - run: mkdir -p programs/windows_x64 && cp target/release/drr.exe programs/windows_x64/
+      - run: tools/ci_setup.sh "$RUNNER_TEMP/sdks"
+      - run: tools/ci_check.sh "$PWD/programs/windows_x64/drr.exe" "$RUNNER_TEMP/sdks/3.5.4/dart-sdk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows_x64
+          path: programs/windows_x64/drr.exe
           if-no-files-found: error
