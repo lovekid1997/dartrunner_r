@@ -39,4 +39,4 @@ for lock in fixtures/*/pubspec.lock; do
     exit 1
   }
 done
-git -c safe.directory='*' diff --exit-code --stat -- fixtures
+git diff --exit-code --stat -- fixtures
