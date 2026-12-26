@@ -34,7 +34,7 @@ Do not pass `-d` or `--delete-conflicting-outputs`: these options do not exist.
 Check all of these before you add it or replace `build_runner`:
 
 1. **System:** macOS on Apple silicon, or Linux on x64 or arm64 with glibc 2.30
-   or later. Not Windows, Intel Macs or Alpine.
+   or later, or Windows on x64. Not Windows on arm64, Intel Macs or Alpine.
 2. **Flutter 3.3 to 3.38** (Dart 2.18 to 3.10). Later versions had few tests: run
    `check` first.
 3. **Versions in `pubspec.lock`** (not the ranges in `pubspec.yaml`):
@@ -140,7 +140,7 @@ file that cannot be read, or is not UTF-8, stops the run.
   present `.config.dart` file. After you delete that file, the order can change.
 - If a result looks wrong, run with `--no-cache` and compare. The cache is
   outside of the project: `~/Library/Caches/drr` on macOS, `~/.cache/drr` on
-  Linux, or `DRR_CACHE`. It is safe to delete.
+  Linux, `%LOCALAPPDATA%\drr` on Windows, or `DRR_CACHE`. It is safe to delete.
 
 ## Text for the instructions of a project
 

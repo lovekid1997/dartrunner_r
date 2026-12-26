@@ -3,6 +3,15 @@
 One program supports several versions of a generator: it reads the version
 from `pubspec.lock`. Each release is a git tag.
 
+## 1.2.0
+
+**Windows on x64** is now supported. All tests also run there, and the originals
+write the same files there as on macOS.
+
+- Windows on arm64 and folders of a network are not supported.
+- A run without changes is slower than on other systems, see
+  [SUPPORT.md](https://github.com/lovekid1997/dartrunner_r/blob/main/docs/SUPPORT.md#windows).
+
 ## 1.1.1
 
 - A builder of shared parts in the `build.yaml` of the project itself was not

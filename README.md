@@ -7,7 +7,7 @@ and write the same files as the originals. The program is `drr`.
 
 The outputs were compared with those of the originals on more than 300 open
 source packages. Still run `check` once before you replace `build_runner`.
-Tested on **macOS on Apple silicon** and **Linux** (arm64 and x64).
+Tested on **macOS on Apple silicon**, **Windows** (x64) and **Linux** (arm64 and x64).
 
 ## Benchmark
 
@@ -96,7 +96,7 @@ Run `dart pub get` or `flutter pub get` first.
 The output:
 
 ```
-drr 1.1.1 · my_app
+drr 1.2.0 · my_app
 freezed 2.5.2 · json_serializable 6.8.0
 
   ✓ Read       145 files        12 ms

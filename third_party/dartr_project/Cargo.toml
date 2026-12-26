@@ -1,0 +1,18 @@
+# From https://github.com/orestesgaolin/dartr, crates/dartr_project, at the
+# revision of the other dartr crates. Changed: see README.md.
+[package]
+name = "dartr_project"
+version = "0.1.0"
+edition = "2024"
+license = "BSD-3-Clause"
+description = "Project model of dartr: context discovery, workspaces, package_config.json, analysis_options.yaml, SDK location."
+publish = false
+
+[dependencies]
+dartr_diagnostics = { git = "https://github.com/orestesgaolin/dartr", rev = "f112c9cfd5bc5bf526767d34b01d1836a6d0e93d" }
+dartr_yaml = { git = "https://github.com/orestesgaolin/dartr", rev = "f112c9cfd5bc5bf526767d34b01d1836a6d0e93d" }
+fancy-regex = "0.19.2"
+serde_json = "1"
+
+[lib]
+doctest = false

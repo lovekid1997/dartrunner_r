@@ -109,7 +109,7 @@ fn run(options: &Options, check: bool) -> Result<bool> {
             let mut folders = [folder.clone(), folder.join("bin/cache/dart-sdk")].into_iter();
             let sdk = folders.find(is_sdk);
             let sdk = sdk.with_context(|| format!("no Dart SDK at {}", folder.display()))?;
-            std::fs::canonicalize(sdk)?
+            drr_core::package::real_path(&sdk)?
         }
         None if !package.root.join(".dart_tool/package_config.json").exists() => {
             anyhow::bail!("no .dart_tool/package_config.json: run `dart pub get`")

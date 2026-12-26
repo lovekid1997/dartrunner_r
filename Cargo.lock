@@ -365,7 +365,6 @@ dependencies = [
 [[package]]
 name = "dartr_project"
 version = "0.1.0"
-source = "git+https://github.com/orestesgaolin/dartr?rev=f112c9cfd5bc5bf526767d34b01d1836a6d0e93d#f112c9cfd5bc5bf526767d34b01d1836a6d0e93d"
 dependencies = [
  "dartr_diagnostics",
  "dartr_yaml",
@@ -443,8 +442,9 @@ dependencies = [
 
 [[package]]
 name = "drr_cli"
-version = "1.1.1"
+version = "1.2.0"
 dependencies = [
+ "anstyle-query",
  "anyhow",
  "clap",
  "drr_core",
@@ -462,7 +462,7 @@ dependencies = [
 
 [[package]]
 name = "drr_core"
-version = "1.1.1"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "dartr_ast",
@@ -485,7 +485,7 @@ dependencies = [
 
 [[package]]
 name = "drr_envied"
-version = "1.1.1"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "dartr_element",
@@ -501,7 +501,7 @@ dependencies = [
 
 [[package]]
 name = "drr_freezed"
-version = "1.1.1"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "dartr_ast",
@@ -519,7 +519,7 @@ dependencies = [
 
 [[package]]
 name = "drr_injectable"
-version = "1.1.1"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "dartr_element",
@@ -538,7 +538,7 @@ dependencies = [
 
 [[package]]
 name = "drr_json"
-version = "1.1.1"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "dartr_ast",
@@ -558,7 +558,7 @@ dependencies = [
 
 [[package]]
 name = "drr_mockito"
-version = "1.1.1"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "dartr_ast",
@@ -577,7 +577,7 @@ dependencies = [
 
 [[package]]
 name = "drr_retrofit"
-version = "1.1.1"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "dartr_ast",
@@ -592,7 +592,7 @@ dependencies = [
 
 [[package]]
 name = "drr_riverpod"
-version = "1.1.1"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "dartr_ast",
@@ -612,7 +612,7 @@ dependencies = [
 
 [[package]]
 name = "drr_testing"
-version = "1.1.1"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "drr_core",

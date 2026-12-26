@@ -21,7 +21,12 @@ get_sdk() {
   mkdir -p "$sdks/$1"
   curl -fsSL --retry 3 -o "$sdks/$1/sdk.zip" \
     "https://storage.googleapis.com/dart-archive/channels/stable/release/$1/sdk/dartsdk-$system-$cpu-release.zip"
-  unzip -q "$sdks/$1/sdk.zip" -d "$sdks/$1"
+  if [ $system = windows ]; then
+    # Reads zip files, and there is no unzip.
+    /c/Windows/System32/tar.exe -xf "$(cygpath -w "$sdks/$1/sdk.zip")" -C "$(cygpath -w "$sdks/$1")"
+  else
+    unzip -q "$sdks/$1/sdk.zip" -d "$sdks/$1"
+  fi
   rm "$sdks/$1/sdk.zip"
 }
 for version in 2.18.5 3.5.4 3.10.9; do get_sdk $version & done

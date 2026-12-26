@@ -22,6 +22,7 @@ use dartr_link::dump;
 use dartr_resolver::element_metadata::{AnnotationRef, element_annotations, flags};
 use dartr_typesystem::{TypeExt, TypeSystem};
 use drr_core::constants::{Constants, Value, is_instance};
+use drr_core::package::to_os;
 use drr_core::session::Library;
 use regex::Regex;
 
@@ -782,7 +783,7 @@ impl<'c, 'a, 'e> Parser<'c, 'a, 'e> {
                 continue;
             }
             let fragment = fragment(library);
-            let code = std::fs::read_to_string(&*fragment.source.path).unwrap_or_default();
+            let code = std::fs::read_to_string(to_os(&fragment.source.path)).unwrap_or_default();
             if DECLARED
                 .captures_iter(&code)
                 .any(|c| words.contains(&c.get(1).map_or("", |n| n.as_str())))

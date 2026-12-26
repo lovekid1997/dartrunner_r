@@ -5,7 +5,7 @@ exclude = ["third_party"]
 
 [workspace.package]
 edition = "2024"
-version = "1.1.1"
+version = "1.2.0"
 license = "MIT"
 
 [workspace.dependencies]
@@ -34,6 +34,7 @@ anyhow = "1"
 getrandom = "0.3"
 clap = { version = "4", features = ["derive"] }
 rayon = "1"
+anstyle-query = "1"
 regex = "1"
 # The regular expressions of JavaScript, and so of Dart.
 regress = "0.12"
@@ -41,6 +42,10 @@ serde = "1"
 serde_json = "1"
 serde_yaml_ng = "0.10"
 sha1 = "0.11"
+
+# A copy that also knows the paths of Windows.
+[patch."https://github.com/orestesgaolin/dartr"]
+dartr_project = { path = "third_party/dartr_project" }
 
 [profile.release]
 codegen-units = 16

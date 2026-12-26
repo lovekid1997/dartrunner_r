@@ -14,6 +14,7 @@ use dartr_driver::driver::Driver;
 use dartr_driver::file_state::FileId;
 use dartr_driver::project::context_driver;
 use dartr_element::{Ctx, EId, FeatureSet, Generation, LibraryElement, NoopSink};
+use dartr_project::paths::from_os;
 use dartr_project::{AnalysisContextCollection, CollectionOptions, fs as project_fs};
 use dartr_resolver::constant::evaluation::ConstantEvaluationEngine;
 use dartr_resolver::library_analyzer::{
@@ -77,7 +78,7 @@ fn contexts(
     let collection = AnalysisContextCollection::new(
         included,
         &CollectionOptions {
-            sdk_path: Some(sdk.to_string_lossy().into_owned()),
+            sdk_path: Some(from_os(sdk)),
             ..Default::default()
         },
     );

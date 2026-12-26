@@ -18,9 +18,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, ubuntu-24.04]
+        os: [macos-15, ubuntu-24.04, windows-2025]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal -c clippy -c rustfmt && rustup default stable
@@ -28,7 +31,7 @@ jobs:
       - run: tools/ci_setup.sh "$RUNNER_TEMP/sdks"
       - run: cargo fmt --check
       - run: cargo clippy --release --locked --all-targets -- -D warnings
-      - run: DRR_SDK="$RUNNER_TEMP/sdks/3.5.4/dart-sdk" cargo test --release --locked --workspace
+      - run: DRR_SDK="$RUNNER_TEMP/sdks/3.5.4/dart-sdk" cargo test --release --locked --workspace --no-fail-fast
 
   # The programs of the pub.dev package. An old Debian, so that they also run
   # on systems with an old glibc.
@@ -58,3 +61,89 @@ jobs:
           name: ${{ matrix.folder }}
           path: programs/${{ matrix.folder }}/drr
           if-no-files-found: error
+
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      # Without the C runtime of Visual Studio, which not every system has.
+      RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: RUSTFLAGS="$RUSTFLAGS --remap-path-prefix=$(cygpath -w ~)=/build --remap-path-prefix=$(cygpath -w "$PWD")=/src" cargo build --release --locked
+      - run: mkdir -p programs/windows_x64 && cp target/release/drr.exe programs/windows_x64/
+      - run: tools/ci_setup.sh "$RUNNER_TEMP/sdks"
+      - run: tools/ci_check.sh "$PWD/programs/windows_x64/drr.exe" "$RUNNER_TEMP/sdks/3.5.4/dart-sdk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows_x64
+          path: programs/windows_x64/drr.exe
+          if-no-files-found: error
+      # As a user: the package, in a folder with spaces and letters like these.
+      - run: |
+          app="$RUNNER_TEMP/ứng dụng của tôi/my app"
+          mkdir -p "$app" pub/lib/src/windows_x64
+          cp programs/windows_x64/drr.exe pub/lib/src/windows_x64/
+          cp -r fixtures/json_6_14/. "$app"
+          rm -rf "$app/.dart_tool" && find "$app" -name '*.g.dart' -delete
+          package="$(cygpath -m "$PWD/pub")"
+          cd "$app"
+          printf 'dependency_overrides:\n  dartrunner_r:\n    path: %s\n' "$package" >pubspec_overrides.yaml
+          sed -i 's/^dev_dependencies:/dev_dependencies:\n  dartrunner_r: any/' pubspec.yaml
+          dart="$RUNNER_TEMP/sdks/3.10.9/dart-sdk/bin/dart"
+          "$dart" pub get
+          "$dart" run dartrunner_r build
+          "$dart" run dartrunner_r check
+          diff -r --strip-trailing-cr lib "$GITHUB_WORKSPACE/fixtures/json_6_14/lib"
+
+  # Slow, and only started by hand: whether drr writes the same files as the
+  # originals on Windows. The files in fixtures/ come from macOS.
+  originals:
+    if: github.event_name == 'workflow_dispatch'
+    needs: windows
+    strategy:
+      fail-fast: false
+      matrix:
+        # Not envied: it writes random keys.
+        generator: [freezed, injectable, json, mockito, retrofit, riverpod]
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows_x64
+          path: program
+      - run: tools/ci_setup.sh "$RUNNER_TEMP/sdks"
+      # The original picks one of two prefixes at random, and has a stack overflow.
+      - run: rm fixtures/freezed_2_5/lib/own/two_prefixes.* fixtures/riverpod_2_6/lib/itself.*
+      - run: |
+          run() {
+            case $(grep -A1 '^sdks' "fixtures/$1/pubspec.lock" | tail -1) in
+              *'>=2.'*) version=2.18.5 ;;
+              *'>=3.5.'*) version=3.5.4 ;;
+              *) version=3.10.9 ;;
+            esac
+            cd "fixtures/$1"
+            "$RUNNER_TEMP/sdks/$version/dart-sdk/bin/dart" run build_runner build --delete-conflicting-outputs \
+              >"$RUNNER_TEMP/$1.txt" 2>&1 || { echo "FAILED $1"; tail -20 "$RUNNER_TEMP/$1.txt"; exit 1; }
+          }
+          export -f run
+          ls -d fixtures/${{ matrix.generator }}_*/ | xargs -n1 basename | xargs -P 2 -I{} bash -c 'run {}'
+      # Without the present files, which drr reads for the order of injectable.
+      - run: |
+          git add -A fixtures
+          git diff --cached --stat -- fixtures
+          for folder in fixtures/${{ matrix.generator }}_*/; do
+            find "$folder" -name '*.freezed.dart' -o -name '*.g.dart' -o -name '*.mocks.dart' \
+              -o -name '*.config.dart' -o -name '*.module.dart' | grep -v dart_tool | tr '\n' '\0' | xargs -0 rm -f
+            program/drr.exe build "$folder" --sdk "$RUNNER_TEMP/sdks/3.5.4/dart-sdk" --no-cache | tail -1
+          done
+      - run: git diff --exit-code -- fixtures

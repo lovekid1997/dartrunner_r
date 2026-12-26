@@ -16,6 +16,7 @@ use dartr_driver::cache_store::{
 };
 use dartr_driver::file_state::FileConfig;
 use dartr_project::fs as project_fs;
+use dartr_project::paths::to_os;
 use dartr_syntax::TokenId;
 
 /// A string of [Index::strings].
@@ -125,11 +126,13 @@ fn stamp(path: &str, config: &FileConfig, now: SystemTime) -> Option<Hash128> {
     if project_fs::has_overlay(path) {
         out.write_str(&project_fs::read_string_strict(path)?);
     } else {
-        let data = std::fs::metadata(path).ok().filter(Metadata::is_file)?;
+        let data = std::fs::metadata(to_os(path))
+            .ok()
+            .filter(Metadata::is_file)?;
         match file_state(&data, now) {
             Some(numbers) => numbers.into_iter().for_each(|n| out.write_u64(n)),
             None if cfg!(unix) => return Some(TOO_NEW),
-            None => out.write_bytes(&std::fs::read(path).ok()?),
+            None => out.write_bytes(&std::fs::read(to_os(path)).ok()?),
         }
     }
     Some(content_hash_bytes(out.as_slice()))
@@ -253,7 +256,7 @@ impl Index {
         }
         let text = project_fs::read_string_strict(path);
         let mut scanned = scan(text.as_deref().unwrap_or_default(), path, config);
-        scanned.file.is_unreadable = text.is_none() && Path::new(path).is_file();
+        scanned.file.is_unreadable = text.is_none() && to_os(path).is_file();
         Some(Missing(stamp, scanned))
     }
 
@@ -1200,10 +1203,11 @@ mod tests {
         std::fs::write(source, "import 'b.dart';\nclass A extends C {}").unwrap();
         assert!(loaded.look_up_at(source, &config(), later).is_some());
 
-        // The state of a new file is not certain, so it is never reused.
+        // The state of a new file is not certain, so it is never reused. On
+        // other systems, the state is the content.
         let missing = loaded.look_up(source, &config()).unwrap();
         loaded.add(source, missing);
-        assert!(loaded.look_up(source, &config()).is_some());
+        assert_eq!(loaded.look_up(source, &config()).is_some(), cfg!(unix));
         std::fs::remove_dir_all(&folder).unwrap();
     }
 }

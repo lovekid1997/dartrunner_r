@@ -9,7 +9,7 @@ def cargo(*args):
     return subprocess.run(["cargo", *args], check=True, capture_output=True, text=True).stdout
 
 
-TARGETS = ["aarch64-apple-darwin", "aarch64-unknown-linux-gnu", "x86_64-unknown-linux-gnu"]
+TARGETS = ["aarch64-apple-darwin", "aarch64-unknown-linux-gnu", "x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc"]
 linked = {
     tuple(line.split()[:2])
     for line in cargo("tree", "-p", "drr_cli", "-e", "normal", "--prefix", "none", *(a for t in TARGETS for a in ("--target", t))).splitlines()

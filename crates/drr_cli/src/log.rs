@@ -49,6 +49,9 @@ struct Style(bool);
 
 impl Style {
     fn of(is_terminal: bool) -> Style {
+        #[cfg(windows)]
+        let is_terminal =
+            is_terminal && anstyle_query::windows::enable_ansi_colors() != Some(false);
         Style(is_terminal && std::env::var_os("NO_COLOR").is_none_or(|v| v.is_empty()))
     }
 

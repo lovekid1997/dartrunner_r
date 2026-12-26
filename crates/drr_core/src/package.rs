@@ -7,6 +7,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::OnceLock;
 
 use anyhow::{Context, Result, anyhow, bail};
+pub use dartr_project::paths::{from_os, to_os};
 use dartr_yaml::{NodeKind, Scalar, YamlNode};
 use regex::Regex;
 use serde_yaml_ng::{Mapping, Value};
@@ -223,6 +224,27 @@ impl BuilderConfig {
     }
 }
 
+/// `fs::canonicalize`, without the prefix `\\\\?\\` of Windows: other programs do
+/// not know it, and `/` is no separator after it.
+pub fn real_path(path: &Path) -> std::io::Result<PathBuf> {
+    let path = fs::canonicalize(path)?;
+    if cfg!(windows) && path.to_string_lossy().starts_with(r"\\?\UNC") {
+        let message = "a folder of a network is not supported: use one with a drive letter";
+        return Err(std::io::Error::other(message));
+    }
+    Ok(to_os(&from_os(&path)).into_owned())
+}
+
+/// A relative path with `/`, as in URIs and globs.
+pub fn slashes(path: &Path) -> String {
+    let path = path.to_string_lossy();
+    if cfg!(windows) {
+        path.replace('\\', "/")
+    } else {
+        path.into_owned()
+    }
+}
+
 /// Without `.` and `..`.
 pub fn normalized(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
@@ -268,8 +290,11 @@ pub fn encode_path(path: &str) -> String {
 
 /// The folder at a `rootUri` of `package_config.json`, which is in [folder].
 fn path_of_uri(folder: &Path, uri: &str) -> PathBuf {
-    // An absolute path replaces the folder.
-    folder.join(decode_uri(uri.strip_prefix("file://").unwrap_or(uri)))
+    match uri.strip_prefix("file://") {
+        Some(path) => to_os(&decode_uri(path)).into_owned(),
+        // An absolute path replaces the folder.
+        None => folder.join(decode_uri(uri)),
+    }
 }
 
 /// Reads YAML as `package:yaml`, which knows a newer version than most readers.
@@ -332,8 +357,8 @@ pub fn option_name(key: &Value) -> &str {
 
 impl Package {
     pub fn load(root: &Path) -> Result<Package> {
-        let root = fs::canonicalize(root)
-            .with_context(|| format!("no such folder: {}", root.display()))?;
+        let root = real_path(root)
+            .with_context(|| format!("cannot open the folder {}", root.display()))?;
         let (pubspec_text, pubspec) = read_yaml(&root.join("pubspec.yaml"))?;
         let name = pubspec["name"]
             .as_str()
@@ -417,7 +442,7 @@ impl Package {
             }
         }
         if is_changed {
-            dartr_project::fs::set_overlay(&path.to_string_lossy(), Some(config.to_string()));
+            dartr_project::fs::set_overlay(&from_os(&path), Some(config.to_string()));
         }
     }
 
@@ -496,7 +521,7 @@ impl Package {
     /// Whether the original cannot see the file at the absolute [path]. For it,
     /// there is no such file.
     pub fn is_hidden(&self, path: &str) -> bool {
-        let path = Path::new(path);
+        let path = &*to_os(path);
         let found = path
             .ancestors()
             .skip(1)
@@ -504,7 +529,8 @@ impl Package {
         let Some((root, visible)) = found else {
             return false;
         };
-        let file = path.strip_prefix(root).unwrap_or(path).to_string_lossy();
+        let file = path.strip_prefix(root).unwrap_or(path);
+        let file = slashes(file);
         match visible {
             Visible::All => false,
             Visible::Nothing => true,
@@ -860,7 +886,7 @@ impl Package {
                 && (!kind.is_symlink() || path.is_file())
                 && let Ok(relative) = path.strip_prefix(&self.root)
             {
-                out.push(relative.to_string_lossy().replace('\\', "/"));
+                out.push(slashes(relative));
             }
         }
         Ok(())
@@ -880,9 +906,7 @@ impl Package {
     pub fn flutter_dart_sdk(&self) -> Option<PathBuf> {
         let root = self.dependency("flutter")?;
         let sdk = root.join("../../bin/cache/dart-sdk");
-        fs::canonicalize(sdk)
-            .ok()
-            .filter(|p| p.join("version").exists())
+        real_path(&sdk).ok().filter(|p| p.join("version").exists())
     }
 }
 

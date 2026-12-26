@@ -26,7 +26,7 @@ use drr_core::constants::{Constants, peek, peek_string};
 use drr_core::element::{other_annotation_classes, unit_of};
 use drr_core::generator::{Generator, Input, Kind};
 use drr_core::output;
-use drr_core::package::{BuilderConfig, Package, normalized};
+use drr_core::package::{BuilderConfig, Package, from_os, normalized, to_os};
 
 use crate::config::ClassConfig;
 
@@ -273,14 +273,14 @@ fn json_literal(
     let annotation = meta::first(constants, annotated.element, "json_literal", "JsonLiteral")?
         .context("@JsonLiteral has no value")?;
     let path = peek_string(&annotation, "path")?.context("@JsonLiteral has no path")?;
-    if Path::new(&path).is_absolute() {
+    // On Windows, `/a` has no drive, but `package:path` says that it is absolute.
+    if Path::new(&path).has_root() {
         bail!("`annotation.path` must be relative path to the source file.");
     }
-    let folder = Path::new(&input.library.path)
-        .parent()
-        .context("no folder")?;
+    let library = to_os(&input.library.path);
+    let folder = library.parent().context("no folder")?;
     let file = normalized(&folder.join(&path));
-    if (input.is_hidden)(&file.to_string_lossy()) {
+    if (input.is_hidden)(&from_os(&file)) {
         bail!("{path} is not in the sources of the package");
     }
     let text = std::fs::read_to_string(&file)

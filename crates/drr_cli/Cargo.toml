@@ -22,6 +22,9 @@ anyhow.workspace = true
 clap.workspace = true
 regex.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+anstyle-query.workspace = true
+
 [dev-dependencies]
 drr_testing.workspace = true
 serde_json.workspace = true

@@ -230,8 +230,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## dartr
 
-Used as a library. `third_party/dartr_format` is a changed copy of one of its
-crates.
+Used as a library. `third_party/dartr_format` and `third_party/dartr_project` are
+changed copies of two of its crates.
 
 ```
 BSD 3-Clause License
