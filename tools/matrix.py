@@ -41,6 +41,7 @@ PACKAGES = {
     "riverpod": ("riverpod_generator", "drr_riverpod", ".g.dart"),
     "mockito": ("mockito", "drr_mockito", ".mocks.dart"),
     "json": ("json_serializable", "drr_json", ".g.dart"),
+    "flutter_gen": ("flutter_gen_runner", "drr_flutter_gen", ".gen.dart"),
     "injectable": ("injectable_generator", "drr_injectable", ".config.dart,.module.dart"),
 }
 # What the Flutter SDK with this Dart version pins.
@@ -49,7 +50,7 @@ FLUTTER_PINS = {
     "3.5": {"meta": "1.15.0", "collection": "1.18.0"},
 }
 LOCKS = ("build_runner.lock", "build_runner_2.lock")
-GENERATED = (".g.dart", ".freezed.dart", ".mocks.dart", ".config.dart", ".module.dart")
+GENERATED = (".g.dart", ".freezed.dart", ".mocks.dart", ".config.dart", ".module.dart", ".gen.dart")
 ENVIRONMENT = {**os.environ, "DRR_FIXTURE_VAR": "from the system"}
 
 
@@ -82,7 +83,14 @@ def pubspec(fixture, generator, version, dart, pins, language=None):
     out = [f"name: {fixture.name}_fixtures", "publish_to: none", "environment:", f'  sdk: "{sdk}"']
     for title, entries in (("dependencies", dependencies), ("dev_dependencies", dev)):
         out += [f"{title}:"] + [f"  {k}: {v}" for k, v in sorted(entries.items())]
-    return "\n".join(out) + "\n"
+    # flutter_gen reads these sections.
+    other, is_kept = [], False
+    for line in lines:
+        if re.match(r"\w", line):
+            is_kept = line.startswith("flutter")
+        if is_kept:
+            other.append(line)
+    return "\n".join(out + other) + "\n"
 
 
 def run(command, folder, log, silence=120):

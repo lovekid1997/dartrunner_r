@@ -1,0 +1,18 @@
+[package]
+name = "drr_flutter_gen"
+description = "Port of the generator of flutter_gen_runner."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+drr_core.workspace = true
+dartr_project.workspace = true
+anyhow.workspace = true
+miniz_oxide = "0.8"
+roxmltree = "0.20"
+serde_json.workspace = true
+serde_yaml_ng.workspace = true
+
+[dev-dependencies]
+drr_testing.workspace = true

@@ -1,0 +1,24 @@
+class RiveGenImage {
+  const RiveGenImage(
+    this._assetName, {
+    this.flavors = const {},
+  });
+
+  final String _assetName;
+  final Set<String> flavors;
+
+@CONSTANT@
+
+  _rive.FileLoader riveFileLoader({
+    _rive.Factory? factory,
+  }) {
+    return _rive.FileLoader.fromAsset(
+      @KEY@,
+      riveFactory: factory ?? _rive.Factory.rive,
+    );
+  }
+
+  String get path => _assetName;
+
+  String get keyName => @KEY@;
+}

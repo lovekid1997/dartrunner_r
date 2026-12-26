@@ -3,7 +3,7 @@
 [![CI](https://github.com/lovekid1997/dartrunner_r/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/lovekid1997/dartrunner_r/actions/workflows/ci.yml?query=branch%3Amain)
 
 Generates the code of freezed, json_serializable, retrofit, riverpod, mockito,
-injectable and envied without `build_runner`. The generators are ported to Rust
+injectable, envied and flutter_gen without `build_runner`. The generators are ported to Rust
 and write the same files as the originals.
 
 The outputs were compared with those of the originals on more than 300 open
@@ -54,6 +54,7 @@ steps that did not change took 1.4x to 1.6x longer in it.
 | riverpod_generator | 2.3.0, 2.3.1, 2.3.2, 2.3.3, 2.3.5, 2.3.6, 2.3.7, 2.3.8, 2.3.9, 2.3.10, 2.3.11, 2.4.0, 2.4.2, 2.4.3, 2.4.4, 2.6.1, 2.6.2, 2.6.3, 2.6.4, 2.6.5, 3.0.0, 3.0.1, 3.0.2, 3.0.3, 4.0.0+1, 4.0.2, 4.0.3, 4.0.4 |
 | mockito | 5.3.2, 5.4.0, 5.4.1, 5.4.2, 5.4.3, 5.4.4, 5.4.5, 5.4.6, 5.5.0, 5.5.1, 5.6.1, 5.6.3, 5.6.4 |
 | injectable_generator | 2.2.0, 2.3.0, 2.4.0, 2.4.1, 2.4.2, 2.5.0, 2.5.1, 2.6.0, 2.6.1, 2.6.2, 2.7.0, 2.8.0, 2.8.1, 2.9.0, 2.9.1, 2.10.0, 2.11.0, 2.11.1, 2.12.0, 2.12.1, 3.0.0, 3.0.1, 3.0.2 |
+| flutter_gen_runner | 5.11.0, 5.12.0, 5.13.0, 5.13.0+1, 5.14.0, 5.14.1, 5.15.0, 5.15.1 |
 
 - **Systems: macOS on Apple silicon, Windows on x64, and Linux on x64 and arm64**
   with glibc 2.30 or later, such as Debian 11 and Ubuntu 20.04. Not Alpine, Intel
@@ -116,12 +117,12 @@ Options:
 
 The options in `build.yaml` are used, as with `build_runner`. The
 [example](https://github.com/lovekid1997/dartrunner_r/blob/main/example/build.yaml)
-shows them for all seven generators.
+shows them for all generators.
 
 The output:
 
 ```
-drr 1.2.0 · my_app
+drr 1.3.0 · my_app
 freezed 2.5.2 · json_serializable 6.8.0
 
   ✓ Read       145 files        12 ms
@@ -149,11 +150,11 @@ same. After a `build_runner` older than 2.4.4, the request bodies of retrofit
 `drr` only runs the generators above. Keep `build_runner` for all others. It
 depends on the file that the other builder writes:
 
-- **Files of its own**, such as `*.gr.dart` or `lib/gen/*.gen.dart`: this works.
+- **Files of its own**, such as `*.gr.dart`: this works.
   Run `build_runner` first, only for these files, then `drr`:
 
   ```sh
-  dart run build_runner build --delete-conflicting-outputs --build-filter="lib/gen/**"
+  dart run build_runner build --delete-conflicting-outputs --build-filter="lib/**.gr.dart"
   dart run dartrunner_r build
   ```
 
@@ -163,9 +164,6 @@ depends on the file that the other builder writes:
 - **The same `.g.dart` file** (a `SharedPartBuilder` of source_gen): `drr`
   refuses to write the file when the other builder may have a part in it. Use
   `build_runner` for such a project.
-
-flutter_gen does not need `build_runner`: it has a program of its own,
-`fluttergen`.
 
 ## Cache
 

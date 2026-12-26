@@ -73,6 +73,16 @@ targets:
       injectable_generator:injectable_config_builder:
         enabled: true # false: this generator does not run
 
+      # .gen.dart, in lib/gen/. These options can also be in pubspec.yaml, below
+      # `flutter_gen`.
+      flutter_gen_runner:
+        options:
+          integrations:
+            flutter_svg: true
+          assets:
+            outputs:
+              style: camel-case
+
       # What all .g.dart files start with.
       source_gen:combining_builder:
         options:

@@ -1,0 +1,6 @@
+name: rive
+description: Stands in for the real package, which needs Flutter.
+version: 0.13.20
+publish_to: none
+environment:
+  sdk: ">=2.18.0 <4.0.0"

@@ -1,6 +1,7 @@
 # Written by tools/pub_package.sh.
 /lib/src/linux_arm64/
 /lib/src/linux_x64/
+/lib/src/windows_x64/
 /lib/src/macos_arm64/
 /AGENTS.md
 /example/

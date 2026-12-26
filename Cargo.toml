@@ -5,12 +5,13 @@ exclude = ["third_party"]
 
 [workspace.package]
 edition = "2024"
-version = "1.2.0"
+version = "1.3.0"
 license = "MIT"
 
 [workspace.dependencies]
 drr_core = { path = "crates/drr_core" }
 drr_envied = { path = "crates/drr_envied" }
+drr_flutter_gen = { path = "crates/drr_flutter_gen" }
 drr_freezed = { path = "crates/drr_freezed" }
 drr_injectable = { path = "crates/drr_injectable" }
 drr_json = { path = "crates/drr_json" }

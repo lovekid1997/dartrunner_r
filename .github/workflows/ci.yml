@@ -109,7 +109,7 @@ jobs:
       fail-fast: false
       matrix:
         # Not envied: it writes random keys.
-        generator: [freezed, injectable, json, mockito, retrofit, riverpod]
+        generator: [flutter_gen, freezed, injectable, json, mockito, retrofit, riverpod]
     runs-on: windows-2025
     timeout-minutes: 60
     defaults:
@@ -143,7 +143,7 @@ jobs:
           git diff --cached --stat -- fixtures
           for folder in fixtures/${{ matrix.generator }}_*/; do
             find "$folder" -name '*.freezed.dart' -o -name '*.g.dart' -o -name '*.mocks.dart' \
-              -o -name '*.config.dart' -o -name '*.module.dart' | grep -v dart_tool | tr '\n' '\0' | xargs -0 rm -f
+              -o -name '*.gen.dart' -o -name '*.config.dart' -o -name '*.module.dart' | grep -v dart_tool | tr '\n' '\0' | xargs -0 rm -f
             program/drr.exe build "$folder" --sdk "$RUNNER_TEMP/sdks/3.5.4/dart-sdk" --no-cache | tail -1
           done
       - run: git diff --exit-code -- fixtures

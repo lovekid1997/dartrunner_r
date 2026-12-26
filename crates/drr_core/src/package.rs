@@ -75,6 +75,8 @@ pub struct Sources {
     set: InputSet,
     /// Only the default folders can have sources.
     default_folders: bool,
+    /// Without a list to include.
+    has_defaults: bool,
     /// An empty list to include. For `generate_for`, that means all files.
     is_empty: bool,
 }
@@ -104,6 +106,7 @@ impl Sources {
         }
         Ok(Sources {
             set,
+            has_defaults: list.is_null(),
             is_empty: list.as_sequence().is_some_and(Vec::is_empty),
             default_folders,
         })
@@ -112,6 +115,12 @@ impl Sources {
     /// Whether the file at [path] (relative to the package) is one of them.
     pub fn has(&self, path: &str) -> bool {
         !self.is_empty && self.set.matches(path)
+    }
+
+    /// As [Sources::has], for `pubspec.yaml` and `pubspec.lock` of the root
+    /// package, which are sources by default.
+    pub fn has_pubspec(&self, path: &str) -> bool {
+        self.has_defaults || self.has(path)
     }
 }
 
@@ -343,7 +352,7 @@ fn trim_last_text(value: &mut Value, text: &str) {
     }
 }
 
-fn read_yaml(path: &Path) -> Result<(String, Value)> {
+pub fn read_yaml(path: &Path) -> Result<(String, Value)> {
     let text =
         fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
     let value = parse_yaml(&text).with_context(|| format!("invalid YAML in {}", path.display()))?;

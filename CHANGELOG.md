@@ -3,6 +3,14 @@
 One program supports several versions of a generator: it reads the version
 from `pubspec.lock`. Each release is a git tag.
 
+## 1.3.0
+
+**flutter_gen**, the eighth generator: `flutter_gen_runner` 5.11.0 to 5.15.1.
+`drr build` now writes `assets.gen.dart`, `colors.gen.dart` and `fonts.gen.dart`
+too. [SUPPORT.md](https://github.com/lovekid1997/dartrunner_r/blob/main/docs/SUPPORT.md#flutter_gen_runner)
+has the details. For an older version, `drr` prints a warning and leaves the files
+as they are.
+
 ## 1.2.0
 
 **Windows on x64** is now supported. All tests also run there, and the originals

@@ -10,6 +10,7 @@ use clap::{Args, Parser, Subcommand};
 use drr_core::generator::{Generator, SHARED_EXTENSION};
 use drr_core::output;
 use drr_core::package::Package;
+use drr_core::run::{Output, Progress};
 
 use log::{Change, Level, Log, Summary};
 
@@ -86,7 +87,7 @@ fn generators(package: &Package) -> Result<Vec<Box<dyn Generator>>> {
     ];
     let mut out: Vec<_> = all.into_iter().flatten().collect();
     out.retain(|g| package.has_builder(&g.builder().key));
-    if out.is_empty() {
+    if out.is_empty() && !drr_flutter_gen::is_used(package) {
         bail!("this package uses none of the supported generators");
     }
     Ok(out)
@@ -102,6 +103,10 @@ fn run(options: &Options, check: bool) -> Result<bool> {
         _ => Level::Normal,
     };
     let log = Log::new(level, check, &title(&package));
+    let assets = assets(&package, &log);
+    if generators.is_empty() {
+        return finish(&package, options, check, log, assets?);
+    }
     let sdk = match &options.sdk {
         Some(folder) => {
             let is_sdk = |f: &PathBuf| f.join("lib/core/core.dart").exists();
@@ -120,14 +125,7 @@ fn run(options: &Options, check: bool) -> Result<bool> {
             .or_else(|| std::env::var_os("DRR_DART_SDK").map(PathBuf::from))
             .context("cannot find the Dart SDK of this package: pass --sdk")?,
     };
-    let filters = options
-        .build_filter
-        .iter()
-        .filter_map(|f| build_filter(f, &package).transpose())
-        .collect::<Result<Vec<_>>>()?;
-    let is_selected = |output: &str| {
-        options.build_filter.is_empty() || filters.iter().any(|f| f.is_match(output))
-    };
+    let is_selected = selection(&package, options)?;
     let target = options.output.as_deref().unwrap_or(&package.root);
     let run_options = drr_core::run::Options {
         sdk: &sdk,
@@ -137,11 +135,58 @@ fn run(options: &Options, check: bool) -> Result<bool> {
         complete: options.no_cache,
         progress: &|p| log.progress(p),
     };
-    let results = drr_core::run::run(&package, &generators, &run_options)?;
+    // Other generators can see the classes of the assets.
+    for (output, result) in assets.iter().flatten() {
+        if let Ok(Some(content)) = result {
+            let path = drr_core::package::from_os(&package.root.join(output));
+            drr_core::session::show_part(&path, content.clone());
+        }
+    }
+    let mut results = drr_core::run::run(&package, &generators, &run_options)?;
+    results.extend(assets.unwrap_or_else(|e| vec![("flutter_gen".to_owned(), Err(e))]));
+    finish(&package, options, check, log, results)
+}
 
+/// Which outputs `--build-filter` selects.
+fn selection(package: &Package, options: &Options) -> Result<impl Fn(&str) -> bool + Sync> {
+    let all = options.build_filter.is_empty();
+    let filters = options
+        .build_filter
+        .iter()
+        .filter_map(|f| build_filter(f, package).transpose())
+        .collect::<Result<Vec<_>>>()?;
+    Ok(move |output: &str| all || filters.iter().any(|f| f.is_match(output)))
+}
+
+/// The outputs of flutter_gen. An older version is no error: other files do not
+/// depend on it, and drr did not run it before 1.3.0.
+fn assets(package: &Package, log: &Log) -> Result<Vec<Output>> {
+    if let Some(version) = drr_flutter_gen::unsupported_version(package) {
+        log.progress(&Progress::Warning(&format!(
+            "the files of flutter_gen are not generated: flutter_gen_runner {version} is not \
+             supported"
+        )));
+        return Ok(Vec::new());
+    }
+    drr_flutter_gen::generate(package)
+}
+
+/// Writes or compares the [results]. Returns whether everything succeeded.
+fn finish(
+    package: &Package,
+    options: &Options,
+    check: bool,
+    log: Log,
+    results: Vec<Output>,
+) -> Result<bool> {
+    let is_selected = selection(package, options)?;
+    let target = options.output.as_deref().unwrap_or(&package.root);
     let mut summary = Summary::default();
     let mut counts = [0; GENERATORS.len()];
     for (output, result) in results {
+        if output.ends_with(".gen.dart") && !is_selected(&output) {
+            continue;
+        }
         let result = result.and_then(|content| {
             let Some(content) = content else {
                 return remove(&target.join(&output), &output, check);
@@ -219,7 +264,8 @@ fn build_filter(filter: &str, package: &Package) -> Result<Option<regex::Regex>>
 
 /// The name of each generator, its package, and how to know its code: the end
 /// of the file name, or the header of its part of a file.
-const GENERATORS: [(&str, &str, &str); 7] = [
+const GENERATORS: [(&str, &str, &str); 8] = [
+    ("flutter_gen", "flutter_gen_runner", ".gen.dart"),
     ("freezed", "freezed", ".freezed.dart"),
     ("json", "json_serializable", "JsonSerializableGenerator"),
     ("retrofit", "retrofit_generator", "RetrofitGenerator"),
