@@ -3,6 +3,14 @@
 One program supports several versions of a generator: it reads the version
 from `pubspec.lock`. Each release is a git tag.
 
+## 1.1.1
+
+- A builder of shared parts in the `build.yaml` of the project itself was not
+  seen: `drr` wrote the `.g.dart` file without the part of that builder. Now it
+  refuses to write such a file, as it already did for the builders of
+  dependencies.
+- The readme explains how to use `drr` together with other builders.
+
 ## 1.1.0
 
 **Flutter 3.3 to 3.38** (Dart 2.18 to 3.10) is now supported. Until now, that was

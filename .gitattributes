@@ -1,0 +1,2 @@
+# Every byte counts, also the line ends: never convert them.
+* -text

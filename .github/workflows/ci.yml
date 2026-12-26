@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "release/**", "ci/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal -c clippy -c rustfmt && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+      - run: tools/ci_setup.sh "$RUNNER_TEMP/sdks"
+      - run: cargo fmt --check
+      - run: cargo clippy --release --locked --all-targets -- -D warnings
+      - run: DRR_SDK="$RUNNER_TEMP/sdks/3.5.4/dart-sdk" cargo test --release --locked --workspace
+
+  # The programs of the pub.dev package. An old Debian, so that they also run
+  # on systems with an old glibc.
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, folder: linux_x64 }
+          - { os: ubuntu-24.04-arm, folder: linux_arm64 }
+    runs-on: ${{ matrix.os }}
+    container: rust:1.98-bullseye
+    timeout-minutes: 45
+    steps:
+      - run: apt-get update -qq && apt-get install -y -qq --no-install-recommends unzip
+      - uses: actions/checkout@v4
+      - run: RUSTFLAGS="--remap-path-prefix=$HOME=/build --remap-path-prefix=$PWD=/src" cargo build --release --locked
+      - run: |
+          mkdir -p programs/${{ matrix.folder }}
+          strip -o programs/${{ matrix.folder }}/drr target/release/drr
+      - run: tools/ci_setup.sh /tmp/sdks
+      - run: tools/ci_check.sh "$PWD/programs/${{ matrix.folder }}/drr" /tmp/sdks/3.5.4/dart-sdk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.folder }}
+          path: programs/${{ matrix.folder }}/drr
+          if-no-files-found: error

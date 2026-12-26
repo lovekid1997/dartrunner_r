@@ -757,16 +757,24 @@ impl Run<'_> {
         if self.foreign.is_empty() {
             return Ok(());
         }
+        // Only a builder of the package itself knows its annotations.
+        let own = format!("{}:", self.package.name);
+        let has_own = self.foreign.iter().any(|f| f.starts_with(&own));
         for element in top_level_elements(ctx, library.element) {
             for annotation in element_annotations(ctx, element, None) {
                 let uri = annotation_class(ctx, &annotation)
                     .and_then(|c| ctx.element_data(c.raw())?.library)
                     .map(|l| dump::library_uri(ctx, l));
-                let Some(package) = uri.and_then(|u| u.strip_prefix("package:")?.split('/').next())
-                else {
+                let Some(uri) = uri.filter(|u| !u.starts_with("dart:")) else {
                     continue;
                 };
-                if !NO_SHARED_PART.contains(&package) && package != self.package.name {
+                let package = uri
+                    .strip_prefix("package:")
+                    .and_then(|u| u.split('/').next());
+                // A file that is not in `lib/` has no `package:` URI.
+                let package = package.unwrap_or(&self.package.name);
+                let is_known = NO_SHARED_PART.contains(&package);
+                if !is_known && (has_own || package != self.package.name) {
                     bail!(
                         "the annotation of `{}` is from package:{package}, and these builders \
                          are not ported: {}. They may write to the same .g.dart file",

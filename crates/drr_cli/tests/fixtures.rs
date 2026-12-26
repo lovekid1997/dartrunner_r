@@ -256,6 +256,56 @@ fn parts_of_other_generators_are_not_lost() {
     assert!(!package.join("lib/mixed.g.dart").exists());
 }
 
+/// As [parts_of_other_generators_are_not_lost], for a builder of the package
+/// itself. One that is only for the dependents of the package does not run here.
+#[test]
+fn parts_of_own_builders_are_not_lost() {
+    let package = copy("own_builder");
+    empty_copy("retrofit_7_0", &package);
+    let write = |file: &str, text: &str| fs::write(package.join(file), text).unwrap();
+    write("lib/mark.dart", "class Mark { const Mark(); }\n");
+    let source = |name: &str, annotation: &str| {
+        write(
+            &format!("lib/{name}.dart"),
+            &format!(
+                "import 'package:retrofit/retrofit.dart';\nimport 'package:dio/dio.dart';\n\
+                 import 'mark.dart';\npart '{name}.g.dart';\n\
+                 @RestApi()\nabstract class Api {{}}\n{annotation}\nclass B {{}}\n"
+            ),
+        );
+    };
+    source("own_alone", "");
+    source("own_mixed", "@Mark()");
+    let old = fs::read_to_string(package.join("build.yaml")).unwrap_or_default();
+    let run = |auto_apply: &str, target: &str| {
+        for name in ["own_alone", "own_mixed"] {
+            let _ = fs::remove_file(package.join(format!("lib/{name}.g.dart")));
+        }
+        assert!(!old.contains("builders:"), "{old}");
+        write(
+            "build.yaml",
+            &format!(
+                "builders:\n  mark:\n    import: x\n    builder_factories: [x]\n    \
+                 build_extensions: {{.dart: [.mark.g.part]}}\n    auto_apply: {auto_apply}\n\
+                 {target}"
+            ),
+        );
+        let run = drr(&["build"], &package);
+        let errors = String::from_utf8_lossy(&run.stderr).into_owned();
+        assert!(package.join("lib/own_alone.g.dart").exists(), "{errors}");
+        let is_written = package.join("lib/own_mixed.g.dart").exists();
+        assert_eq!(is_written, !errors.contains("lib/own_mixed.g.dart"));
+        is_written
+    };
+    let named = "targets: {$default: {builders: {':mark': {enabled: true}}}}\n";
+    assert!(!run("root_package", ""));
+    assert!(!run("all_packages", ""));
+    assert!(!run("none", named));
+    assert!(!run("dependents", named));
+    assert!(run("none", ""));
+    assert!(run("dependents", ""));
+}
+
 /// `retrofit_generator` can only see `toJson` of the freezed class when freezed
 /// runs first.
 #[test]

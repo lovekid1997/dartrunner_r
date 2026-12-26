@@ -1,7 +1,12 @@
 #!/bin/sh
 # Builds the programs and completes the pub.dev package in pub/. Publishes
-# nothing. Needs Docker for the Linux programs.
+# nothing. The Linux programs come from the CI run of this commit:
+#   gh run download <run> -D <folder>
+#   tools/pub_package.sh <folder>
+# Without a folder, Docker builds them.
 set -eu
+programs=${1:-}
+[ -z "$programs" ] || programs=$(cd "$programs" && pwd)
 cd "$(git rev-parse --show-toplevel)"
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)
 grep -qx "version: $version" pub/pubspec.yaml || {
@@ -15,22 +20,30 @@ mkdir -p pub/lib/src/macos_arm64
 cp target/pub/aarch64-apple-darwin/release/drr pub/lib/src/macos_arm64/drr
 strip -x pub/lib/src/macos_arm64/drr
 codesign --force --sign - pub/lib/src/macos_arm64/drr
-docker build -q -t drr-build tools/linux >/dev/null
-docker run --rm -v "$PWD:/src:ro" -v drr-target:/target \
-  -v drr-cargo:/usr/local/cargo/registry -v drr-git:/usr/local/cargo/git \
-  drr-build cargo build --release --locked \
-  --target aarch64-unknown-linux-gnu --target x86_64-unknown-linux-gnu
-for system in linux_arm64:aarch64:strip linux_x64:x86_64:x86_64-linux-gnu-strip; do
-  IFS=: read -r folder cpu strip <<EOF
+if [ -n "$programs" ]; then
+  for folder in linux_arm64 linux_x64; do
+    mkdir -p "pub/lib/src/$folder"
+    cp "$programs/$folder/drr" "pub/lib/src/$folder/drr"
+    chmod 755 "pub/lib/src/$folder/drr"
+  done
+else
+  docker build -q -t drr-build tools/linux >/dev/null
+  docker run --rm -v "$PWD:/src:ro" -v drr-target:/target \
+    -v drr-cargo:/usr/local/cargo/registry -v drr-git:/usr/local/cargo/git \
+    drr-build cargo build --release --locked \
+    --target aarch64-unknown-linux-gnu --target x86_64-unknown-linux-gnu
+  for system in linux_arm64:aarch64:strip linux_x64:x86_64:x86_64-linux-gnu-strip; do
+    IFS=: read -r folder cpu strip <<EOF
 $system
 EOF
-  mkdir -p "pub/lib/src/$folder"
-  # Through a pipe: the container cannot write to the repository.
-  docker run --rm -v drr-target:/target:ro drr-build sh -c \
-    "$strip -o /tmp/drr /target/$cpu-unknown-linux-gnu/release/drr && cat /tmp/drr" \
-    >"pub/lib/src/$folder/drr"
-  chmod 755 "pub/lib/src/$folder/drr"
-done
+    mkdir -p "pub/lib/src/$folder"
+    # Through a pipe: the container cannot write to the repository.
+    docker run --rm -v drr-target:/target:ro drr-build sh -c \
+      "$strip -o /tmp/drr /target/$cpu-unknown-linux-gnu/release/drr && cat /tmp/drr" \
+      >"pub/lib/src/$folder/drr"
+    chmod 755 "pub/lib/src/$folder/drr"
+  done
+fi
 python3 tools/licenses.py >pub/THIRD_PARTY_LICENSES.txt
 # The tab "Example" of pub.dev.
 mkdir -p pub/example

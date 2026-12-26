@@ -79,7 +79,7 @@ dart pub remove build_runner
 dart pub add --dev dartrunner_r
 ```
 
-Keep `build_runner` if the project also needs other generators.
+Keep `build_runner` if the project also needs [other generators](#together-with-other-builders).
 
 Or once for all projects:
 
@@ -119,7 +119,7 @@ shows them for all seven generators.
 The output:
 
 ```
-drr 1.1.0 · my_app
+drr 1.1.1 · my_app
 freezed 2.5.2 · json_serializable 6.8.0
 
   ✓ Read       145 files        12 ms
@@ -141,6 +141,29 @@ prints the files and the last line. Colors are off without a terminal and with
 Run `check` before and after you remove `build_runner`: the files should be the
 same. After a `build_runner` older than 2.4.4, the request bodies of retrofit
 [can differ](https://github.com/lovekid1997/dartrunner_r/blob/main/docs/SUPPORT.md#without-build_runner).
+
+## Together with other builders
+
+`drr` only runs the generators above. Keep `build_runner` for all others. It
+depends on the file that the other builder writes:
+
+- **Files of its own**, such as `*.gr.dart` or `lib/gen/*.gen.dart`: this works.
+  Run `build_runner` first, only for these files, then `drr`:
+
+  ```sh
+  dart run build_runner build --delete-conflicting-outputs --build-filter="lib/gen/**"
+  dart run dartrunner_r build
+  ```
+
+  `--delete-conflicting-outputs` can also delete outputs that the filter leaves
+  out. `drr` writes its own again. A builder that has to read the outputs of
+  `drr`, such as `.freezed.dart` files, does not work in this order.
+- **The same `.g.dart` file** (a `SharedPartBuilder` of source_gen): `drr`
+  refuses to write the file when the other builder may have a part in it. Use
+  `build_runner` for such a project.
+
+flutter_gen does not need `build_runner`: it has a program of its own,
+`fluttergen`.
 
 ## Cache
 

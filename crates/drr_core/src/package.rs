@@ -645,40 +645,53 @@ impl Package {
         Ok(self.build_files.get_or_init(|| out))
     }
 
-    /// The builders of dependencies that write shared parts and that are not
-    /// ported.
+    /// The builders that write shared parts and that are not ported, of
+    /// dependencies and of the package itself.
     pub fn foreign_shared_builders(&self) -> Result<Vec<String>> {
         let mut out = Vec::new();
-        for (name, text, build) in self.build_files()? {
-            if PORTED_SHARED.contains(&name.as_str()) || !text.contains(".g.part") {
-                continue;
-            }
-            for (key, builder) in build["builders"].as_mapping().into_iter().flatten() {
-                let writes_part = builder["build_extensions"]
-                    .as_mapping()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|(_, outputs)| outputs.as_sequence())
-                    .flatten()
-                    .any(|o| o.as_str().is_some_and(|o| o.ends_with(".g.part")));
-                let key = key.as_str().unwrap_or_default();
-                let runs = !matches!(builder["auto_apply"].as_str(), None | Some("none"))
-                    || self.names_builder(name, key);
-                if writes_part && runs {
-                    out.push(format!("{name}:{key}"));
-                }
+        for (name, _, build) in self.build_files()? {
+            if !PORTED_SHARED.contains(&name.as_str()) {
+                self.add_shared_builders(name, build, &mut out);
             }
         }
+        self.add_shared_builders(&self.name, &self.build, &mut out);
         Ok(out)
+    }
+
+    /// Adds the builders in [build], the `build.yaml` of package [name], that
+    /// write shared parts and run for this package.
+    fn add_shared_builders(&self, name: &str, build: &Value, out: &mut Vec<String>) {
+        for (key, builder) in build["builders"].as_mapping().into_iter().flatten() {
+            let writes_part = builder["build_extensions"]
+                .as_mapping()
+                .into_iter()
+                .flatten()
+                .filter_map(|(_, outputs)| outputs.as_sequence())
+                .flatten()
+                .any(|o| o.as_str().is_some_and(|o| o.ends_with(".g.part")));
+            let key = key.as_str().unwrap_or_default();
+            let is_applied = match builder["auto_apply"].as_str() {
+                None | Some("none") => false,
+                // A package does not depend on itself.
+                Some("dependents") => name != self.name,
+                Some(_) => true,
+            };
+            if writes_part && (is_applied || self.names_builder(name, key)) {
+                out.push(format!("{name}:{key}"));
+            }
+        }
     }
 
     /// Whether a target in `build.yaml` configures the builder.
     fn names_builder(&self, package: &str, name: &str) -> bool {
-        let keys = [
+        let mut keys = vec![
             format!("{package}:{name}"),
             format!("{package}|{name}"),
             name.to_owned(),
         ];
+        if package == self.name {
+            keys.push(format!(":{name}"));
+        }
         let targets = self.build["targets"].as_mapping();
         targets.into_iter().flatten().any(|(_, target)| {
             keys.iter()
