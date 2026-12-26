@@ -16,3 +16,9 @@ types with an import prefix, and annotations of parameters. Compared with 2.3.0,
 Compared with dart_style 2.3.6 on 42,000 files, one difference is left: the
 header of an extension type whose type parameters do not fit on a line. No
 generator writes an extension type.
+
+For dart_style 3, `Release` also selects the styles that a version has, and two
+changes of 3.1.10 that do not depend on the language version: how lists are split
+early, and the blank line before a comment at the end of a body or a file. Compared
+with 16 of the 17 versions from 3.0.1 to 3.1.14 on 2,000 files, in the language
+versions 3.6 to 3.14, two files with handwritten code differ. 3.0.0 is not ported.

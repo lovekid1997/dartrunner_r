@@ -50,7 +50,8 @@ pub struct Input<'i, 'c> {
     pub package: &'i str,
     /// The present content of the output.
     pub existing: Option<&'i str>,
-    /// The line breaks of the locked dart_style.
+    /// The line breaks of the locked dart_style, for the language version of
+    /// the library.
     pub release: Release,
     /// Whether the original cannot see the file at an absolute path.
     pub is_hidden: &'i dyn Fn(&str) -> bool,

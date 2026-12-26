@@ -480,9 +480,10 @@ impl Concrete<'_> {
                 .map(|e| format!("..add(DiagnosticsProperty('{0}', {0}))", e.name)),
             "",
         );
-        // source_gen formats with `StyleFix.singleCascadeStatements`: a
-        // cascade with one section becomes a method call.
-        let dots = if others.is_empty() { "." } else { ".." };
+        // Before source_gen 2, `StyleFix.singleCascadeStatements` makes a
+        // method call of a cascade with one section.
+        let is_fixed = others.is_empty() && self.data.version < Version::V2_5_8;
+        let dots = if is_fixed { "." } else { ".." };
         format!(
             "@override\nvoid debugFillProperties(DiagnosticPropertiesBuilder properties) {{\n  super.debugFillProperties(properties);\n  properties\n    {dots}{ty}\n    {others};\n}}\n"
         )

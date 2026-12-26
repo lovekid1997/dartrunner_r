@@ -73,11 +73,12 @@ pub struct DartFormatter {
     /// See dart.dev/go/experiments for details.
     pub experiment_flags: Vec<String>,
 
-    /// The release of dart_style 2 whose line breaks are wanted.
+    /// The release of dart_style whose line breaks are wanted.
     pub release: Release,
 }
 
-/// Releases of dart_style 2 with other line breaks in the "short" style.
+/// Releases of dart_style with other line breaks: 2.x in the "short" style,
+/// 3.x in the "tall" style.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Release {
     /// 2.2.x.
@@ -86,9 +87,19 @@ pub enum Release {
     V2_3_0,
     /// Only 2.3.2.
     V2_3_2,
-    /// 2.3.3 and later.
-    #[default]
+    /// 2.3.3 and later. All of 3.x has the same "short" style.
     V2_3_3,
+    /// 3.0.1. It only has the style of language version 3.7.
+    V3_0_1,
+    /// 3.1.0 to 3.1.2. They only have the styles until language version 3.12.
+    V3_1_0,
+    /// 3.1.3 to 3.1.8. They parse dot shorthands.
+    V3_1_3,
+    /// Only 3.1.9. It parses language version 3.13.
+    V3_1_9,
+    /// 3.1.10 and later.
+    #[default]
+    V3_1_10,
 }
 
 /// Regular expression that matches a format width comment like:
@@ -194,7 +205,14 @@ impl DartFormatter {
         let path = source.uri.clone().unwrap_or_default();
         // Dart `FeatureSet.fromEnableFlags2(sdkLanguageVersion:
         // languageVersion, flags: experimentFlags)`.
-        let version = (self.language_version.major, self.language_version.minor);
+        // An older dart_style parses the code as its newest language version.
+        let newest = match self.release {
+            Release::V3_1_9 | Release::V3_1_10 => Self::LATEST_LANGUAGE_VERSION,
+            Release::V3_1_3 => Version::new(3, 12),
+            _ => Version::new(3, 9),
+        };
+        let version = self.language_version.min(newest);
+        let version = (version.major, version.minor);
         let parsed = parse_file_with_sdk_version(&text, &path, version, &experiments, version);
 
         // Infer the line ending if not given one. Do it here since now we know

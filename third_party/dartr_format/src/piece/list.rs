@@ -308,6 +308,23 @@ impl PieceImpl for ListPiece {
             // after the closing bracket.
         }
 
+        if pieces.sums_all_elements {
+            let mut total_length = surrounding_length;
+            for &element in &self.elements {
+                if element_piece(pieces, element).allow_newlines_when_unsplit {
+                    continue;
+                }
+                if pieces.contains_hard_newline(element) {
+                    return Some(State::SPLIT);
+                }
+                total_length += pieces.total_characters(element);
+                if total_length > page_width {
+                    break;
+                }
+            }
+            return (total_length >= page_width).then_some(State::SPLIT);
+        }
+
         let mut current_line_length = surrounding_length;
         let mut first = true;
         for &element in &self.elements {

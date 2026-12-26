@@ -5,15 +5,44 @@ use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use anyhow::{Context, Result, anyhow, bail};
-pub use dartr_format::Release;
 use dartr_format::{DartFormatter, FormatError, Version};
 use serde_yaml_ng::{Mapping, Value};
 
 use crate::package::Package;
 
-/// The language version that generated code is parsed with. It is the last
-/// version of the "short" style, which dart_style 2 always writes.
-const FORMAT_VERSION: Version = Version::new(3, 6);
+/// How a generator formats code: the line breaks of the locked dart_style, for a
+/// language version. dart_style 3 has the "tall" style from language version 3.7.
+#[derive(Clone, Copy, Debug)]
+pub struct Release {
+    release: dartr_format::Release,
+    language: Version,
+    is_supported: bool,
+}
+
+impl Release {
+    /// `DartFormatter(languageVersion: ...)`. Without a change, code is
+    /// formatted in the "short" style, as dart_style 2 always does.
+    pub fn with_language(mut self, version: (u32, u32)) -> Release {
+        if self.release >= dartr_format::Release::V3_0_1 {
+            self.language = Version::new(version.0, version.1);
+        }
+        self
+    }
+
+    /// `DartFormatter.latestLanguageVersion`.
+    pub fn with_latest_language(self) -> Release {
+        let latest = DartFormatter::LATEST_LANGUAGE_VERSION;
+        self.with_language((latest.major, latest.minor))
+    }
+
+    /// `DartFormatter.latestShortStyleLanguageVersion`.
+    pub fn with_short_style(self) -> Release {
+        self.with_language((SHORT_STYLE.major, SHORT_STYLE.minor))
+    }
+}
+
+/// The last language version of the "short" style.
+const SHORT_STYLE: Version = DartFormatter::LATEST_SHORT_STYLE_LANGUAGE_VERSION;
 
 /// The comment that names the generator, then its output.
 fn section(generator: &str, output: &str) -> String {
@@ -130,23 +159,40 @@ pub fn combine(
     )
 }
 
-/// The line breaks of the locked dart_style.
+/// The line breaks of the locked dart_style, in the "short" style.
 pub fn release(package: &Package) -> Release {
-    if package.is_older("dart_style", [2, 3, 0]) {
-        Release::V2_2_0
-    } else if package.is_older("dart_style", [2, 3, 2]) {
-        Release::V2_3_0
-    } else if package.is_older("dart_style", [2, 3, 3]) {
-        Release::V2_3_2
-    } else {
-        Release::V2_3_3
+    use dartr_format::Release as R;
+    let releases = [
+        ([2, 3, 0], R::V2_2_0),
+        ([2, 3, 2], R::V2_3_0),
+        ([2, 3, 3], R::V2_3_2),
+        ([3, 0, 0], R::V2_3_3),
+        ([3, 1, 0], R::V3_0_1),
+        ([3, 1, 3], R::V3_1_0),
+        ([3, 1, 9], R::V3_1_3),
+        ([3, 1, 10], R::V3_1_9),
+    ];
+    let found = releases
+        .into_iter()
+        .find(|(before, _)| package.is_older("dart_style", *before));
+    let newest = match package.locked_version("dart_style") {
+        Some(_) => R::V3_1_10,
+        None => R::V2_3_3,
+    };
+    Release {
+        release: found.map_or(newest, |f| f.1),
+        language: SHORT_STYLE,
+        is_supported: package.locked_version("dart_style") != Some("3.0.0"),
     }
 }
 
-/// `DartFormatter.format` of dart_style 2.
+/// `DartFormatter.format`.
 pub fn format(source: &str, release: Release) -> Result<String> {
-    let mut formatter = DartFormatter::new(FORMAT_VERSION);
-    formatter.release = release;
+    if !release.is_supported && release.language > SHORT_STYLE {
+        bail!("dart_style 3.0.0 is not supported: use 3.0.1 or later");
+    }
+    let mut formatter = DartFormatter::new(release.language);
+    formatter.release = release.release;
     formatter.format(source, None).map_err(|e| match e {
         FormatError::Formatter(e) => {
             let first = e.errors.first();

@@ -666,7 +666,12 @@ impl Run<'_> {
                     let existing = std::fs::read_to_string(self.options.target.join(&output)).ok();
                     let reads_more = Cell::new(false);
                     let input = Input {
-                        release: crate::output::release(self.package),
+                        release: {
+                            let version = ctx.get(library.element).language_version;
+                            let version = version.override_.unwrap_or(version.package);
+                            crate::output::release(self.package)
+                                .with_language((version.major, version.minor))
+                        },
                         is_hidden: &|path: &str| self.package.is_hidden(path),
                         ctx,
                         library,

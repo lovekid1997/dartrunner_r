@@ -4,7 +4,7 @@ use dartr_ast::Ast;
 use dartr_syntax::TokenId;
 
 use crate::ast_extensions::has_comma_before;
-use crate::dart_formatter::{DartFormatter, TrailingCommas};
+use crate::dart_formatter::{DartFormatter, Release, TrailingCommas};
 use crate::dart_version_history::Version;
 
 /// The formatting style that should be applied to code.
@@ -39,6 +39,11 @@ pub struct FormattingStyle {
 
     /// The formatter's trailing comma handling.
     trailing_commas: TrailingCommas,
+
+    /// Whether to do as dart_style before 3.1.10 where the change does not
+    /// depend on the language version: see `Pieces::sums_all_elements`, and
+    /// blank lines before a comment at the end of a body or a file.
+    pub is_before_3_1_10: bool,
 }
 
 const VERSION_3_DOT_7: Version = Version::new(3, 7);
@@ -52,12 +57,21 @@ impl FormattingStyle {
         language_version: Option<Version>,
         page_width: Option<usize>,
     ) -> FormattingStyle {
+        // An older dart_style formats a newer language version in its newest
+        // style.
+        let newest = match formatter.release {
+            Release::V3_1_10 => DartFormatter::LATEST_LANGUAGE_VERSION,
+            Release::V3_1_0 | Release::V3_1_3 | Release::V3_1_9 => VERSION_3_DOT_10,
+            _ => VERSION_3_DOT_7,
+        };
+        let language_version = language_version.unwrap_or(formatter.language_version);
         FormattingStyle {
-            language_version: language_version.unwrap_or(formatter.language_version),
+            language_version: language_version.min(newest),
             page_width: page_width.unwrap_or(formatter.page_width) as i32,
             line_ending: line_ending.to_string(),
             leading_indent: formatter.indent as i32,
             trailing_commas: formatter.trailing_commas,
+            is_before_3_1_10: formatter.release < Release::V3_1_10,
         }
     }
 

@@ -60,9 +60,9 @@ impl<'a> AstNodeVisitor<'a> {
     ) -> AstNodeVisitor<'a> {
         AstNodeVisitor {
             ast,
+            arena: Pieces::new(style.is_before_3_1_10),
             style,
             comments: CommentWriter::new(ast, line_info),
-            arena: Pieces::new(),
             writer: PieceWriter::new(source),
             contents: ExpressionContents::default(),
             parent_context: NodeContext::None,
@@ -161,6 +161,7 @@ impl<'a> AstNodeVisitor<'a> {
                 // Add a blank line after type or function declarations with
                 // bodies.
                 needs_blank = add_blank_lines || has_non_empty_body(ast, declaration);
+                sequence.end_body(&mut self, needs_blank);
             }
         } else {
             // Just formatting a single statement.

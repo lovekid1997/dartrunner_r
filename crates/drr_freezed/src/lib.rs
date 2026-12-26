@@ -44,6 +44,7 @@ pub enum Version {
     V2_5_3,
     V2_5_5,
     V2_5_6,
+    V2_5_8,
 }
 
 pub const VERSIONS: &[(&str, Version)] = &[
@@ -71,6 +72,7 @@ pub const VERSIONS: &[(&str, Version)] = &[
     ("2.5.5", Version::V2_5_5),
     ("2.5.6", Version::V2_5_6),
     ("2.5.7", Version::V2_5_6),
+    ("2.5.8", Version::V2_5_8),
 ];
 
 const HEADER: &str = "// coverage:ignore-file

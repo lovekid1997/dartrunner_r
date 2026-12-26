@@ -158,6 +158,16 @@ impl SequenceBuilder {
     ) {
         let token = first_non_comment_token(v.ast, node);
 
+        if v.style.is_before_3_1_10 {
+            if blank_before {
+                self.add_blank(v);
+            }
+            self.add_comments_before_with(v, token, indent, false);
+            let piece = v.node_piece(node);
+            self.add_with(v, piece, indent, true);
+            return;
+        }
+
         let wrote_blank = self.add_comments_before_with(v, token, indent, blank_before);
 
         if blank_before && !wrote_blank {
@@ -177,6 +187,14 @@ impl SequenceBuilder {
             return;
         }
         sequence_element(&mut v.arena, last).blank_after = true;
+    }
+
+    /// Adds the blank line that an element with a body needs after it. dart_style
+    /// before 3.1.10 adds it also when only a comment follows.
+    pub fn end_body(&mut self, v: &mut AstNodeVisitor<'_>, needs_blank: bool) {
+        if needs_blank && v.style.is_before_3_1_10 {
+            self.add_blank(v);
+        }
     }
 
     /// Writes any comments appearing before [token] to the sequence.
@@ -209,6 +227,13 @@ impl SequenceBuilder {
     ) -> bool {
         let mut wrote_blank = false;
         let comments = v.comments.take_comments_before(token);
+
+        if v.style.is_before_3_1_10
+            && comments.contains_blank_line()
+            && let Some(&last) = self.elements.last()
+        {
+            sequence_element(&mut v.arena, last).blank_after = false;
+        }
 
         // Default to putting the blank line before all comments unless there
         // are blank lines inside or after them.

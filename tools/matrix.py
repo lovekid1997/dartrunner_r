@@ -10,6 +10,7 @@
 fixtures/<name>.json holds the entries: which versions run on which fixture
 package and with which Dart versions, also `pins` (versions of other packages)
 `name` (for a second entry with the same version and fixture),
+`language` (the language version of the package, by default that of Dart),
 `exclude` (files of the fixture to leave out) and
 `line_breaks` (outputs where only line breaks may differ, by Dart version). For each one, the tool makes a package in
 local/matrix, resolves it, runs the original generator with build_runner and
@@ -52,7 +53,7 @@ GENERATED = (".g.dart", ".freezed.dart", ".mocks.dart", ".config.dart", ".module
 ENVIRONMENT = {**os.environ, "DRR_FIXTURE_VAR": "from the system"}
 
 
-def pubspec(fixture, generator, version, dart, pins):
+def pubspec(fixture, generator, version, dart, pins, language=None):
     """The pubspec of the fixture, without its pins, for another version."""
     text = (fixture / "pubspec.yaml").read_text()
     section, dependencies, dev = None, {}, {}
@@ -77,7 +78,7 @@ def pubspec(fixture, generator, version, dart, pins):
     major, minor = map(int, dart.split("."))
     sdk = f">={dart}.0 <3.0.0" if major == 2 else ">=3.0.0 <4.0.0"
     if (major, minor) > (3, 5):
-        sdk = f">={dart}.0 <4.0.0"
+        sdk = f">={language or dart}.0 <4.0.0"
     out = [f"name: {fixture.name}_fixtures", "publish_to: none", "environment:", f'  sdk: "{sdk}"']
     for title, entries in (("dependencies", dependencies), ("dev_dependencies", dev)):
         out += [f"{title}:"] + [f"  {k}: {v}" for k, v in sorted(entries.items())]
@@ -162,6 +163,9 @@ def original(folder, fixture, spec, dart, exclude=()):
                 break
     if not is_ok:
         return f"the original fails: {log}"
+    # Only the output and the package configuration are needed from now on.
+    for name in ("build", "pub", "build_resolvers"):
+        shutil.rmtree(folder / ".dart_tool" / name, ignore_errors=True)
     stamp.write_text(digest.hexdigest())
     return None
 
@@ -195,7 +199,8 @@ def main():
                     name += f", {entry['name']}"
                     folder = folder.with_name(f"{folder.name}-{entry['name'].replace(' ', '-')}")
                 fixture = ROOT / "fixtures" / entry["fixture"]
-                spec = pubspec(fixture, generator, version, dart, entry.get("pins", {}))
+                spec = pubspec(fixture, generator, version, dart, entry.get("pins", {}),
+                               entry.get("language"))
                 sdk = pathlib.Path(sdks[dart]).expanduser()
                 error = original(
                     folder, fixture, spec, sdk / "bin/dart", entry.get("exclude", ())

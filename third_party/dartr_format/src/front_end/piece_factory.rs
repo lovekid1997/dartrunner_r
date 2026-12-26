@@ -257,6 +257,7 @@ impl<'a> AstNodeVisitor<'a> {
             // If the node has a non-empty braced body, then require a blank
             // line between it and the next node.
             needs_blank = has_non_empty_body(ast, node);
+            sequence.end_body(self, needs_blank);
         }
 
         sequence.right_bracket(self, right_bracket);

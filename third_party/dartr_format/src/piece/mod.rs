@@ -500,11 +500,18 @@ pub struct Piece {
 #[derive(Default)]
 pub struct Pieces {
     pieces: Vec<Piece>,
+
+    /// Whether to split lists as dart_style before 3.1.10, which adds up the
+    /// lengths on both sides of an element that is block formatted.
+    pub sums_all_elements: bool,
 }
 
 impl Pieces {
-    pub fn new() -> Pieces {
-        Pieces { pieces: Vec::new() }
+    pub fn new(sums_all_elements: bool) -> Pieces {
+        Pieces {
+            pieces: Vec::new(),
+            sums_all_elements,
+        }
     }
 
     /// Adds [piece] to the arena (Dart `Piece()` constructor).

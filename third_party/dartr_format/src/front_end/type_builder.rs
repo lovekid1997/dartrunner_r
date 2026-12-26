@@ -389,6 +389,7 @@ fn build_enhanced_block_enum_body(v: &mut AstNodeVisitor<'_>, body: Id<BlockEnum
         // If the node has a non-empty braced body, then require a blank line
         // between it and the next node.
         needs_blank = has_non_empty_body(ast, member);
+        builder.end_body(v, needs_blank);
     }
 
     builder.right_bracket(v, body.right_bracket);
