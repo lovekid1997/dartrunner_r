@@ -61,12 +61,12 @@ pub fn sort_as(text: &str, target: &str, all: &mut [Dep]) {
         match import {
             None => Some(ty.name.clone()),
             Some(import) => {
-                let prefix = imports.get(import).copied();
-                let prefix = prefix.or_else(|| {
-                    let relative = relative_import(import, target);
-                    imports.get(relative.as_str()).copied()
-                });
-                Some(format!("{}.{}", prefix?, ty.name))
+                // A record in the same file can have the absolute one too.
+                let relative = relative_import(import, target);
+                let prefix = imports
+                    .get(relative.as_str())
+                    .or_else(|| imports.get(import));
+                Some(format!("{}.{}", *prefix?, ty.name))
             }
         }
     };

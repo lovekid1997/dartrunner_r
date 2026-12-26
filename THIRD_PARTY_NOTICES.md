@@ -296,7 +296,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## injectable_generator 2.2.0 to 2.6.2
+## injectable_generator 2.2.0 to 3.0.2
 
 Ported in `crates/drr_injectable`.
 

@@ -1,7 +1,7 @@
 //! `lib/code_builder/library_builder.dart`.
 
 use anyhow::{Result, ensure};
-use drr_core::emit::{call, link, parameters, reference, sequence, string};
+use drr_core::emit::{CodeBuilder, call, link, parameters, reference, sequence, string};
 
 use crate::Version;
 use crate::config::{Dep, Dependencies};
@@ -69,8 +69,7 @@ pub struct Emitter<'e> {
     /// The present file, to put environments and modules in the same order. Or
     /// nothing.
     pub existing: &'e str,
-    /// What code_builder writes after a member with `=>`.
-    pub end: &'static str,
+    pub style: CodeBuilder,
 }
 
 impl Emitter<'_> {
@@ -180,6 +179,9 @@ impl Emitter<'_> {
         for scope in &scopes {
             methods.push(self.init_method(*scope, &all)?);
         }
+        if self.init.has_accessors {
+            self.add_accessors(&all, &mut methods);
+        }
         let mut body = String::new();
         for environment in environments {
             let value = string(environment);
@@ -219,11 +221,65 @@ impl Emitter<'_> {
              // ignore_for_file: lines_longer_than_80_chars\n// coverage:ignore-file\n"
         };
         let ignore = if imports.is_empty() {
-            ""
+            String::new()
         } else {
-            "// ignore_for_file: no_leading_underscores_for_library_prefixes\n"
+            format!(
+                "// ignore_for_file: no_leading_underscores_for_library_prefixes{}",
+                self.style.end_of_ignores()
+            )
         };
         Ok(format!("{comments}\n{ignore}{imports}{body}"))
+    }
+
+    /// `generateAccessorMethods`.
+    fn add_accessors(&self, all: &Dependencies, methods: &mut Vec<String>) {
+        let mut known: Vec<&Type> = Vec::new();
+        for dep in &all.all {
+            let ty = &dep.implementation;
+            let is_known = |k: &&Type| k.is_same(ty) && k.hash() == ty.hash();
+            if dep.module.is_some() || known.iter().any(is_known) {
+                continue;
+            }
+            known.push(ty);
+            let is_async = dep.is_async || dep.dependencies.iter().any(|d| all.gives_async(d));
+            let returns = if is_async {
+                format!("Future<{}>", self.ty(ty))
+            } else {
+                self.ty(ty)
+            };
+            let mut signature = to_camel_case(&ty.name);
+            let mut parameters_ = Vec::new();
+            let mut arguments = Vec::new();
+            if dep.instance_name.is_some() {
+                parameters_.push(self.nullable("String".to_owned()) + " instanceName");
+                arguments.push(("instanceName", "instanceName".to_owned()));
+            }
+            let own = dep.dependencies.iter().filter(|d| d.is_factory_param);
+            for (param, key) in own.zip(["param1", "param2"]) {
+                let required = if param.is_required && !param.ty.is_nullable {
+                    "required "
+                } else {
+                    ""
+                };
+                let name = &param.param_name;
+                parameters_.push(format!("{required}{} {name}", self.ty(&param.ty)));
+                arguments.push((key, name.clone()));
+            }
+            if parameters_.is_empty() {
+                signature.insert_str(0, "get ");
+            } else {
+                signature.push_str(&format!("({})", parameters(&[], &parameters_, true)));
+            }
+            let get = if is_async { "getAsync" } else { "get" };
+            let value = invoke(get, &[self.ty(ty)], &[], &arguments);
+            // In a library, code_builder writes no line break.
+            let end = if self.init.is_extension {
+                self.style.end_of_lambda()
+            } else {
+                ";"
+            };
+            methods.push(format!("{returns} {signature} => {value}{end}"));
+        }
     }
 
     /// `_buildInstance`.
@@ -295,7 +351,7 @@ impl Emitter<'_> {
             let value = self.instance(dep, all, "_getIt.getAsync", "_getIt");
             out.push_str(&format!(
                 "@override {returns} {signature} => {value}{}",
-                self.end
+                self.style.end_of_lambda()
             ));
         }
         out + " }\n"
@@ -403,6 +459,11 @@ impl Emitter<'_> {
             let code = invoke(&target, &[], &[string(scope)], &named);
             out.push_str(&format!("return  {code};\n"));
         } else {
+            if self.init.allows_multiple && !is_micro {
+                out.push_str(&format!(
+                    "{instance}.enableRegisteringMultipleInstancesOfOneType();\n"
+                ));
+            }
             if !is_micro {
                 let arguments = [instance, "environment", "environmentFilter"];
                 let helper = call(&helper, &[], &arguments, &[]);
@@ -447,6 +508,10 @@ impl Emitter<'_> {
                     add(&mut params, "_", "dynamic".to_owned());
                 }
                 match (params.is_empty(), is_async) {
+                    (false, true) if dep.is_cached => "factoryCachedParamAsync",
+                    (false, false) if dep.is_cached => "factoryCachedParam",
+                    (true, true) if dep.is_cached => "factoryCachedAsync",
+                    (true, false) if dep.is_cached => "factoryCached",
                     (false, true) => "factoryParamAsync",
                     (false, false) => "factoryParam",
                     (true, true) => "factoryAsync",

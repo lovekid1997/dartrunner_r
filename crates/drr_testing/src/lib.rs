@@ -144,7 +144,7 @@ fn differences(
     line_breaks: LineBreaks<'_>,
 ) -> (usize, Vec<String>) {
     let mut expected = Vec::new();
-    for folder in ["lib", "test", "tool"] {
+    for folder in ["lib", "test", "tool", "example"] {
         let folder = package.join(folder);
         if folder.is_dir() {
             collect(&folder, package, extension, &mut expected);

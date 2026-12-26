@@ -84,10 +84,13 @@ impl Injected<Type> {
             && self.param_name == other.param_name
             && self.is_factory_param == other.is_factory_param
             && self.is_positional == other.is_positional
+            && self.is_required == other.is_required
     }
 
-    fn hash(&self) -> u32 {
-        self.ty.hash()
+    fn hash(&self, has_required: bool) -> u32 {
+        let required = has_required.then(|| hash::boolean(self.is_required));
+        required.unwrap_or_default()
+            ^ self.ty.hash()
             ^ hash::optional(self.instance_name.as_deref())
             ^ hash::string(&self.param_name)
             ^ hash::boolean(self.is_factory_param)
@@ -109,6 +112,7 @@ impl Dependency<Type> {
             && self.environments == other.environments
             && self.constructor == other.constructor
             && self.is_async == other.is_async
+            && self.is_cached == other.is_cached
             && all_same(&self.depends_on, &other.depends_on)
             && self.pre_resolve == other.pre_resolve
             && self.scope == other.scope
@@ -116,15 +120,15 @@ impl Dependency<Type> {
             && option_is_same(&self.module, &other.module)
     }
 
-    /// `identityHash`, from 2.6.1.
-    pub fn identity(&self) -> u32 {
+    /// `identityHash`, from 2.6.1. [has_required]: from 2.11.1.
+    pub fn identity(&self, has_required: bool) -> u32 {
         self.ty.identity()
             ^ self.implementation.identity()
             ^ hash::integer(self.kind as i64)
             ^ hash::optional(self.instance_name.as_deref())
             ^ hash::integer(self.order)
             ^ hash::optional(self.scope.as_deref())
-            ^ hash::list(self.dependencies.iter().map(Injected::hash))
+            ^ hash::list(self.dependencies.iter().map(|d| d.hash(has_required)))
             ^ hash::list(self.depends_on.iter().map(Type::hash))
             ^ hash::list(self.environments.iter().map(|e| hash::string(e)))
     }
@@ -230,6 +234,7 @@ impl Importer<'_> {
                 param_name: i.param_name.clone(),
                 is_factory_param: i.is_factory_param,
                 is_positional: i.is_positional,
+                is_required: i.is_required,
             })
         };
         let ty = self.ty(&d.ty)?;
@@ -268,6 +273,7 @@ impl Importer<'_> {
             })
         });
         Ok(Dependency {
+            is_cached: d.is_cached,
             ty,
             implementation: self.ty(&d.implementation)?,
             kind: d.kind,

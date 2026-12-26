@@ -1,4 +1,4 @@
-//! Port of injectable_generator 2.2.0 to 2.6.2: both of its builders.
+//! Port of injectable_generator 2.2.0 to 3.0.2: both of its builders.
 
 mod config;
 mod emit;
@@ -14,6 +14,7 @@ use std::rc::Rc;
 use std::sync::{LazyLock, OnceLock};
 
 use anyhow::{Context, Result, anyhow, bail};
+use drr_core::emit::CodeBuilder;
 use drr_core::generator::{Collected, Collection, Generator, Input, Kind};
 use drr_core::glob;
 use drr_core::output;
@@ -39,6 +40,14 @@ pub enum Version {
     V2_6_0,
     V2_6_1,
     V2_6_2,
+    V2_7_0,
+    V2_8_0,
+    V2_8_1,
+    V2_9_0,
+    V2_11_0,
+    V2_11_1,
+    V2_12_0,
+    V3_0_0,
 }
 
 pub const VERSIONS: &[(&str, Version)] = &[
@@ -52,6 +61,19 @@ pub const VERSIONS: &[(&str, Version)] = &[
     ("2.6.0", Version::V2_6_0),
     ("2.6.1", Version::V2_6_1),
     ("2.6.2", Version::V2_6_2),
+    ("2.7.0", Version::V2_7_0),
+    ("2.8.0", Version::V2_8_0),
+    ("2.8.1", Version::V2_8_1),
+    ("2.9.0", Version::V2_9_0),
+    ("2.9.1", Version::V2_9_0),
+    ("2.10.0", Version::V2_9_0),
+    ("2.11.0", Version::V2_11_0),
+    ("2.11.1", Version::V2_11_1),
+    ("2.12.0", Version::V2_12_0),
+    ("2.12.1", Version::V2_12_0),
+    ("3.0.0", Version::V3_0_0),
+    ("3.0.1", Version::V3_0_0),
+    ("3.0.2", Version::V3_0_0),
 ];
 
 /// The option `auto_register`: which classes need no annotation.
@@ -82,7 +104,10 @@ struct Injectable {
     declared: OnceLock<HashSet<String>>,
     has_invalid_type: bool,
     types_have_bounds: bool,
-    end: &'static str,
+    is_analyzer_8: bool,
+    style: CodeBuilder,
+    /// The first lines of a config file.
+    header: &'static str,
     release: output::Release,
 }
 
@@ -129,7 +154,9 @@ pub fn load(package: &Package) -> Result<Option<Box<dyn Generator>>> {
         declared: OnceLock::new(),
         types_have_bounds: !package.is_older("analyzer", [10, 2, 0]),
         has_invalid_type: !package.is_older("analyzer", [5, 13, 0]),
-        end: drr_core::emit::CodeBuilder::of(package).end_of_lambda(),
+        is_analyzer_8: !package.is_older("analyzer", [8, 0, 0]),
+        style: CodeBuilder::of(package),
+        header: output::unit_header(package),
         release: output::release(package),
     })))
 }
@@ -265,6 +292,7 @@ impl Generator for Injectable {
                 auto_register: &self.auto_register,
                 has_invalid_type: self.has_invalid_type,
                 types_have_bounds: self.types_have_bounds,
+                is_analyzer_8: self.is_analyzer_8,
             };
             resolver.summary(input)
         })?;
@@ -486,7 +514,11 @@ impl Injectable {
             }
             warnings.push(format!("missing dependencies in {output}:\n  {text}"));
         }
-        config::check(&all)?;
+        config::check(&all, init.allows_multiple)?;
+        if !init.environments.is_empty() {
+            let is_wanted = |e: &String| init.environments.iter().any(|w| w.as_ref() == Some(e));
+            all.retain(|d| d.environments.is_empty() || d.environments.iter().any(is_wanted));
+        }
 
         let mut emitter = Emitter {
             version: self.version,
@@ -496,12 +528,15 @@ impl Injectable {
             before,
             after,
             existing: "",
-            end: self.end,
+            style: self.style,
         };
         let write = |emitter: &Emitter<'_>, all: &[Dep]| -> Result<String> {
-            let code = output::format(&emitter.library(all)?, self.release)?;
+            let code = output::format(&emitter.library(all)?, self.release.with_short_style())?;
             const HEADER: &str = "// GENERATED CODE - DO NOT MODIFY BY HAND";
             if init.is_micro_package {
+                if self.version >= Version::V3_0_0 {
+                    return Ok(format!("{HEADER}\n{code}"));
+                }
                 let name = emit::capitalize(&pascal_case(&self.package));
                 return Ok(format!(
                     "//@GeneratedMicroModule;{name}PackageModule;{}\n{HEADER}\n{code}",
@@ -510,10 +545,11 @@ impl Injectable {
             }
             let line = format!("// {}", "*".repeat(74));
             let code = format!(
-                "{HEADER}\n\n{line}\n// InjectableConfigGenerator\n{line}\n\n{}\n",
+                "{}\n\n{line}\n// InjectableConfigGenerator\n{line}\n\n{}\n",
+                self.header,
                 code.trim()
             );
-            output::format(&code, self.release)
+            output::format(&code, self.release.with_language(init.language))
         };
         // First the order of the file system, then that of the present file.
         let first = write(&emitter, &all)?;

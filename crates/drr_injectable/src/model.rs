@@ -29,6 +29,8 @@ pub struct Injected<T> {
     pub param_name: String,
     pub is_factory_param: bool,
     pub is_positional: bool,
+    /// Always false before 2.11.1.
+    pub is_required: bool,
 }
 
 /// `ModuleConfig`.
@@ -79,6 +81,7 @@ pub struct Dependency<T> {
     pub dispose: Option<Dispose<T>>,
     pub order: i64,
     pub scope: Option<String>,
+    pub is_cached: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -114,6 +117,12 @@ pub struct Init {
     pub after: Vec<External<TypeRef>>,
     /// The path of the file with the annotation.
     pub file: String,
+    /// The language version of that file.
+    pub language: (u32, u32),
+    /// `generateForEnvironments`, or nothing for all.
+    pub environments: Vec<Option<String>>,
+    pub has_accessors: bool,
+    pub allows_multiple: bool,
 }
 
 /// What a library has for the config files.

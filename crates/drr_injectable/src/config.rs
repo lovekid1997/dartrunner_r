@@ -23,11 +23,48 @@ fn look_up(wanted: &Injected<Type>, all: &[Dep], environments: &[String]) -> boo
     })
 }
 
+/// Whether [dep] can come after [sorted], as far as it needs [wanted]. [open]
+/// also has those that this round already sorted.
+fn is_ready_for(
+    wanted: &Injected<Type>,
+    dep: &Dep,
+    open: &[Dep],
+    sorted: &[Dep],
+    version: Version,
+) -> bool {
+    if wanted.is_factory_param || version >= Version::V2_12_0 && is_environments(wanted) {
+        return true;
+    }
+    let environments = dep.environments.as_slice();
+    if version < Version::V2_8_0 || version < Version::V2_11_1 && !environments.is_empty() {
+        return look_up(wanted, sorted, environments) || !look_up(wanted, open, environments);
+    }
+    if environments.is_empty() {
+        let is_wanted =
+            |d: &&Dep| d.ty.is_same(&wanted.ty) && d.instance_name == wanted.instance_name;
+        let mut all = open.iter().filter(is_wanted);
+        return all.all(|d| sorted.iter().any(|s| s.is_same(d)));
+    }
+    // Until 3.0.0, one that nothing registers is never ready.
+    let is_external =
+        version >= Version::V3_0_0 && !look_up(wanted, open, &[]) && !look_up(wanted, sorted, &[]);
+    let mut environments = environments.iter();
+    environments.all(|e| is_external || look_up(wanted, sorted, std::slice::from_ref(e)))
+}
+
+/// The set of environment names that `injectable` registers itself.
+fn is_environments(wanted: &Injected<Type>) -> bool {
+    let first = wanted.ty.arguments.first();
+    wanted.ty.name == "Set"
+        && first.is_some_and(|a| a.name == "String")
+        && wanted.instance_name.as_deref() == Some(ENVIRONMENTS_NAME)
+}
+
 /// `sortDependencies`.
 pub fn sort(all: &[Dep], version: Version) -> Result<Vec<Dep>> {
     let mut open = all.to_vec();
     if version >= Version::V2_6_1 {
-        open.sort_by_cached_key(|d| d.identity());
+        open.sort_by_cached_key(|d| d.identity(version >= Version::V2_11_1));
     } else {
         // The original does not define the order of equal names from 24
         // dependencies on: it uses random numbers.
@@ -38,11 +75,8 @@ pub fn sort(all: &[Dep], version: Version) -> Result<Vec<Dep>> {
         let count = sorted.len();
         let mut rest = Vec::new();
         for dep in &open {
-            let is_ready = dep.dependencies.iter().all(|i| {
-                i.is_factory_param
-                    || look_up(i, &sorted, &dep.environments)
-                    || !look_up(i, &open, &dep.environments)
-            });
+            let is_ready = |i: &Injected<Type>| is_ready_for(i, dep, &open, &sorted, version);
+            let is_ready = dep.dependencies.iter().all(is_ready);
             if is_ready {
                 sorted.push(dep.clone());
             } else {
@@ -51,7 +85,15 @@ pub fn sort(all: &[Dep], version: Version) -> Result<Vec<Dep>> {
         }
         if sorted.len() == count {
             let names: Vec<String> = open.iter().map(|d| d.implementation.to_string()).collect();
-            bail!("these depend on each other: {}", names.join(", "));
+            let names = names.join(", ");
+            if (Version::V2_11_1..Version::V3_0_0).contains(&version) {
+                bail!(
+                    "these depend on each other, or have an environment and need something that \
+                     is not registered for it, which injectable_generator 2.11.1 to 2.12.1 cannot \
+                     sort: {names}"
+                );
+            }
+            bail!("these depend on each other: {names}");
         }
         rest.retain(|d| !sorted.iter().any(|s| s.is_same(d)));
         open = rest;
@@ -158,9 +200,9 @@ pub fn missing(all: &[Dep], ignored: &[Type], packages: &[String]) -> Vec<String
 }
 
 /// `_validateDuplicateDependencies`, and the check for async and sync ones.
-pub fn check(all: &[Dep]) -> Result<()> {
+pub fn check(all: &[Dep], allows_multiple: bool) -> Result<()> {
     let mut valid: Vec<&Dep> = Vec::new();
-    for dep in all {
+    for dep in all.iter().filter(|_| !allows_multiple) {
         let is_other = |d: &&&Dep| {
             d.instance_name == dep.instance_name && d.scope == dep.scope && d.ty.is_same(&dep.ty)
         };

@@ -10,6 +10,52 @@ fn injectable_2_6() {
     compare("injectable_2_6", ".config.dart,.module.dart", LOAD, &[]);
 }
 
+#[test]
+fn injectable_3_0() {
+    compare("injectable_3_0", ".config.dart,.module.dart", LOAD, &[]);
+}
+
+/// What 3.0 refuses, and the original of that version too.
+#[test]
+fn wrong_code_for_3_0() {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("wrong_code_3_0");
+    empty_copy("injectable_3_0", &folder);
+    let cases = [
+        (
+            "@module abstract class M { @Injectable(as: A) B b() => B(); } class B {}",
+            "not a subtype",
+        ),
+        (
+            "@dev @injectable class B { B(C c); } @prod @injectable class C {}",
+            "each other",
+        ),
+        ("@injectable class B { B._(); }", "unnamed constructor"),
+        (
+            "@injectable class B {} @module abstract class M { B get b; }",
+            "more than once",
+        ),
+    ];
+    for (i, (code, _)) in cases.iter().enumerate() {
+        let code = format!(
+            "import 'package:injectable/injectable.dart';\nclass A {{}}\n\
+             @InjectableInit(generateForDir: ['lib/c{i}'])\nvoid main() {{}}\n{code}\n"
+        );
+        fs::create_dir_all(folder.join(format!("lib/c{i}"))).unwrap();
+        fs::write(folder.join(format!("lib/c{i}/a.dart")), code).unwrap();
+    }
+    let results = generate(&folder, &folder, LOAD);
+    for (i, (code, message)) in cases.iter().enumerate() {
+        let name = format!("lib/c{i}/a.injectable.json");
+        let output = if results.iter().any(|r| r.0 == name) {
+            name
+        } else {
+            format!("lib/c{i}/a.config.dart")
+        };
+        let error = error_of(&results, &output);
+        assert!(error.contains(message), "{code}: {error}");
+    }
+}
+
 /// With riverpod, whose code only some of the libraries see.
 #[test]
 fn injectable_options() {

@@ -59,6 +59,17 @@ fn part_of_directive(language_override: Option<(u32, u32)>, part_of: &str) -> St
     format!("{language}part of {part_of};\n")
 }
 
+/// The first lines of a `LibraryBuilder` output.
+pub fn unit_header(package: &Package) -> &'static str {
+    if package.is_older("source_gen", [2, 0, 0]) {
+        "// GENERATED CODE - DO NOT MODIFY BY HAND"
+    } else if package.is_older("source_gen", [4, 0, 0]) {
+        "// dart format width=80\n// GENERATED CODE - DO NOT MODIFY BY HAND"
+    } else {
+        "// GENERATED CODE - DO NOT MODIFY BY HAND\n// dart format width=80"
+    }
+}
+
 /// The content of a `PartBuilder` output before formatting.
 pub fn part_file(
     header: &str,

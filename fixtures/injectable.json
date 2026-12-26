@@ -2,5 +2,12 @@
   {"versions": ["2.5.0", "2.5.1", "2.6.0", "2.6.1", "2.6.2"], "dart": ["3.5"], "fixture": "injectable_2_6"},
   {"versions": ["2.2.0", "2.3.0", "2.4.0", "2.4.1", "2.4.2"], "dart": ["3.5"], "fixture": "injectable_2_6", "exclude": ["lib/src/records.dart"]},
   {"versions": ["2.4.2", "2.6.2"], "dart": ["3.5"], "fixture": "injectable_options"},
-  {"versions": ["2.4.2"], "dart": ["3.5"], "fixture": "injectable_2_6", "name": "code_builder 4.4", "pins": {"code_builder": "4.4.0"}, "exclude": ["lib/src/records.dart"]}
+  {"versions": ["2.4.2"], "dart": ["3.5"], "fixture": "injectable_2_6", "name": "code_builder 4.4", "pins": {"code_builder": "4.4.0"}, "exclude": ["lib/src/records.dart"]},
+  {"versions": ["3.0.0", "3.0.1", "3.0.2"], "dart": ["3.10"], "fixture": "injectable_3_0"},
+  {"versions": ["2.10.0", "2.11.0", "2.11.1", "2.12.0", "2.12.1"], "dart": ["3.10"], "fixture": "injectable_3_0", "exclude": ["example/many/many.dart", "example/many/functions.dart"]},
+  {"versions": ["2.9.0", "2.9.1"], "dart": ["3.8"], "fixture": "injectable_3_0", "exclude": ["example/many/many.dart", "example/many/functions.dart"]},
+  {"versions": ["2.8.0", "2.8.1"], "dart": ["3.7"], "fixture": "injectable_3_0", "exclude": ["example/many/many.dart", "example/many/functions.dart", "lib/src/private.dart"]},
+  {"versions": ["2.7.0", "2.8.0"], "dart": ["3.7"], "fixture": "injectable_2_6"},
+  {"versions": ["2.8.1", "2.9.1"], "dart": ["3.8"], "fixture": "injectable_2_6"},
+  {"versions": ["2.11.1", "2.12.1"], "dart": ["3.10"], "fixture": "injectable_2_6"}
 ]

@@ -30,6 +30,8 @@ pub struct Resolver<'r, 'a> {
     pub has_invalid_type: bool,
     /// Since analyzer 10.2: see `type_value`.
     pub types_have_bounds: bool,
+    /// Getters and constructors have other names and another order.
+    pub is_analyzer_8: bool,
 }
 
 fn name_of(ctx: &Ctx<'_>, e: ElementId) -> String {
@@ -108,9 +110,24 @@ impl Resolver<'_, '_> {
         Ok(found.into_iter().next())
     }
 
+    /// The same. [throws]: for an annotation that cannot be resolved.
+    fn first_if(&self, element: ElementId, name: &str, throws: bool) -> Result<Option<Value>> {
+        let found = self.annotations(element, name, false, false, throws)?;
+        Ok(found.into_iter().next())
+    }
+
     /// `firstAnnotationOfExact`.
     fn first_exact(&self, element: ElementId, name: &str) -> Result<Option<Value>> {
-        let found = self.annotations(element, name, true, false, true)?;
+        self.first_exact_if(element, name, true)
+    }
+
+    fn first_exact_if(
+        &self,
+        element: ElementId,
+        name: &str,
+        throws: bool,
+    ) -> Result<Option<Value>> {
+        let found = self.annotations(element, name, true, false, throws)?;
         Ok(found.into_iter().next())
     }
 
@@ -140,7 +157,16 @@ impl Resolver<'_, '_> {
             );
             let data = ctx.interface(class);
             let methods = data.methods.iter().map(|e| e.raw());
-            for member in accessors(&ctx, class).into_iter().chain(methods) {
+            let accessors = if self.version < Version::V2_8_0 {
+                accessors(&ctx, class)
+            } else if self.is_analyzer_8 {
+                data.getters.iter().map(|e| e.raw()).collect()
+            } else {
+                let mut getters = accessors(&ctx, class);
+                getters.retain(|e| e.tag() == Tag::Getter);
+                getters
+            };
+            for member in accessors.into_iter().chain(methods) {
                 if !is_private(&name_of(&ctx, member)) {
                     let resolved = self.module_member(class, member);
                     let place = || format!("`{name}.{}`", name_of(&ctx, member));
@@ -215,6 +241,7 @@ impl Resolver<'_, '_> {
         let injectable = self.annotations(annotated, "Injectable", false, false, false)?;
         let mut ty = implementation.clone();
         let mut kind = Kind::Factory;
+        let mut is_cached = false;
         let mut signals_ready = None;
         let mut depends_on = Vec::new();
         let mut dispose_function = None;
@@ -222,6 +249,10 @@ impl Resolver<'_, '_> {
         let mut scope = None;
         let mut order = None;
         if let Some(injectable) = injectable.first() {
+            if self.version >= Version::V2_11_0 {
+                let cache = peek(injectable, "cache").and_then(Value::to_bool_value);
+                is_cached = cache == Some(true);
+            }
             let is = |name| is_instance(&ctx, injectable, ANNOTATIONS, name);
             if is("LazySingleton") {
                 kind = Kind::LazySingleton;
@@ -257,10 +288,16 @@ impl Resolver<'_, '_> {
                 .map(str::to_owned);
             order = peek(injectable, "order").and_then(Value::to_int_value);
         }
+        ensure!(
+            !is_cached || kind == Kind::Factory,
+            "only factory types can be cached"
+        );
+        // Until 2.7.0, an annotation that cannot be resolved is an error.
+        let throws = self.version < Version::V2_8_0;
         let environments = match environments {
             Some(environments) => environments,
             None => {
-                let found = self.annotations(annotated, "Environment", false, true, true)?;
+                let found = self.annotations(annotated, "Environment", false, true, throws)?;
                 let name = |v: &Value| string(v, "name");
                 { found.iter().map(name) }
                     .collect::<Option<_>>()
@@ -268,15 +305,17 @@ impl Resolver<'_, '_> {
             }
         };
         if scope.is_none() {
-            let annotation = self.first_exact(annotated, "Scope")?;
+            let annotation = self.first_exact_if(annotated, "Scope", throws)?;
             scope = annotation.and_then(|a| string(&a, "name"));
         }
-        let mut pre_resolve = self.first_exact(annotated, "PreResolve")?.is_some();
+        let mut pre_resolve = self
+            .first_exact_if(annotated, "PreResolve", throws)?
+            .is_some();
         if order.is_none() {
-            let annotation = self.first_exact(annotated, "Order")?;
+            let annotation = self.first_exact_if(annotated, "Order", throws)?;
             order = annotation.and_then(|a| a.get_field("position")?.to_int_value());
         }
-        let name = self.first_exact(annotated, "Named")?;
+        let name = self.first_exact_if(annotated, "Named", throws)?;
         let name = name.and_then(|a| string(&a, "name"));
         let instance_name = name.map(|n| if n.is_empty() { class_name.clone() } else { n });
 
@@ -358,8 +397,12 @@ impl Resolver<'_, '_> {
                              has a factory or a create method annotate it with @factoryMethod"
                         );
                         let is_unnamed = |c: &ElementId| constructor_name(&ctx, *c).is_empty();
-                        let mut constructors = constructors.iter().map(|c| c.raw());
-                        { constructors.find(is_unnamed) }
+                        let is_public = |c: &ElementId| {
+                            self.version >= Version::V2_9_0 && !is_private(&name_of(&ctx, *c))
+                        };
+                        let constructors = constructors.iter().map(|c| c.raw());
+                        { constructors.clone().find(is_unnamed) }
+                            .or_else(|| constructors.clone().find(is_public))
                             .with_context(|| format!("[{class_name}] has no unnamed constructor"))?
                     }
                 };
@@ -374,14 +417,16 @@ impl Resolver<'_, '_> {
         for parameter in parameters(initializer.raw()) {
             let element = parameter.raw();
             let param_kind = ctx.get(parameter).kind;
-            if self.version >= Version::V2_6_0 && self.first(element, "IgnoreParam")?.is_some() {
+            if self.version >= Version::V2_6_0
+                && self.first_if(element, "IgnoreParam", throws)?.is_some()
+            {
                 ensure!(
                     !param_kind.is_required(),
                     "parameters annotated with @ignoreParam must be optional"
                 );
                 continue;
             }
-            let named = self.first(element, "Named")?;
+            let named = self.first_if(element, "Named", throws)?;
             let instance_name = named.and_then(|a| {
                 let ty = a
                     .get_field("type")
@@ -394,7 +439,9 @@ impl Resolver<'_, '_> {
             let ty = self
                 .parameter_type(declared)
                 .with_context(|| format!("parameter `{param_name}`"))?;
-            let is_factory_param = self.first_exact(element, "FactoryParam")?.is_some();
+            let is_factory_param = self
+                .first_exact_if(element, "FactoryParam", throws)?
+                .is_some();
             ensure!(
                 !is_factory_param || ty.is_nullable || !is_async,
                 "async factory params must be nullable"
@@ -405,6 +452,7 @@ impl Resolver<'_, '_> {
                 param_name,
                 is_factory_param,
                 is_positional: param_kind.is_positional(),
+                is_required: self.version >= Version::V2_11_1 && param_kind.is_required(),
             });
         }
         let can_be_const =
@@ -451,6 +499,7 @@ impl Resolver<'_, '_> {
             });
             break;
         }
+        let constructor = self.constructor(initializer.raw(), &class_name, &implementation.name);
         Ok(Dependency {
             ty,
             implementation,
@@ -459,7 +508,7 @@ impl Resolver<'_, '_> {
             instance_name,
             signals_ready,
             environments,
-            constructor: constructor_name(&ctx, initializer.raw()),
+            constructor,
             post_construct,
             is_async,
             depends_on,
@@ -469,14 +518,46 @@ impl Resolver<'_, '_> {
             dispose,
             order: order.unwrap_or(0),
             scope,
+            is_cached,
         })
+    }
+
+    /// `constructorName`: 2.8 writes other code than its author wanted.
+    fn constructor(&self, e: ElementId, class: &str, implementation: &str) -> String {
+        let ctx = self.ctx();
+        let name = constructor_name(&ctx, e);
+        if e.tag() != Tag::Constructor {
+            let is_empty = self.version == Version::V2_8_0 && name == implementation;
+            return if is_empty { String::new() } else { name };
+        }
+        match self.version {
+            Version::V2_8_0 => {
+                let name = match name.as_str() {
+                    "" => class.to_owned(),
+                    name => format!("{class}.{name}"),
+                };
+                if name == implementation {
+                    String::new()
+                } else {
+                    name
+                }
+            }
+            Version::V2_8_1 if !dump::is_factory(&ctx, e) => String::new(),
+            Version::V2_8_1 if name.is_empty() => "new".to_owned(),
+            _ => name,
+        }
     }
 
     // ---- types ----
 
     /// `getDisplayString(withNullability: false)`.
     fn display(&self, ty: TypeId) -> String {
-        let text = display(&self.ctx(), ty).replace('?', "");
+        let text = display(&self.ctx(), ty);
+        let text = if self.version >= Version::V2_7_0 {
+            text.strip_suffix('?').unwrap_or(&text).to_owned()
+        } else {
+            text.replace('?', "")
+        };
         match self.has_invalid_type {
             true => text,
             // Analyzers before 5.13 have no such type.
@@ -602,9 +683,13 @@ impl Resolver<'_, '_> {
                 };
             }
             let is_record = has_records && matches!(ctx.ty(ty), TypeKind::Record { .. });
+            let alias = || {
+                let alias = (self.version >= Version::V2_9_0).then(|| self.alias_of(ty));
+                alias.flatten().unwrap_or_default().0
+            };
             let (name, element) = match self.element_of(ty) {
                 Some(found) => found,
-                None if is_record => (String::new(), None),
+                None if is_record => (alias(), None),
                 None => (self.display(ty), None),
             };
             TypeRef {
@@ -684,17 +769,27 @@ impl Resolver<'_, '_> {
         let fragment = dump::first_fragment(&ctx, element);
         let unit = dump::fragment_library_fragment(&ctx, fragment);
         let unit = unit.unwrap_or(ctx.get(library).first_fragment());
+        let data = ctx.get(library);
+        let is_3 = self.version >= Version::V3_0_0;
+        let environments = if self.version >= Version::V2_8_0 {
+            let set = get("generateForEnvironments")?.to_set_value();
+            { set.context("not a set")?.iter() }
+                .map(|e| string(e, "name"))
+                .collect()
+        } else {
+            Vec::new()
+        };
         let has_root = self.version >= Version::V2_4_0;
         let root_folder = peek(annotation, "rootDir").filter(|_| has_root);
         Ok(Init {
             folders,
-            uses_null_safety: flag("usesNullSafety")?,
+            uses_null_safety: is_3 || flag("usesNullSafety")?,
             is_micro_package: flag("_isMicroPackage")?,
             uses_constructor_callback: self.version >= Version::V2_4_1
                 && flag("usesConstructorCallback")?,
             throws_on_missing: flag("throwOnMissingDependencies")?,
             prefers_relative_imports: flag("preferRelativeImports")?,
-            includes_micro_packages: flag("includeMicroPackages")?,
+            includes_micro_packages: !is_3 && flag("includeMicroPackages")?,
             root_folder: root_folder
                 .and_then(Value::to_string_value)
                 .map(str::to_owned),
@@ -708,6 +803,13 @@ impl Resolver<'_, '_> {
             before,
             after: self.externals(peek(annotation, "externalPackageModulesAfter"))?,
             file: ctx.fragment(unit).source.path.to_string(),
+            language: {
+                let language = data.language_version.effective();
+                (language.major, language.minor)
+            },
+            environments,
+            has_accessors: self.version >= Version::V2_11_1 && flag("generateAccessors")?,
+            allows_multiple: is_3 && flag("allowMultipleRegistrations")?,
         })
     }
 
