@@ -228,7 +228,7 @@ fn body(
         } else {
             format!("final _data = Stream.fromIterable({name}.readAsBytesSync().map((i)=>[i]));")
         });
-    } else if types.version >= V10_3_2 && types.is_record(p.ty) {
+    } else if types.version >= V10_2_11 && types.is_record(p.ty) {
         if parser != Parser::DartMappable {
             bail!("Record types are not supported with the selected parser: {parser:?}.");
         }

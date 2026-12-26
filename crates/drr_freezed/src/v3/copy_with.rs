@@ -156,6 +156,8 @@ impl CopyWith<'_> {
                     show_default_value: false,
                     doc: e.doc.clone(),
                     form: Form::Normal,
+                    raw_ty: e.ty,
+                    writes_final: false,
                 });
                 let parameters = Parameters {
                     named: named.collect(),
@@ -245,6 +247,15 @@ impl CopyWith<'_> {
     }
 
     fn parameter_to_value(&self, p: &Parameter) -> Result<String> {
+        // Omitting an unstored positional parameter would shift the others.
+        if self.data.version >= Version::V4_0_2
+            && !(self.cloneable_properties.iter()).any(|e| e.name == p.name)
+        {
+            return Ok(format!(
+                "{},",
+                p.default_value_source.as_deref().unwrap_or("null")
+            ));
+        }
         let compares_types = self.data.version >= Version::V3_0_5;
         let getter = (self.readable_properties.iter())
             .chain(&self.cloneable_properties)
@@ -253,7 +264,8 @@ impl CopyWith<'_> {
         // Only the class itself sees the raw collection.
         let is_raw = self.parent.is_some()
             && p.flags.is_list_map_or_set()
-            && self.data.as_unmodifiable_collections;
+            && self.data.as_unmodifiable_collections
+            && (self.data.version < Version::V4_0_0 || getter.is_synthetic);
         let underscore = if is_raw { "_" } else { "" };
         let differs = if compares_types {
             getter.ty != p.ty

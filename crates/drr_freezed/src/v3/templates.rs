@@ -61,13 +61,14 @@ pub fn generate_for_data(global: GlobalData, data: &Class, out: &mut Vec<String>
 
 /// `_getCommonDeepCloneableProperties`.
 fn common_deep_cloneable_properties(data: &Class) -> Vec<DeepCloneableProperty> {
-    let Some(first) = data.constructors.first() else {
-        return Vec::new();
+    let first = match data.constructors.first() {
+        Some(first) => &first.deep_cloneable_properties,
+        None => &data.target_deep_cloneable,
     };
     let deep = data.cloneable_properties.iter().filter_map(|common| {
         let mut getters = data.readable_properties.iter();
         let getter = getters.find(|e| e.name == common.name)?;
-        let mut deep = first.deep_cloneable_properties.iter();
+        let mut deep = first.iter();
         let deep = deep.find(|e| e.name == common.name)?;
         Some(DeepCloneableProperty {
             nullable: deep.nullable || common.flags.is_nullable || getter.flags.is_nullable,
@@ -86,6 +87,7 @@ fn abstract_class(
     let needs_getters = data.to_json || copy_with.is_some() || data.as_string || data.equal;
     let mut properties = String::new();
     let readable = data.readable_properties.iter();
+    let needs_getters = needs_getters && data.version < Version::V4_0_1;
     for p in readable.filter(|e| needs_getters || e.is_synthetic) {
         properties.push_str(&p.getter(";"));
         if !p.is_final {
@@ -257,6 +259,8 @@ impl Concrete<'_> {
                 show_default_value: false,
                 doc: String::new(),
                 form: Form::Normal,
+                raw_ty: dartr_element::TypeId::DYNAMIC,
+                writes_final: self.data.version < Version::V4_0_0,
             };
             if parameters.optional_positional.is_empty() {
                 parameters.named.push(ty);
@@ -421,23 +425,50 @@ impl Methods<'_> {
             return String::new();
         }
         let properties = self.properties.iter();
+        let this = self.this();
         let diagnostics =
-            properties.map(|e| format!("..add(DiagnosticsProperty('{0}', {0}))", e.name));
+            properties.map(|e| format!("..add(DiagnosticsProperty('{0}', {this}{0}))", e.name));
         let super_call = if self.data.version < Version::V3_0_1 {
             "  super.debugFillProperties(properties);\n"
         } else {
             ""
         };
         format!(
-            "@override\nvoid debugFillProperties(DiagnosticPropertiesBuilder properties) {{\n{super_call}  properties\n    ..add(DiagnosticsProperty('type', '{}'))\n    {};\n}}\n",
+            "@override\nvoid debugFillProperties(DiagnosticPropertiesBuilder properties) {{\n{super_call}  {}properties\n    ..add(DiagnosticsProperty('type', '{}'))\n    {};\n}}\n",
+            self.this_declaration(),
             self.escaped_name,
             join(diagnostics, "")
         )
     }
 
+    /// Since 4.0.1, the mixin reads its properties through a local `_this`.
+    fn uses_this(&self) -> bool {
+        self.is_mixin && self.data.version >= Version::V4_0_1
+    }
+
+    fn this(&self) -> &'static str {
+        if self.uses_this() { "_this." } else { "" }
+    }
+
+    /// `_thisDeclaration` and the two spaces behind it.
+    fn this_declaration(&self) -> String {
+        if self.data.version < Version::V4_0_1 {
+            return String::new();
+        }
+        if !self.uses_this() || self.properties.is_empty() {
+            return "  ".to_owned();
+        }
+        format!(
+            "final _this = this as {}{};\n  ",
+            self.data.name, self.data.generics_parameter
+        )
+    }
+
     /// The field that holds the raw value of [p].
     fn stored_name(&self, p: &Property) -> String {
-        let is_raw = self.data.as_unmodifiable_collections && !self.is_mixin;
+        let is_raw = self.data.as_unmodifiable_collections
+            && !self.is_mixin
+            && (self.data.version < Version::V4_0_0 || p.is_synthetic);
         let underscore = if is_raw && p.flags.is_list_map_or_set() {
             "_"
         } else {
@@ -458,18 +489,31 @@ impl Methods<'_> {
             comparisons.push("super == other".to_owned());
         }
         for p in &self.properties {
-            let target = if p.name == "other" { "this." } else { "" };
+            let target = if self.uses_this() {
+                "_this."
+            } else if p.name == "other" {
+                "this."
+            } else {
+                ""
+            };
             let name = self.stored_name(p);
+            // Since 4.0.1, `other` is read through its getters.
+            let other = if self.data.version >= Version::V4_0_1 {
+                &p.name
+            } else {
+                &name
+            };
             comparisons.push(if p.flags.is_possibly_dart_collection {
-                format!("const DeepCollectionEquality().equals(other.{name}, {target}{name})")
+                format!("const DeepCollectionEquality().equals(other.{other}, {target}{name})")
             } else {
                 format!(
-                    "(identical(other.{name}, {target}{name}) || other.{name} == {target}{name})"
+                    "(identical(other.{other}, {target}{name}) || other.{other} == {target}{name})"
                 )
             });
         }
         format!(
-            "@override\nbool operator ==(Object other) {{\n  return identical(this, other) || ({});\n}}\n",
+            "@override\nbool operator ==(Object other) {{\n  {}return identical(this, other) || ({});\n}}\n",
+            self.this_declaration(),
             comparisons.join("&&")
         )
     }
@@ -490,9 +534,9 @@ impl Methods<'_> {
         hashed.extend(self.properties.iter().map(|p| {
             if p.flags.is_possibly_dart_collection {
                 let name = self.stored_name(p);
-                format!("const DeepCollectionEquality().hash({name})")
+                format!("const DeepCollectionEquality().hash({}{name})", self.this())
             } else {
-                p.name.clone()
+                format!("{}{}", self.this(), p.name)
             }
         }));
         let value = match hashed.len() {
@@ -500,6 +544,12 @@ impl Methods<'_> {
             2..20 => format!("Object.hash({})", hashed.join(",")),
             _ => format!("Object.hashAll([{}])", hashed.join(",")),
         };
+        if self.data.version >= Version::V4_0_1 && hashed.len() > 1 {
+            let this = self.this_declaration();
+            return format!(
+                "{json_key}\n@override\nint get hashCode {{\n  {this}return {value};\n}}\n"
+            );
+        }
         format!("{json_key}\n@override\nint get hashCode => {value};\n")
     }
 
@@ -514,10 +564,15 @@ impl Methods<'_> {
         };
         let properties = self.properties.iter().map(|p| {
             let label = p.name.replace('$', "\\$");
-            format!("{label}: {}", wrap_class_field(&p.name))
+            if self.uses_this() {
+                format!("{label}: ${{_this.{}}}", p.name)
+            } else {
+                format!("{label}: {}", wrap_class_field(&p.name))
+            }
         });
         format!(
-            "@override\nString toString({parameters}) {{\n  return '{}({})';\n}}\n",
+            "@override\nString toString({parameters}) {{\n  {}return '{}({})';\n}}\n",
+            self.this_declaration(),
             self.escaped_name,
             join(properties, ", ")
         )

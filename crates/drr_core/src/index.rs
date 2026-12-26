@@ -34,6 +34,50 @@ const LOOKED_UP: &[&str] = &[
     "JsonSerializable",
 ];
 
+/// Names that riverpod_generator looks for since 4.0.10, in a library that uses
+/// this class.
+const RIVERPOD: &str = "Riverpod";
+const RIVERPOD_NAMES: &[&str] = &[
+    "ProviderFor",
+    "$internal",
+    "$mustCallSuper",
+    "MissingScopeException",
+    "$jsonCodex",
+    "ProviderOrFamily",
+    "Override",
+    "Ref",
+    "$Ref",
+    "$ClassProviderElement",
+    "AnyNotifier",
+    "WhenComplete",
+    "$Family",
+    "$FamilyOverride",
+    "$FunctionalProvider",
+    "$FutureModifier",
+    "$FutureProvider",
+    "$StreamProvider",
+    "$Provider",
+    "$ProviderElement",
+    "$FutureProviderElement",
+    "$StreamProviderElement",
+    "$ProviderPointer",
+    "$ProviderOverride",
+    "$SyncValueProvider",
+    "$AsyncNotifier",
+    "$StreamNotifier",
+    "$Notifier",
+    "$AsyncNotifierProvider",
+    "$StreamNotifierProvider",
+    "$NotifierProvider",
+    "$FunctionalFamilyOverride",
+    "$ClassFamilyOverride",
+    "PersistResult",
+    "FutureOr",
+    "Storage",
+    "StorageOptions",
+    "NotifierPersistX",
+];
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DirectiveKind {
     Import,
@@ -71,6 +115,8 @@ pub struct Declaration {
     pub has_const_constructor: bool,
     /// A constant, or a class with one.
     pub has_constants: bool,
+    /// A `sealed` class: mockito looks at its subtypes.
+    pub is_sealed: bool,
     /// Of the text without function bodies.
     pub hash: Hash128,
 }
@@ -88,6 +134,8 @@ pub struct File {
     /// The first wrong directive such as `{@end-tool}` in a doc comment. For the
     /// analyzer, this is an error of the parser from 6.3.0.
     pub doc_error: Option<String>,
+    /// Syntax that no generator is ported for, when the library itself has it.
+    pub unsupported: Option<String>,
     /// Not UTF-8, for example. The analyzer treats such a file as empty.
     pub is_unreadable: bool,
     pub directives: Vec<Directive>,
@@ -244,6 +292,18 @@ impl Index {
         LOOKED_UP.iter().map(|n| self.name(n)).collect()
     }
 
+    /// The annotations for which mockito looks at the subtypes of sealed classes.
+    pub fn mocks(&mut self) -> Vec<Name> {
+        let names = ["GenerateMocks", "GenerateNiceMocks"];
+        names.iter().map(|n| self.name(n)).collect()
+    }
+
+    /// A name, and the names that generators look for when a library uses it.
+    pub fn implied(&mut self) -> (Name, Vec<Name>) {
+        let names = RIVERPOD_NAMES.iter().map(|n| self.name(n)).collect();
+        (self.name(RIVERPOD), names)
+    }
+
     /// Reads the file at [path] unless the index has its present state.
     pub fn look_up(&self, path: &str, config: &FileConfig) -> Option<Missing> {
         self.look_up_at(path, config, SystemTime::now())
@@ -387,12 +447,31 @@ fn scan_with(text: &str, parse: impl Fn(&str) -> ParsedUnit) -> Scanned {
                 Some(format!("line {line}: {message}"))
             }),
             doc_error: error(true),
+            unsupported: (parsed.ast.list(unit.declarations).iter())
+                .find(|&&d| has_primary_constructor(ast, d.raw()))
+                .map(|&d| {
+                    let offset = offsets.range(ast, d.raw()).0;
+                    let line = parsed.line_info.get_location(offset).line_number;
+                    format!("line {line}: primary constructors are not supported yet")
+                }),
             is_unreadable: false,
             directives,
             declarations,
         },
         names: names.all,
     }
+}
+
+/// Of a class or an enum: an extension type always has one.
+fn has_primary_constructor(ast: &Ast, node: NodeId) -> bool {
+    let part = if let Some(class) = ast.cast::<ClassDeclaration>(node) {
+        ast.get(class).name_part
+    } else if let Some(class) = ast.cast::<EnumDeclaration>(node) {
+        ast.get(class).name_part
+    } else {
+        return false;
+    };
+    ast.cast::<PrimaryConstructorDeclaration>(part).is_some()
 }
 
 /// The offset and the message of the first error below [node] that is one of
@@ -693,6 +772,8 @@ fn declaration(
         uses,
         has_const_constructor,
         has_constants,
+        is_sealed: (ast.cast::<ClassDeclaration>(node))
+            .is_some_and(|c| ast.get(c).sealed_keyword.is_some()),
         hash: content_hash_bytes(signature.as_bytes()),
     }
 }
@@ -740,6 +821,8 @@ impl<'a> Uses<'a> {
             if c.const_keyword.is_none() {
                 target = c.redirected_constructor.map(NodeId::from);
             }
+        } else if let Some(c) = ast.cast::<PrimaryConstructorDeclaration>(node) {
+            self.has_const_constructor |= ast.get(c).const_keyword.is_some();
         } else if let Some(v) = ast.cast::<VariableDeclarationList>(node) {
             self.has_constants |= dartr_link::ast_util::variable_list_is_const(ast, v);
         } else if ast.is::<ClassTypeAlias>(node) {
@@ -832,6 +915,7 @@ impl Index {
             files.write_u32(entry.file.prelude);
             files.write_opt_str(entry.file.syntax_error.as_deref());
             files.write_opt_str(entry.file.doc_error.as_deref());
+            files.write_opt_str(entry.file.unsupported.as_deref());
             files.write_bool(entry.file.is_unreadable);
             let mut list = |out: &mut ByteWriter, names: &[Name]| {
                 out.write_u32(names.len() as u32);
@@ -863,6 +947,7 @@ impl Index {
                 files.write_hash128(&d.hash);
                 files.write_bool(d.has_const_constructor);
                 files.write_bool(d.has_constants);
+                files.write_bool(d.is_sealed);
                 list(&mut files, &d.names);
                 list(&mut files, &d.uses);
             }
@@ -895,6 +980,7 @@ fn decode(bytes: &[u8]) -> Option<Index> {
             prelude: input.read_u32()?,
             syntax_error: input.read_opt_string()?,
             doc_error: input.read_opt_string()?,
+            unsupported: input.read_opt_string()?,
             is_unreadable: input.read_bool()?,
             ..File::default()
         };
@@ -921,6 +1007,7 @@ fn decode(bytes: &[u8]) -> Option<Index> {
                 hash: input.read_hash128()?,
                 has_const_constructor: input.read_bool()?,
                 has_constants: input.read_bool()?,
+                is_sealed: input.read_bool()?,
                 names: input.read_u32_vec()?,
                 uses: input.read_u32_vec()?,
             });
@@ -1044,6 +1131,27 @@ mod tests {
     #[test]
     fn serializers_are_found_by_their_class() {
         assert_eq!(one("A serializeB(B b) => c;"), pair("B serializeB", "A B"));
+    }
+
+    #[test]
+    fn primary_constructors() {
+        let config = FileConfig {
+            package_language_version: (3, 13),
+            experiments: Vec::new(),
+        };
+        let file = |text: &str| scan(text, "/a.dart", &config).file;
+        let reason = |text: &str| file(text).unsupported;
+        let expected = "line 2: primary constructors are not supported yet";
+        for text in [
+            "class A {}\nclass B(final int x);",
+            "class A {}\nclass const B(final int x) { int y = 1; }",
+            "class A {}\nenum E(final int x) { a(1) }",
+        ] {
+            assert_eq!(file(text).syntax_error, None, "{text}");
+            assert_eq!(reason(text).as_deref(), Some(expected), "{text}");
+        }
+        assert_eq!(reason("extension type A(int x) {}\nclass B { B(); }"), None);
+        assert!(file("class const B(final int x);").declarations[0].has_const_constructor);
     }
 
     #[test]

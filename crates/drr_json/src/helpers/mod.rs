@@ -16,7 +16,7 @@ use dartr_element::TypeId;
 use crate::Version;
 use crate::class::Class;
 use crate::fields::Field;
-use crate::types::Code;
+use crate::types::{Code, if_null, wrap_default};
 
 /// `TypeHelperCtx`: the helpers for one field.
 #[derive(Clone, Copy)]
@@ -63,13 +63,49 @@ impl<'h, 'c, 'a> Helper<'h, 'c, 'a> {
     }
 
     pub fn deserialize(&self, t: TypeId, expression: &str, default: Option<&str>) -> Result<Code> {
-        let code = self.decode(t, expression, default.is_some())?;
-        Ok(code.with_default(self.class.types.is_nullable(t), default))
+        let types = self.class.types;
+        let mut code = self.decode(t, expression, default.is_some())?;
+        let nullable = types.is_nullable(t);
+        // Since 6.15.0, `null` around `fromJson` of `@JsonKey`.
+        if types.is_6_15()
+            && let Some(convert) = self.convert_data(true)?
+        {
+            if let Some(default) = default
+                && !nullable
+                && types.is_nullable(convert.return_type)
+            {
+                let value = format!("{code} ?? {}", wrap_default(default));
+                return Ok(Code::Text(if_null(expression, default, &value)));
+            }
+            if default.is_none() && nullable && !types.is_nullable(convert.param_type) {
+                code = Code::default_of(expression, code);
+            }
+        }
+        Ok(code.with_default(nullable, default, types.is_6_15()))
     }
 
     /// `deserializePresentJsonValue`: without a check for `null`.
     pub fn deserialize_present(&self, t: TypeId, expression: &str) -> Result<Code> {
-        Ok(self.decode(t, expression, false)?.with_default(false, None))
+        let types = self.class.types;
+        if !types.is_6_15() {
+            let code = self.decode(t, expression, false)?;
+            return Ok(code.with_default(false, None, false));
+        }
+        let is_factory =
+            self.class.config.generic_argument_factories && types.type_parameter(t).is_some();
+        let effective = if is_factory { types.non_null(t) } else { t };
+        let code = self.decode(effective, expression, false)?;
+        let nullable = types.is_nullable(t) && !self.passes_null(t)?;
+        Ok(code.with_default(nullable, None, true))
+    }
+
+    /// `passesExplicitNullToFromJson`.
+    fn passes_null(&self, t: TypeId) -> Result<bool> {
+        let types = self.class.types;
+        Ok(self.convert_data(true)?.is_some()
+            || self.converter(t)?.is_some()
+            || self.class.config.generic_argument_factories && types.type_parameter(t).is_some()
+            || self.json_input_of(t).is_some())
     }
 
     /// `validateExplicitJsonNullDeserialize`.
@@ -106,7 +142,7 @@ impl<'h, 'c, 'a> Helper<'h, 'c, 'a> {
             Some(code)
         } else if let Some(code) = self.enum_deserialize(t, expression, provided)? {
             Some(code)
-        } else if records && let Some(code) = self.record_deserialize(t, expression)? {
+        } else if records && let Some(code) = self.record_deserialize(t, expression, provided)? {
             Some(code)
         } else {
             self.class

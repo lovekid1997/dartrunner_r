@@ -14,6 +14,58 @@ fn freezed_3() {
 }
 
 #[test]
+fn freezed_4() {
+    compare("freezed_4", ".freezed.dart", &[drr_freezed::load], &[]);
+}
+
+#[test]
+fn code_that_freezed_4_refuses() {
+    let package = Path::new(env!("CARGO_TARGET_TMPDIR")).join("freezed_4_refused");
+    empty_copy("freezed_4", &package);
+    let base = "abstract class Base {}\nclass X extends Base {}\nclass Y extends Base {}\n";
+    fs::write(package.join("lib/base.dart"), base).unwrap();
+    let cases = [
+        (
+            "",
+            "class C with _$C { factory C(final int a) = _C; }",
+            "Can't have modifier 'final' here",
+        ),
+        (
+            "",
+            "class C with _$C { factory C(T Function<T>(T value) f) = _C; }",
+            "generic function types",
+        ),
+        (
+            "",
+            "class C with _$C { factory C(List<Json> a) = _C; }",
+            "a typedef of `dynamic` or `void`",
+        ),
+        (
+            "",
+            "class C with _$C { C([int unused = 1 + 1, this.a = 0]); final int a; }",
+            "of the unused parameter `unused`",
+        ),
+        (
+            "import 'base.dart' show X, Y;\n",
+            "class C with _$C { factory C.one(X v) = One; factory C.two(Y v) = Two; }",
+            "cannot find the import of `Base`",
+        ),
+    ];
+    for (i, (top, code, _)) in cases.iter().enumerate() {
+        let source = format!(
+            "import 'package:freezed_annotation/freezed_annotation.dart';\n{top}\
+             part 'c{i}.freezed.dart';\ntypedef Json = dynamic;\n@freezed\n{code}\n"
+        );
+        fs::write(package.join(format!("lib/c{i}.dart")), source).unwrap();
+    }
+    let results = generate(&package, &package, &[drr_freezed::load]);
+    for (i, (_, code, message)) in cases.iter().enumerate() {
+        let error = error_of(&results, &format!("lib/c{i}.freezed.dart"));
+        assert!(error.contains(message), "{code}\n{error}");
+    }
+}
+
+#[test]
 fn code_that_freezed_3_refuses() {
     let package = Path::new(env!("CARGO_TARGET_TMPDIR")).join("freezed_3_refused");
     empty_copy("freezed_3", &package);

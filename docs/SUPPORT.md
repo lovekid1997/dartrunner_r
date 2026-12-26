@@ -10,19 +10,17 @@ else is not supported, even if it seems to work.
 
 | Package | Supported |
 |---|---|
-| `freezed` | 2.2.0, 2.2.1, 2.3.0, 2.3.1, 2.3.2, 2.3.3, 2.3.4, 2.3.5, 2.4.1, 2.4.2, 2.4.3, 2.4.4, 2.4.5, 2.4.6, 2.4.7, 2.4.8, 2.5.0, 2.5.1, 2.5.2, 2.5.3, 2.5.4, 2.5.5, 2.5.6, 2.5.7, 2.5.8, 3.0.0, 3.0.1, 3.0.2, 3.0.3, 3.0.4, 3.0.5, 3.0.6, 3.1.0, 3.2.0, 3.2.1, 3.2.2, 3.2.3, 3.2.4, 3.2.5 |
-| `retrofit_generator` | 4.2.0, 5.0.0, 5.0.0+1, 6.0.0, 6.0.0+1, 6.0.0+2, 6.0.0+3, 7.0.0, 7.0.1, 7.0.1+1, 7.0.2, 7.0.3, 7.0.5, 7.0.6, 7.0.7, 7.0.8, 8.0.0, 8.0.1, 8.0.2, 8.0.3, 8.0.4, 8.0.5, 8.0.6, 8.1.0, 8.1.1, 8.1.2, 8.2.0, 8.2.1, 9.0.0, 9.1.0, 9.1.1, 9.1.2, 9.1.3, 9.1.4, 9.1.5, 9.1.7, 9.1.8, 9.1.9, 9.2.0, 9.3.0, 9.6.0, 9.7.0, 10.0.0, 10.0.1, 10.0.2, 10.0.4, 10.0.5, 10.0.6, 10.1.0, 10.1.1, 10.1.2, 10.1.3, 10.1.4, 10.2.0, 10.2.1, 10.2.3, 10.2.4, 10.2.5, 10.2.6, 10.2.7, 10.2.8, 10.2.9, 10.3.2, 10.3.3, 10.3.4 |
+| `freezed` | 2.2.0, 2.2.1, 2.3.0, 2.3.1, 2.3.2, 2.3.3, 2.3.4, 2.3.5, 2.4.1, 2.4.2, 2.4.3, 2.4.4, 2.4.5, 2.4.6, 2.4.7, 2.4.8, 2.5.0, 2.5.1, 2.5.2, 2.5.3, 2.5.4, 2.5.5, 2.5.6, 2.5.7, 2.5.8, 3.0.0, 3.0.1, 3.0.2, 3.0.3, 3.0.4, 3.0.5, 3.0.6, 3.1.0, 3.2.0, 3.2.1, 3.2.2, 3.2.3, 3.2.4, 3.2.5, 4.0.0, 4.0.1, 4.0.2, 4.0.3 |
+| `retrofit_generator` | 4.2.0, 5.0.0, 5.0.0+1, 6.0.0, 6.0.0+1, 6.0.0+2, 6.0.0+3, 7.0.0, 7.0.1, 7.0.1+1, 7.0.2, 7.0.3, 7.0.5, 7.0.6, 7.0.7, 7.0.8, 8.0.0, 8.0.1, 8.0.2, 8.0.3, 8.0.4, 8.0.5, 8.0.6, 8.1.0, 8.1.1, 8.1.2, 8.2.0, 8.2.1, 9.0.0, 9.1.0, 9.1.1, 9.1.2, 9.1.3, 9.1.4, 9.1.5, 9.1.7, 9.1.8, 9.1.9, 9.2.0, 9.3.0, 9.6.0, 9.7.0, 10.0.0, 10.0.1, 10.0.2, 10.0.4, 10.0.5, 10.0.6, 10.1.0, 10.1.1, 10.1.2, 10.1.3, 10.1.4, 10.2.0, 10.2.1, 10.2.3, 10.2.4, 10.2.5, 10.2.6, 10.2.7, 10.2.8, 10.2.9, 10.2.10, 10.2.11, 10.3.2, 10.3.3, 10.3.4 |
 | `envied_generator` | 0.3.0+1, 0.3.0+2, 0.3.0+3, 0.5.0, 0.5.1, 0.5.2, 0.5.3, 0.5.4, 0.5.4+1, 1.0.0, 1.0.1, 1.1.0, 1.1.1, 1.2.0, 1.2.1, 1.3.0, 1.3.1, 1.3.2, 1.3.3, 1.3.4, 1.3.5, 1.3.6, 1.3.7, 1.3.8, 1.3.9, 1.3.10, 1.3.11 |
-| `json_serializable` | 6.5.4, 6.6.0, 6.6.1, 6.6.2, 6.7.0, 6.7.1, 6.8.0, 6.9.0, 6.9.1, 6.9.2, 6.9.3, 6.9.4, 6.9.5, 6.10.0, 6.11.0, 6.11.1, 6.11.2, 6.11.3, 6.11.4, 6.12.0, 6.13.0, 6.13.1, 6.13.2, 6.14.0, 6.14.1 |
-| `riverpod_generator` | 2.3.0, 2.3.1, 2.3.2, 2.3.3, 2.3.5, 2.3.6, 2.3.7, 2.3.8, 2.3.9, 2.3.10, 2.3.11, 2.4.0, 2.4.2, 2.4.3, 2.4.4, 2.6.1, 2.6.2, 2.6.3, 2.6.4, 2.6.5, 3.0.0, 3.0.1, 3.0.2, 3.0.3, 4.0.0+1, 4.0.2, 4.0.3, 4.0.4 |
-| `mockito` | 5.3.2, 5.4.0, 5.4.1, 5.4.2, 5.4.3, 5.4.4, 5.4.5, 5.4.6, 5.5.0, 5.5.1, 5.6.1, 5.6.3, 5.6.4 |
-| `injectable_generator` | 2.2.0, 2.3.0, 2.4.0, 2.4.1, 2.4.2, 2.5.0, 2.5.1, 2.6.0, 2.6.1, 2.6.2, 2.7.0, 2.8.0, 2.8.1, 2.9.0, 2.9.1, 2.10.0, 2.11.0, 2.11.1, 2.12.0, 2.12.1, 3.0.0, 3.0.1, 3.0.2 |
+| `json_serializable` | 6.5.4, 6.6.0, 6.6.1, 6.6.2, 6.7.0, 6.7.1, 6.8.0, 6.9.0, 6.9.1, 6.9.2, 6.9.3, 6.9.4, 6.9.5, 6.10.0, 6.11.0, 6.11.1, 6.11.2, 6.11.3, 6.11.4, 6.12.0, 6.13.0, 6.13.1, 6.13.2, 6.14.0, 6.14.1, 6.15.0, 6.15.1, 6.15.2 |
+| `riverpod_generator` | 2.3.0, 2.3.1, 2.3.2, 2.3.3, 2.3.5, 2.3.6, 2.3.7, 2.3.8, 2.3.9, 2.3.10, 2.3.11, 2.4.0, 2.4.2, 2.4.3, 2.4.4, 2.6.1, 2.6.2, 2.6.3, 2.6.4, 2.6.5, 3.0.0, 3.0.1, 3.0.2, 3.0.3, 4.0.0+1, 4.0.2, 4.0.3, 4.0.4, 4.0.7, 4.0.8, 4.0.9, 4.0.10 |
+| `mockito` | 5.3.2, 5.4.0, 5.4.1, 5.4.2, 5.4.3, 5.4.4, 5.4.5, 5.4.6, 5.5.0, 5.5.1, 5.6.1, 5.6.3, 5.6.4, 5.6.5, 5.7.0, 5.8.0, 5.8.1, 5.9.0, 5.9.1 |
+| `injectable_generator` | 2.2.0, 2.3.0, 2.4.0, 2.4.1, 2.4.2, 2.5.0, 2.5.1, 2.6.0, 2.6.1, 2.6.2, 2.7.0, 2.8.0, 2.8.1, 2.9.0, 2.9.1, 2.10.0, 2.11.0, 2.11.1, 2.12.0, 2.12.1, 3.0.0, 3.0.1, 3.0.2, 3.1.0, 3.1.1, 3.1.2, 3.1.3, 3.1.4 |
 | `flutter_gen_runner` | 5.11.0, 5.12.0, 5.13.0, 5.13.0+1, 5.14.0, 5.14.1, 5.15.0, 5.15.1 |
 
-Newer versions are not supported yet: freezed 4, retrofit_generator 10.2.10 and
-10.2.11, json_serializable 6.15, riverpod_generator 4.0.7 and later, mockito
-5.6.5 and later, injectable_generator 3.1. They need Dart 3.12 or read primary
-constructors. riverpod_generator 2.6.0 and 4.0.1 are not supported.
+riverpod_generator 2.6.0, 4.0.1 and 4.0.6 are not supported. 4.0.6 cannot be
+installed: its dependencies exclude each other.
 `envied_generator` 0.3.0 never writes a `.g.dart` file and is not supported.
 
 ### Dart versions of the tests
@@ -52,6 +50,13 @@ constructors. riverpod_generator 2.6.0 and 4.0.1 are not supported.
 | mockito | 5.5.1 to 5.6.4 | 3.8 or 3.10 |
 | injectable_generator | 2.7.0 to 2.9.1 | 3.7 or 3.8 |
 | injectable_generator | 2.10.0 to 3.0.2 | 3.10 |
+| freezed | 4.0.0 to 4.0.3 | 3.13, the last also 3.14 |
+| json_serializable | 6.15.0 to 6.15.2 | 3.13, the last also 3.14 |
+| riverpod_generator | 4.0.7 to 4.0.10 | 3.13, the last also 3.14 |
+| mockito | 5.6.5 to 5.9.1 | 3.13, the last also 3.14 |
+| injectable_generator | 3.1.0 to 3.1.4 | 3.13, the last also 3.14 |
+| retrofit_generator | 10.2.10, 10.2.11 and 10.3.4 | 3.13 and 3.14 |
+| envied_generator, flutter_gen_runner | 1.3.11 and 5.15.1 | also 3.13 and 3.14 |
 
 A range means the versions of the first table that are in it. Some fixture
 files use features that a version does not have. They are left out for that
@@ -69,6 +74,16 @@ is the same, but `drr check` reports a difference.
 
 The lists of versions and Dart versions for the tests are in
 `fixtures/<generator>.json`.
+
+### freezed 4
+
+Refused, with an error:
+
+- Generic function types, such as `T Function<T>(T)`, and a `typedef` of `dynamic`
+  or `void` inside of another type.
+- A type that no import of the library shows.
+- In a `_()` constructor, an optional positional parameter that no property has,
+  when its default value is not a simple literal.
 
 ### retrofit_generator
 
@@ -115,6 +130,10 @@ Refused with an error, among others:
   own type in its library, and a converter with a private constructor and a
   top level constant.
 
+From 6.15.0 also refused: a getter as `valueField` of an enum, as in the original,
+some `const` records inside of a default value, and a `fromJson` function with a
+type parameter that has no bound.
+
 ### envied_generator
 
 All options of `@Envied` and `@EnviedField` are supported, also `inheritFrom` and
@@ -150,6 +169,8 @@ Refused with an error, among others:
   object is not created in the list of parameters.
 - Records before mockito 5.4.2, and `mixingIn` before 5.4.0.
 
+From 5.8.0 also refused: mocks of extension types, such as those of JS interop.
+
 ### injectable_generator
 
 All annotations of injectable, also own subclasses and constants of them,
@@ -166,6 +187,9 @@ system, and on earlier builds. `drr` keeps the order of the present config file
 when there is one, and otherwise takes that of the file system. The same goes for
 the micro package module that the package has for itself. Before 2.6.1, the
 original also uses random numbers from 24 services on.
+
+From 3.1.4 also refused: eager singletons that need each other. The original does
+not end then.
 
 ### flutter_gen_runner
 
@@ -246,10 +270,17 @@ folder in `DRR_CACHE`. `--no-cache` turns it off. See
 | 3.24 | 3.5 | **tested**, the main target |
 | 3.27 | 3.6 | not tested |
 | 3.29 to 3.38 | 3.7 to 3.10 | **tested**, for the versions above |
-| 3.41 and later | 3.11 and later | few tests, for the versions above |
+| 3.41 | 3.11 | not tested |
+| 3.44 | 3.12 | not tested |
+| 3.47 and 3.50 | 3.13 and 3.14 | **tested**, for the versions above |
 
-A library that uses syntax of Dart 3.13, such as primary constructors, is not
-supported yet.
+**Primary constructors** (Dart 3.13) are not supported yet: `drr` refuses a library
+that declares a class or an enum with one, and does not change its files. A library
+that only uses such a class of another library is supported, except that
+json_serializable refuses a class that inherits fields from it.
+
+A source file whose own name ends in `.g.dart` or another generated extension is
+not read as input.
 
 ## Operating systems
 

@@ -5,18 +5,21 @@
 use std::cell::RefCell;
 
 use anyhow::{Context, Result, bail};
-use dartr_ast::ParameterKind;
+use dartr_ast::{ParameterKind, RecordLiteral, RecordLiteralNamedField};
+use dartr_constant::InstanceState;
 use dartr_element::{
     ConstructorElement, Ctx, EId, ElementId, FormalParameterElement, InterfaceElement, TypeId,
+    TypeKind,
 };
 use dartr_link::dump;
+use dartr_link::outline::super_constructor_parameter;
 use dartr_typesystem::{TypeExt, lookup};
 use drr_core::constants::{Constants, Value, peek, peek_string};
 use drr_core::element::default_value_code;
 
 use crate::config::{ClassConfig, Options, flags};
 use crate::fields::{Field, Key};
-use crate::literal::{escape, non_private};
+use crate::literal::{Literal, escape, non_private};
 use crate::types::Types;
 use crate::{Version, enums, meta};
 
@@ -138,15 +141,20 @@ impl<'c> Class<'c, '_> {
         options: Options,
         element: EId<InterfaceElement>,
     ) -> Result<Class<'c, 'a>> {
-        let types = Types { ctx, version };
+        let types = Types {
+            ctx,
+            version,
+            library: ctx.element_data(element.raw()).and_then(|d| d.library),
+        };
         let name = types.name(element.raw()).to_owned();
-        let constructor = options.constructor;
+        let constructor = options.constructor.clone();
         let mut params = Vec::new();
         let mut param_defaults = Vec::new();
         if let Some(found) = constructor_by_name(ctx, element, &constructor) {
             params.clone_from(&ctx.get(found).formal_params);
             for &parameter in &params {
-                if let Some(code) = default_value_code(ctx, parameter, options.old_analyzer)? {
+                if let Some(mut code) = default_value_code(ctx, parameter, options.old_analyzer)? {
+                    code = record_default(constants, types, &options, parameter, code)?;
                     let name = types.name(parameter.raw()).to_owned();
                     param_defaults.push((name, code));
                 }
@@ -265,18 +273,38 @@ impl<'c> Class<'c, '_> {
             unavailable.push((field.name.clone(), reason));
         }
 
+        // The fields with `includeToJson: true` and a getter.
+        let mut explicit: Vec<(Field, Key)> = Vec::new();
+        for field in &sorted {
+            let key = self.key(field)?;
+            let included = can_include && key.include_to_json == Some(true);
+            if included && (!self.types.is_6_15() || field.getter(self.types.ctx).is_some()) {
+                explicit.push((field.clone(), key));
+            }
+        }
+
         let mut out = Vec::new();
         let mut used = accessible.clone();
         if self.config.create_factory {
-            let (factory, names) = self.factory(&accessible, &unavailable)?;
+            let allowed: &[(Field, Key)] = if self.types.is_6_15() && self.config.create_to_json {
+                &explicit
+            } else {
+                &[]
+            };
+            let (factory, names) = self.factory(&accessible, &unavailable, allowed)?;
             out.push(factory);
             used.retain(|(f, _)| names.contains(&f.name));
-            // `includeToJson: true` brings a field back.
-            for field in &sorted {
-                let key = self.key(field)?;
-                let included = can_include && key.include_to_json == Some(true);
-                if included && !used.iter().any(|(f, _)| f.id == field.id) {
-                    used.push((field.clone(), key));
+            // 6.15.0 and 6.15.1 also check before fields are dropped.
+            if self.types.version == Version::V6_15_0 {
+                check_duplicates(&used)?;
+            }
+        }
+        // `includeToJson: true` brings a field back; before 6.15.0 only
+        // with a factory.
+        if self.config.create_factory || self.types.is_6_15() {
+            for (field, key) in explicit {
+                if !used.iter().any(|(f, _)| f.id == field.id) {
+                    used.push((field, key));
                 }
             }
             used.sort_by_key(|(f, _)| sorted.iter().position(|s| s.id == f.id));
@@ -290,14 +318,7 @@ impl<'c> Class<'c, '_> {
             };
             excluded != Some(false)
         });
-        for (i, (_, key)) in used.iter().enumerate() {
-            if used[..i].iter().any(|(_, other)| other.name == key.name) {
-                bail!(
-                    "More than one field has the JSON key for name \"{}\".",
-                    key.name
-                );
-            }
-        }
+        check_duplicates(&used)?;
 
         if self.config.create_field_map {
             out.push(self.field_map(&used));
@@ -317,6 +338,212 @@ impl<'c> Class<'c, '_> {
         out.extend(self.members.take());
         Ok(out)
     }
+}
+
+fn check_duplicates(fields: &[(Field, Key)]) -> Result<()> {
+    for (i, (_, key)) in fields.iter().enumerate() {
+        if fields[..i].iter().any(|(_, other)| other.name == key.name) {
+            bail!(
+                "More than one field has the JSON key for name \"{}\".",
+                key.name
+            );
+        }
+    }
+    Ok(())
+}
+
+/// The record literals of a default value that `toSource` of dartr does not
+/// write as new analyzers do.
+#[derive(Default)]
+struct Records {
+    /// The whole value is a `const` record.
+    is_const: bool,
+    /// A record inside of it is `const`.
+    has_const_inside: bool,
+    /// One has a single positional field.
+    has_single: bool,
+}
+
+fn records_of(ctx: &Ctx<'_>, parameter: EId<FormalParameterElement>) -> Records {
+    let Some(initializer) = dump::constant_initializer2(ctx, parameter.raw()) else {
+        let inherited = super_constructor_parameter(ctx, parameter);
+        return inherited.map_or_else(Records::default, |p| records_of(ctx, p));
+    };
+    let Some(ast) = ctx.store(initializer.fragment.store()).const_ast.try_get() else {
+        return Records::default();
+    };
+    let ast = ast.ast();
+    let top = initializer.expression.0;
+    let is_const = |node| {
+        ast.cast::<RecordLiteral>(node)
+            .is_some_and(|r| ast[r].const_keyword.is_some())
+    };
+    let is_single = |node| {
+        ast.cast::<RecordLiteral>(node).is_some_and(|r| {
+            let fields = ast.list(ast[r].fields);
+            fields.len() == 1 && !ast.is::<RecordLiteralNamedField>(fields[0])
+        })
+    };
+    let mut out = Records {
+        is_const: is_const(top),
+        has_const_inside: false,
+        has_single: is_single(top),
+    };
+    let mut nodes = ast.children(top);
+    while let Some(node) = nodes.pop() {
+        out.has_const_inside |= is_const(node);
+        out.has_single |= is_single(node);
+        nodes.extend(ast.children(node));
+    }
+    out
+}
+
+/// The code of a default value with records. Since 6.15.0
+/// (`_ctorParamDefault`), one with a record of one positional field is written
+/// from its value.
+fn record_default(
+    constants: &Constants<'_>,
+    types: Types<'_, '_>,
+    options: &Options,
+    parameter: EId<FormalParameterElement>,
+    code: String,
+) -> Result<String> {
+    let records = records_of(types.ctx, parameter);
+    let is_const = options.record_const && records.is_const || code.starts_with("const ");
+    let formatted = constants
+        .value_of(parameter.raw())
+        .filter(|value| {
+            let ty = dump::formal_parameter_type(types.ctx, parameter);
+            types.is_6_15() && has_single_record(types, Some(ty), Some(value))
+        })
+        .and_then(|value| format_value(types, &value));
+    let out = match formatted {
+        Some(formatted) => formatted,
+        None if options.record_const && records.has_const_inside => {
+            bail!("a `const` record inside of a default value is not supported")
+        }
+        None if options.record_comma && records.has_single => {
+            bail!("a record with one field in a default value is not supported")
+        }
+        None => code,
+    };
+    Ok(if is_const && !out.starts_with("const ") {
+        format!("const {out}")
+    } else {
+        out
+    })
+}
+
+/// `_containsSinglePositionalRecord`.
+fn has_single_record(types: Types<'_, '_>, ty: Option<TypeId>, value: Option<&Value>) -> bool {
+    let ctx = types.ctx;
+    if let Some(ty) = ty {
+        match *ctx.ty(ty) {
+            TypeKind::Record {
+                positional, named, ..
+            } => {
+                let positional = ctx.list(positional).to_vec();
+                let named = ctx.list(named).iter().map(|f| f.ty).collect::<Vec<_>>();
+                if positional.len() == 1 && named.is_empty() {
+                    return true;
+                }
+                let mut fields = positional.into_iter().chain(named);
+                if fields.any(|f| has_single_record(types, Some(f), None)) {
+                    return true;
+                }
+            }
+            TypeKind::Interface { .. } => {
+                let mut args = types.args(ty).into_iter();
+                if args.any(|a| has_single_record(types, Some(a), None)) {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+    }
+    let Some(value) = value.filter(|v| !v.is_null()) else {
+        return false;
+    };
+    let any = |values: Vec<&Value>| {
+        let mut values = values.into_iter();
+        values.any(|v| has_single_record(types, Some(v.ty), Some(v)))
+    };
+    if let InstanceState::Record(record) = &value.state {
+        if record.positional_fields.len() == 1 && record.named_fields.is_empty() {
+            return true;
+        }
+        let values = record.positional_fields.iter();
+        return any(values.chain(record.named_fields.values()).collect());
+    }
+    if let Some(list) = value.to_list_value() {
+        return any(list.iter().collect());
+    }
+    if let Some(set) = value.to_set_value() {
+        return any(set.iter().collect());
+    }
+    value
+        .to_map_value()
+        .is_some_and(|map| any(map.iter().flat_map(|(k, v)| [k, v]).collect()))
+}
+
+/// `_formatConstantValueWithRecords`.
+fn format_value(types: Types<'_, '_>, value: &Value) -> Option<String> {
+    let ctx = types.ctx;
+    if value.is_null() {
+        return Some("null".to_owned());
+    }
+    let literal = match &value.state {
+        InstanceState::Bool(_) => value.to_bool_value().map(Literal::Bool),
+        InstanceState::Int(_) => value.to_int_value().map(Literal::Int),
+        InstanceState::Double(_) => value.to_double_value().map(Literal::Double),
+        InstanceState::String(_) => {
+            (value.to_string_value()).map(|s| Literal::String(s.to_owned()))
+        }
+        _ => None,
+    };
+    if let Some(literal) = literal {
+        return literal.to_dart().ok();
+    }
+    let join = |values: Vec<&Value>| -> Option<Vec<String>> {
+        values.into_iter().map(|v| format_value(types, v)).collect()
+    };
+    if types.is_enum(value.ty) {
+        let class = drr_core::element::interface_of(ctx, value.ty)?;
+        let index = usize::try_from(peek(value, "index")?.to_int_value()?).ok()?;
+        let constant = enums::constants_of(ctx, class).into_iter().nth(index)?;
+        return Some(format!(
+            "{}.{}",
+            types.name(class.raw()),
+            types.name(constant.raw())
+        ));
+    }
+    if let InstanceState::Record(record) = &value.state {
+        let mut parts = join(record.positional_fields.iter().collect())?;
+        for (name, value) in &record.named_fields {
+            parts.push(format!("{name}: {}", format_value(types, value)?));
+        }
+        let single = record.positional_fields.len() == 1 && record.named_fields.is_empty();
+        let comma = if single { "," } else { "" };
+        return Some(format!("({}{comma})", parts.join(", ")));
+    }
+    if let Some(list) = value.to_list_value() {
+        return Some(format!("[{}]", join(list.iter().collect())?.join(", ")));
+    }
+    if let Some(set) = value.to_set_value() {
+        return Some(format!("{{{}}}", join(set.iter().collect())?.join(", ")));
+    }
+    let map = value.to_map_value()?;
+    let entries = map
+        .iter()
+        .map(|(k, v)| {
+            Some(format!(
+                "{}: {}",
+                format_value(types, k)?,
+                format_value(types, v)?
+            ))
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Some(format!("{{{}}}", entries.join(", ")))
 }
 
 pub fn generate(

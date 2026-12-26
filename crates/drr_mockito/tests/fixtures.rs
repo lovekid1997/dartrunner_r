@@ -15,6 +15,11 @@ fn mockito_5_6() {
     compare("mockito_5_6", ".mocks.dart", LOAD, &[]);
 }
 
+#[test]
+fn mockito_5_9() {
+    compare("mockito_5_9", ".mocks.dart", LOAD, &[]);
+}
+
 /// The original refuses or breaks both of these.
 #[test]
 fn wrong_code_for_mockito_5_6() {

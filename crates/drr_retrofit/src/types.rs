@@ -9,6 +9,7 @@ use dartr_typesystem::{TypeExt, lookup};
 use drr_core::constants::{Constants, peek};
 use drr_core::element::{all_supertypes, display, has_question, interface_of, is_named};
 use drr_core::emit::CodeBuilder;
+use drr_core::source::Writes;
 
 const BUILT_LIST: &str = "package:built_collection/src/list.dart";
 const BUILT_MAP: &str = "package:built_collection/src/map.dart";
@@ -25,6 +26,7 @@ pub struct Types<'c, 'a, 'k> {
     /// Before analyzer 10.2, a constant has its named arguments in the order of
     /// the call, then in that of the declaration.
     pub in_order_of_call: bool,
+    pub writes: Writes,
     pub style: CodeBuilder,
 }
 
@@ -74,12 +76,12 @@ impl Types<'_, '_, '_> {
         }
     }
 
-    /// The name of the `typedef` of a record, since 10.3.2.
+    /// The name of the `typedef` of a record, since 10.2.11.
     fn record_name(&self, ty: TypeId) -> Option<String> {
         let TypeKind::Record { alias, .. } = *self.ctx.ty(ty) else {
             return None;
         };
-        let alias = alias.filter(|_| self.version >= V10_3_2)?;
+        let alias = alias.filter(|_| self.version >= V10_2_11)?;
         let alias = self.ctx.alias(alias).element.raw();
         self.ctx.element_name(alias).map(str::to_owned)
     }

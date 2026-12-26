@@ -25,6 +25,26 @@ fn riverpod_options_new() {
     compare("riverpod_options_new", ".g.dart", LOAD, &[]);
 }
 
+#[test]
+fn riverpod_4_1() {
+    compare("riverpod_4_1", ".g.dart", LOAD, &[]);
+}
+
+/// Since 4.0.10 each type of riverpod needs an import that has it.
+#[test]
+fn type_without_an_import() {
+    let package = Path::new(env!("CARGO_TARGET_TMPDIR")).join("riverpod_4_1_wrong");
+    empty_copy("riverpod_4_1", &package);
+    let code = "import 'package:riverpod_annotation/riverpod_annotation.dart' \
+                show riverpod, ProviderFor;\n\
+                import 'package:riverpod/riverpod.dart' show Ref;\n\
+                part 'case.g.dart';\n@riverpod int a(Ref ref) => 1;\n";
+    fs::write(package.join("lib/case.dart"), code).unwrap();
+    let results = generate(&package, &package, LOAD);
+    let error = error_of(&results, "lib/case.g.dart");
+    assert!(error.contains("Cannot find import for $"), "{error}");
+}
+
 /// The original refuses all of these.
 #[test]
 fn wrong_code_for_riverpod_4() {

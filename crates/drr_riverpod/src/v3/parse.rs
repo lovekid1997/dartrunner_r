@@ -19,10 +19,12 @@ use dartr_typesystem::TypeExt;
 use drr_core::constants::{Constants, Value};
 use drr_core::element::{all_supertypes, annotation_class, interface_of, is_named};
 use drr_core::session::Library;
-use drr_core::source::to_source;
+use drr_core::source::{Writes, source, to_source};
+
+use super::source::hash;
 
 use super::buffer::Code;
-use crate::parse::{Async, hash};
+use crate::parse::Async;
 use crate::{Options, Version, titled};
 
 const URI: &str = "package:riverpod_annotation/src/riverpod_annotation.dart";
@@ -34,6 +36,10 @@ pub struct Parser<'c, 'a> {
     pub options: &'c Options,
     pub version: Version,
     pub reads_all_comments: bool,
+    /// Since analyzer 13, also named and optional parameters are nodes with
+    /// their own comment.
+    pub all_parameter_docs: bool,
+    pub writes: Writes,
 }
 
 /// `GeneratorProviderDeclarationElement`: what other providers see.
@@ -433,11 +439,13 @@ impl Parser<'_, '_> {
             element: own,
             docs: docs(ast, comment),
             metadata: annotations.join(" "),
-            hash: hash(ast, node, false),
+            hash: hash(ast, node, self.writes),
             retry,
             transitive,
             parameters: parsed,
-            generics_definition: types.map(|t| to_source(ast, t)).unwrap_or_default(),
+            generics_definition: types
+                .map(|t| source(ast, t, self.writes))
+                .unwrap_or_default(),
             generics: generics.collect(),
             has_type_parameters: types.is_some(),
             kind,
@@ -483,7 +491,8 @@ impl Parser<'_, '_> {
             None => "dynamic".to_owned(),
             Some(_) => self.code.ty(dump::formal_parameter_type(ctx, element))?,
         };
-        let sources = ast.list(p.metadata).iter().map(|&a| to_source(ast, a));
+        let sources = ast.list(p.metadata).iter();
+        let sources = sources.map(|&a| source(ast, a, self.writes));
         let mut metadata = sources.collect::<Vec<_>>().join(" ");
         if !metadata.is_empty() {
             metadata.push(' ');
@@ -496,7 +505,7 @@ impl Parser<'_, '_> {
             let source = self.constants.source_of(element.raw());
             default = Some(self.code.constant(&value, source.as_ref(), true)?);
         }
-        let docs = if p.kind == ParameterKind::Required {
+        let docs = if p.kind == ParameterKind::Required || self.all_parameter_docs {
             docs(ast, p.documentation_comment)
         } else {
             let begin = (ast.list(p.metadata).first().map(|&a| ast[a].at_sign))

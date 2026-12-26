@@ -5,8 +5,8 @@ use std::collections::{HashMap, HashSet};
 
 use anyhow::{Context, Result, bail};
 use dartr_element::{
-    AliasId, Ctx, DirectiveUri, EId, ElemRef, ElementId, FormalParameterElement, FunctionTypeData,
-    InterfaceElement, LibraryElement, Tag, TypeAliasElement, TypeId, TypeKind,
+    AliasId, ClassElement, Ctx, DirectiveUri, EId, ElemRef, ElementId, FormalParameterElement,
+    FunctionTypeData, InterfaceElement, LibraryElement, Tag, TypeAliasElement, TypeId, TypeKind,
     TypeParameterElement,
 };
 use dartr_link::dump;
@@ -14,7 +14,7 @@ use dartr_typesystem::{TypeExt, lookup, member};
 use drr_core::constants::{Constants, Value, class_of};
 use drr_core::element::exported;
 use drr_core::emit::CodeBuilder;
-use drr_core::package::decode_uri;
+use drr_core::package::{decode_uri, encode_path};
 use drr_core::revive::revive;
 
 use crate::Engine;
@@ -41,14 +41,17 @@ pub struct Uris<'c, 'a> {
     /// The package folder, and the folder of the output in it.
     root: String,
     folder: String,
+    package: String,
 }
 
 impl<'c, 'a> Uris<'c, 'a> {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         constants: &'c Constants<'a>,
         targets: &[Target],
         root: String,
         output: &str,
+        package: &str,
         version: Version,
         engine: Engine,
         style: CodeBuilder,
@@ -68,6 +71,7 @@ impl<'c, 'a> Uris<'c, 'a> {
             known: HashMap::new(),
             root,
             folder: output.rsplit_once('/').map_or("", |f| f.0).to_owned(),
+            package: package.to_owned(),
         };
         for target in targets {
             out.add_types_from(&ctx, target.class_type);
@@ -82,12 +86,37 @@ impl<'c, 'a> Uris<'c, 'a> {
             for import in &fragment.library_imports {
                 if let DirectiveUri::Library { library, .. } = &import.directive.uri
                     && !out.imported.contains(library)
+                    && !(version >= V5_8_1 && is_internal_sdk(&ctx, *library))
                 {
                     out.imported.push(*library);
                 }
             }
         }
+        // Since 5.8.1 the order of the imports does not count.
+        if version >= V5_8_1 {
+            let mut imported = std::mem::take(&mut out.imported);
+            imported.sort_by_cached_key(|&l| out.sort_key(&ctx, l));
+            out.imported = imported;
+        }
         out
+    }
+
+    /// `_compareLibraries`: the scheme, then public files before those in
+    /// `src/`, then the path.
+    fn sort_key(&self, ctx: &Ctx<'_>, library: EId<LibraryElement>) -> (String, bool, String) {
+        let uri = dump::library_uri(ctx, library);
+        let (scheme, path) = uri.split_once(':').unwrap_or(("", uri));
+        let (scheme, path) = match path.strip_prefix("//") {
+            // A file that is not in `lib/` has an `asset:` URI there.
+            Some(file) if scheme == "file" => {
+                let decoded = decode_uri(file);
+                let relative = decoded.strip_prefix(&format!("{}/", self.root));
+                let path = relative.map(|r| encode_path(&format!("{}/{r}", self.package)));
+                ("asset", path.unwrap_or_else(|| file.to_owned()))
+            }
+            _ => (scheme, path.to_owned()),
+        };
+        (scheme.to_owned(), path.contains("/src/"), path)
     }
 
     /// The library of a type or of an alias.
@@ -130,6 +159,13 @@ impl<'c, 'a> Uris<'c, 'a> {
         if let Some(alias) = alias {
             self.visit_alias(ctx, alias);
         }
+        if self.version >= V5_9_1
+            && let Some(alias) = ctx.type_alias(ty)
+        {
+            for &argument in ctx.list(ctx.alias(alias).args) {
+                self.add_all_types_from(ctx, argument);
+            }
+        }
         match *ctx.ty(ty) {
             TypeKind::Interface { .. } => {
                 for &argument in ctx.type_arguments(ty) {
@@ -147,6 +183,17 @@ impl<'c, 'a> Uris<'c, 'a> {
                 }
                 for field in ctx.list(named) {
                     self.add_all_types_from(ctx, field.ty);
+                }
+            }
+            TypeKind::Function(function) if self.version >= V5_9_1 => {
+                self.add_all_types_from(ctx, function.ret);
+                for parameter in ctx.list(function.params) {
+                    self.add_all_types_from(ctx, parameter.ty);
+                }
+                for &parameter in ctx.list(function.type_params) {
+                    if let Some(bound) = ctx.type_parameter_bound(parameter) {
+                        self.add_all_types_from(ctx, bound);
+                    }
                 }
             }
             _ => {}
@@ -197,9 +244,9 @@ impl<'c, 'a> Uris<'c, 'a> {
     }
 
     fn visit_class(&mut self, ctx: &Ctx<'_>, class: EId<InterfaceElement>) {
-        if class.raw().tag() != Tag::ExtensionType {
-            self.elements.insert(class.raw());
-        }
+        // Extension types since 5.8.0.
+        let is_known = class.raw().tag() != Tag::ExtensionType || self.version >= V5_8_0;
+        let is_new = is_known && self.elements.insert(class.raw());
         let data = ctx.interface(class);
         for setter in &data.setters {
             self.visit_parameters(ctx, setter.raw());
@@ -220,6 +267,16 @@ impl<'c, 'a> Uris<'c, 'a> {
         }
         for &parameter in &data.type_params {
             self.visit_type_parameter(ctx, parameter);
+        }
+        if is_new && self.version >= V5_9_1 {
+            self.add_sealed_subtypes(ctx, class);
+        }
+    }
+
+    /// `_addDirectSubtypesOfSealed`.
+    fn add_sealed_subtypes(&mut self, ctx: &Ctx<'_>, class: EId<InterfaceElement>) {
+        for subtype in direct_subtypes_of_sealed(ctx, class) {
+            self.add_type(ctx, dump::this_type(ctx, subtype));
         }
     }
 
@@ -303,6 +360,9 @@ impl<'c, 'a> Uris<'c, 'a> {
                 {
                     self.elements.extend(exported(ctx, future, "Future"));
                 }
+                if is_new && self.version >= V5_9_0 {
+                    self.add_sealed_subtypes(ctx, element);
+                }
             }
             TypeKind::Function(function) => {
                 self.add_type(ctx, function.ret);
@@ -360,6 +420,11 @@ impl<'c, 'a> Uris<'c, 'a> {
         }
     }
 
+    /// Whether the original has a URI for [element].
+    pub fn knows(&self, element: ElementId) -> bool {
+        self.elements.contains(&element)
+    }
+
     /// `_typeImport`: `None` for an element without a library.
     pub fn of(&mut self, ctx: &Ctx<'_>, element: ElementId) -> Result<Option<String>> {
         let Some(library) = ctx.element_data(element).and_then(|d| d.library) else {
@@ -402,6 +467,63 @@ impl<'c, 'a> Uris<'c, 'a> {
             to.remove(0);
         }
         Ok(format!("{}{}", "../".repeat(from.len()), to.join("/")))
+    }
+}
+
+/// A library of the SDK whose name starts with `dart._`.
+fn is_internal_sdk(ctx: &Ctx<'_>, library: EId<LibraryElement>) -> bool {
+    dump::library_uri(ctx, library).starts_with("dart:")
+        && name_of(ctx, library.raw()).starts_with("dart._")
+}
+
+/// `_directSubtypesOfSealed`: the classes and enums of the library that
+/// extend, implement or mix in [class], also through mixins of the library.
+pub fn direct_subtypes_of_sealed(
+    ctx: &Ctx<'_>,
+    class: EId<InterfaceElement>,
+) -> Vec<EId<InterfaceElement>> {
+    let mut out = Vec::new();
+    let e = class.raw();
+    if e.cast::<ClassElement>().is_some() && dump::is_sealed(ctx, e) {
+        subtypes_in_library(ctx, class, &mut HashSet::from([class]), &mut out);
+    }
+    out
+}
+
+fn subtypes_in_library(
+    ctx: &Ctx<'_>,
+    element: EId<InterfaceElement>,
+    visited: &mut HashSet<EId<InterfaceElement>>,
+    out: &mut Vec<EId<InterfaceElement>>,
+) {
+    let Some(library) = ctx.element_data(element.raw()).and_then(|d| d.library) else {
+        return;
+    };
+    let data = ctx.get(library);
+    let candidates: Vec<EId<InterfaceElement>> = (data.classes.iter().map(|e| e.upcast()))
+        .chain(data.enums.iter().map(|e| e.upcast()))
+        .chain(data.mixins.iter().map(|e| e.upcast()))
+        .collect();
+    for candidate in candidates {
+        let is_mixin = candidate.raw().tag() == Tag::Mixin;
+        let supertype = ctx.element_supertype(candidate);
+        let mut parents = (supertype.iter())
+            .chain(ctx.element_interfaces(candidate))
+            .chain(ctx.element_mixins(candidate))
+            .chain(
+                (is_mixin.then(|| ctx.element_superclass_constraints(candidate)))
+                    .into_iter()
+                    .flatten(),
+            );
+        let is_direct = parents.any(|&t| ctx.interface_element(t) == Some(element));
+        if !is_direct || !visited.insert(candidate) {
+            continue;
+        }
+        if is_mixin {
+            subtypes_in_library(ctx, candidate, visited, out);
+        } else {
+            out.push(candidate);
+        }
     }
 }
 

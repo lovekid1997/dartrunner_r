@@ -22,6 +22,8 @@ pub struct Field {
     pub id: EId<FieldElement>,
     pub name: String,
     pub ty: TypeId,
+    /// The field and those that it overrides, since 6.15.0.
+    pub hierarchy: Vec<EId<FieldElement>>,
 }
 
 impl Field {
@@ -30,6 +32,7 @@ impl Field {
             id,
             name: ctx.element_name(id.raw()).unwrap_or_default().to_owned(),
             ty: dump::variable_type(ctx, id.upcast()),
+            hierarchy: vec![id],
         }
     }
 
@@ -88,21 +91,31 @@ fn compare(ctx: &Ctx<'_>, a: &Field, b: &Field) -> (Ordering, bool) {
 }
 
 impl Class<'_, '_> {
-    /// `jsonKeyAnnotation`: of the field, else of its getter.
+    /// `jsonKeyAnnotation`: of the field, else of its getter; since 6.15.0
+    /// also of those that it overrides.
     pub fn json_key_value(&self, field: &Field) -> Result<Option<Value>> {
         let find = |e| meta::first(self.constants, e, "json_key", "JsonKey");
-        if let Some(value) = find(field.id.raw())? {
-            return Ok(Some(value));
+        for &id in &field.hierarchy {
+            if let Some(value) = find(id.raw())? {
+                return Ok(Some(value));
+            }
+            let getter = self.types.ctx.property_inducing(id.upcast()).getter;
+            if let Some(value) = getter.map(|g| find(g.raw())).transpose()?.flatten() {
+                return Ok(Some(value));
+            }
         }
-        field
-            .getter(self.types.ctx)
-            .map(find)
-            .transpose()
-            .map(Option::flatten)
+        Ok(None)
+    }
+
+    /// `_isUnannotatedObjectGetter`, new in 6.15.0.
+    fn is_object_getter(&self, field: &Field) -> Result<bool> {
+        Ok(self.types.is_6_15()
+            && matches!(field.name.as_str(), "hashCode" | "runtimeType")
+            && self.json_key_value(field)?.is_none())
     }
 
     /// `jsonKeyAnnotationForCtorParam`, new in 6.11.0.
-    fn param_json_key(&self, name: &str) -> Result<Option<Value>> {
+    pub fn param_json_key(&self, name: &str) -> Result<Option<Value>> {
         if self.types.version < Version::V6_11_0 {
             return Ok(None);
         }
@@ -115,13 +128,16 @@ impl Class<'_, '_> {
     /// `createSortedFieldSet`.
     pub fn sorted_fields(&self) -> Result<Vec<Field>> {
         let ctx = self.types.ctx;
-        let own: Vec<Field> = ctx
-            .interface(self.element)
-            .fields
-            .iter()
-            .filter(|f| !dump::is_static(ctx, f.raw()))
-            .map(|&f| Field::read(ctx, f))
-            .collect();
+        let mut own: Vec<Field> = Vec::new();
+        for &f in &ctx.interface(self.element).fields {
+            if dump::is_static(ctx, f.raw()) {
+                continue;
+            }
+            let field = Field::read(ctx, f);
+            if !self.is_object_getter(&field)? {
+                own.push(field);
+            }
+        }
         let mut inherited: Vec<Field> = Vec::new();
         let manager = InheritanceManager3::new(*ctx);
         for &member in manager.get_inherited_concrete_map(self.element).values() {
@@ -144,12 +160,17 @@ impl Class<'_, '_> {
             let mut field = Field::read(ctx, variable);
             // The type arguments of the superclass or mixin.
             field.ty = member::substitution(ctx, member).substitute_type(ctx, field.ty);
-            inherited.push(field);
+            if !self.is_object_getter(&field)? {
+                inherited.push(field);
+            }
         }
 
         // The field that is sorted, and the one that is used.
         let mut all: Vec<(Field, Field)> = Vec::new();
-        for field in &own {
+        if self.types.is_6_15() {
+            self.merge_hierarchy(&own, &inherited, &mut all)?;
+        }
+        for field in own.iter().filter(|_| !self.types.is_6_15()) {
             let parent = inherited.iter().find(|f| f.name == field.name);
             let mut used = field.clone();
             if let Some(parent) = parent
@@ -160,7 +181,7 @@ impl Class<'_, '_> {
             }
             all.push((field.clone(), used));
         }
-        for field in &inherited {
+        for field in inherited.iter().filter(|_| !self.types.is_6_15()) {
             if !own.iter().any(|f| f.name == field.name) {
                 all.push((field.clone(), field.clone()));
             }
@@ -183,7 +204,74 @@ impl Class<'_, '_> {
         if is_unknown.get() && self.types.version == Version::V6_10_0 {
             bail!("json_serializable 6.10.0 fails for the fields of a class of the Dart SDK");
         }
+        // Such a class can only be in another library; drr_core refuses the
+        // others.
+        let is_declaring =
+            |id: &EId<FieldElement>| dump::is_origin_declaring_formal_parameter(ctx, id.raw());
+        if all
+            .iter()
+            .any(|(_, used)| used.hierarchy.iter().any(is_declaring))
+        {
+            bail!("a field of a primary constructor is not supported");
+        }
         Ok(all.into_iter().map(|(_, used)| used).collect())
+    }
+
+    /// `_FieldSet` since 6.15.0: the field that gives the getter is used, and
+    /// annotations come from all that it overrides.
+    fn merge_hierarchy(
+        &self,
+        own: &[Field],
+        inherited: &[Field],
+        all: &mut Vec<(Field, Field)>,
+    ) -> Result<()> {
+        let ctx = self.types.ctx;
+        let mut overridden: Vec<(String, Vec<Field>)> = Vec::new();
+        for field in inherited {
+            match overridden.iter_mut().find(|o| o.0 == field.name) {
+                Some(found) => found.1.push(field.clone()),
+                None => overridden.push((field.name.clone(), vec![field.clone()])),
+            }
+        }
+        for supertype in drr_core::element::all_supertypes(ctx, self.element) {
+            if is_dart_core(ctx, supertype, "Object") {
+                continue;
+            }
+            for &f in &ctx.interface(supertype).fields {
+                if dump::is_static(ctx, f.raw()) {
+                    continue;
+                }
+                let field = Field::read(ctx, f);
+                if self.is_object_getter(&field)? {
+                    continue;
+                }
+                if let Some(found) = overridden.iter_mut().find(|o| o.0 == field.name)
+                    && !found.1.iter().any(|x| x.id == field.id)
+                {
+                    found.1.push(field);
+                }
+            }
+        }
+        let mut names: Vec<&str> = own.iter().map(|f| f.name.as_str()).collect();
+        for (name, _) in &overridden {
+            if !names.contains(&name.as_str()) {
+                names.push(name);
+            }
+        }
+        for name in names {
+            let parents = overridden.iter().find(|o| o.0 == name);
+            let fields: Vec<&Field> = (own.iter().filter(|f| f.name == name))
+                .chain(parents.iter().flat_map(|o| &o.1))
+                .collect();
+            let Some(&first) = fields.first() else {
+                continue;
+            };
+            let primary = fields.iter().find(|f| f.getter(ctx).is_some());
+            let mut used = (*primary.unwrap_or(&first)).clone();
+            used.hierarchy = fields.iter().map(|f| f.id).collect();
+            all.push((first.clone(), used));
+        }
+        Ok(())
     }
 }
 
@@ -315,17 +403,9 @@ impl Class<'_, '_> {
         if self.types.is_enum(value.ty) {
             let null_for_undefined = self.is_null_for_undefined(value);
             if must_be_enum {
-                let target = if self.types.is_enum(field.ty) {
-                    field.ty
-                } else if let Some(args) = self.types.args_of(field.ty, "Iterable") {
-                    args.first().copied().context("no element type")?
-                } else {
-                    bail!(
-                        "`{name}` can only be set on fields of type enum or on Iterable, \
-                         List, or Set instances of an enum type."
-                    );
-                };
-                if null_for_undefined {
+                let target = self.enum_target(field.ty, name)?;
+                // 6.15.0 also asks for an enum here.
+                if null_for_undefined && (!self.types.is_6_15() || self.types.is_enum(target)) {
                     return Ok(Some(NULL_FOR_UNDEFINED.to_owned()));
                 }
                 if drr_core::element::interface_of(ctx, value.ty)
@@ -367,6 +447,39 @@ impl Class<'_, '_> {
         literal.to_dart().map(Some)
     }
 
+    /// The enum of `unknownEnumValue`: of the field, its elements, and since
+    /// 6.15.0 also of the values of a map.
+    fn enum_target(&self, t: TypeId, name: &str) -> Result<TypeId> {
+        let types = self.types;
+        let maps = types.is_6_15();
+        let is_collection =
+            types.args_of(t, "Iterable").is_some() || maps && types.args_of(t, "Map").is_some();
+        if !types.is_enum(t) && !is_collection {
+            bail!(
+                "`{name}` can only be set on fields of type enum or on Iterable, List, Set or \
+                 Map instances of an enum type."
+            );
+        }
+        let mut target = t;
+        while !types.is_enum(target) {
+            let inner = if let Some(args) = types.args_of(target, "Iterable") {
+                args.first().copied()
+            } else {
+                let args = maps.then(|| types.args_of(target, "Map")).flatten();
+                args.and_then(|a| a.get(1).copied())
+            };
+            match inner {
+                Some(inner) => target = inner,
+                None => break,
+            }
+            // Before 6.15.0 only one level is looked at.
+            if !maps {
+                break;
+            }
+        }
+        Ok(target)
+    }
+
     fn is_null_for_undefined(&self, value: &Value) -> bool {
         let ctx = self.types.ctx;
         drr_core::element::interface_of(ctx, value.ty).is_some_and(|c| {
@@ -402,12 +515,25 @@ impl Class<'_, '_> {
             }
             State::Map(_) => {
                 let map = value.to_map_value().context("unknown")?;
-                Literal::Map(
-                    map.iter()
-                        .map(|(k, v)| Ok((self.literal(k)?, self.literal(v)?)))
-                        .collect::<Result<_>>()?,
-                )
+                let entries = map
+                    .iter()
+                    .map(|(k, v)| Ok((self.literal(k)?, self.literal(v)?)))
+                    .collect::<Result<Vec<_>>>()?;
+                if !self.types.is_6_15()
+                    && entries.iter().any(|e| !matches!(e.0, Literal::String(_)))
+                {
+                    bail!("the keys of a map literal must be strings");
+                }
+                Literal::Map(entries)
             }
+            State::Record(record) if self.types.is_6_15() => Literal::Record(
+                items(record.positional_fields.iter().collect())?,
+                record
+                    .named_fields
+                    .iter()
+                    .map(|(name, v)| Ok((name.to_string(), self.literal(v)?)))
+                    .collect::<Result<_>>()?,
+            ),
             _ => bail!("`{}` is not a literal", self.types.display(value.ty)),
         })
     }

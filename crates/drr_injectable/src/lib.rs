@@ -1,4 +1,4 @@
-//! Port of injectable_generator 2.2.0 to 3.0.2: both of its builders.
+//! Port of injectable_generator 2.2.0 to 3.1.4: both of its builders.
 
 mod config;
 mod emit;
@@ -48,6 +48,8 @@ pub enum Version {
     V2_11_1,
     V2_12_0,
     V3_0_0,
+    V3_1_0,
+    V3_1_4,
 }
 
 pub const VERSIONS: &[(&str, Version)] = &[
@@ -74,6 +76,11 @@ pub const VERSIONS: &[(&str, Version)] = &[
     ("3.0.0", Version::V3_0_0),
     ("3.0.1", Version::V3_0_0),
     ("3.0.2", Version::V3_0_0),
+    ("3.1.0", Version::V3_1_0),
+    ("3.1.1", Version::V3_1_0),
+    ("3.1.2", Version::V3_1_0),
+    ("3.1.3", Version::V3_1_0),
+    ("3.1.4", Version::V3_1_4),
 ];
 
 /// The option `auto_register`: which classes need no annotation.

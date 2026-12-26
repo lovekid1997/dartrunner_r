@@ -1,7 +1,7 @@
 //! Reads the classes with `@RestApi`.
 
 use anyhow::{Context, Result, bail};
-use dartr_ast::{ParameterKind, to_source::to_source};
+use dartr_ast::ParameterKind;
 use dartr_element::{
     Ctx, EId, ElementId, FormalParameterElement, InterfaceElement, MethodElement, TypeId, TypeKind,
 };
@@ -10,6 +10,7 @@ use dartr_typesystem::TypeExt;
 use dartr_typesystem::type_algebra::MapSubstitution;
 use drr_core::constants::{Value, class_of, peek, peek_string};
 use drr_core::element::all_supertypes;
+use drr_core::source::{Writes, source};
 
 use crate::Config;
 use crate::Version::*;
@@ -60,7 +61,7 @@ impl Parameter {
             name: name.to_owned(),
             ty: substitution.substitute_type(ctx, dump::formal_parameter_type(ctx, element)),
             kind: ctx.get(element).kind,
-            default: default_value(ctx, element.raw())?,
+            default: default_value(ctx, element.raw(), types.writes)?,
             annotations: types
                 .constants
                 .annotations(element.raw())
@@ -87,7 +88,7 @@ impl Parameter {
 }
 
 /// `ParameterElement.defaultValueCode`.
-fn default_value(ctx: &Ctx<'_>, element: ElementId) -> Result<Option<String>> {
+fn default_value(ctx: &Ctx<'_>, element: ElementId, writes: Writes) -> Result<Option<String>> {
     let Some(initializer) = dump::constant_initializer2(ctx, element) else {
         return Ok(None);
     };
@@ -97,7 +98,7 @@ fn default_value(ctx: &Ctx<'_>, element: ElementId) -> Result<Option<String>> {
         .try_get()
         .context("a default value has no syntax tree")?
         .ast();
-    Ok(Some(to_source(ast, initializer.expression.0)))
+    Ok(Some(source(ast, initializer.expression.0, writes)))
 }
 
 pub struct Method {

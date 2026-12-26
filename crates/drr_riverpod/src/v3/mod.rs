@@ -6,6 +6,7 @@
 mod buffer;
 mod json;
 mod parse;
+mod source;
 mod templates;
 
 use anyhow::{Result, bail};
@@ -38,6 +39,8 @@ pub fn generate(
         options,
         version,
         reads_all_comments: behavior.reads_all_comments,
+        all_parameter_docs: behavior.all_parameter_docs,
+        writes: behavior.writes,
     };
     let providers = parser.providers("Riverpod")?;
     if providers.is_empty() {
@@ -68,5 +71,10 @@ pub fn generate(
         .map(|(name, code)| (*name, code.trim()))
         .filter(|(_, code)| !code.is_empty())
         .collect();
+    let mut resolved = Vec::new();
+    for (name, code) in sections {
+        resolved.push((name, parser.code.names(code, version >= Version::V4_0_10)?));
+    }
+    let sections: Vec<(&str, &str)> = resolved.iter().map(|(n, c)| (*n, c.as_str())).collect();
     output::shared_parts(&sections, input.release).map(Some)
 }

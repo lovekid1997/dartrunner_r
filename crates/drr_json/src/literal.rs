@@ -1,7 +1,7 @@
 //! Dart literals. Ported from `jsonLiteralAsDart` and, of source_helper,
 //! `lib/src/escape_dart_string.dart` and `string_utils.dart`.
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 
 /// A value that has a literal in Dart.
 #[derive(Clone, Debug, PartialEq)]
@@ -14,6 +14,8 @@ pub enum Literal {
     List(Vec<Literal>),
     Set(Vec<Literal>),
     Map(Vec<(Literal, Literal)>),
+    /// Positional and named fields, since 6.15.0.
+    Record(Vec<Literal>, Vec<(String, Literal)>),
 }
 
 impl Literal {
@@ -30,14 +32,22 @@ impl Literal {
             Literal::Map(entries) => {
                 let entries = entries
                     .iter()
-                    .map(|(key, value)| {
-                        let Literal::String(key) = key else {
-                            bail!("the keys of a map literal must be strings");
-                        };
-                        Ok(format!("{}: {}", escape(key), value.to_dart()?))
-                    })
+                    .map(|(key, value)| Ok(format!("{}: {}", key.to_dart()?, value.to_dart()?)))
                     .collect::<Result<Vec<_>>>()?;
                 format!("{{{}}}", entries.join(",\n"))
+            }
+            Literal::Record(positional, named) => {
+                if let ([only], []) = (positional.as_slice(), named.as_slice()) {
+                    return Ok(format!("({},)", only.to_dart()?));
+                }
+                let mut parts = Vec::new();
+                for value in positional {
+                    parts.push(value.to_dart()?);
+                }
+                for (name, value) in named {
+                    parts.push(format!("{name}: {}", value.to_dart()?));
+                }
+                format!("({})", parts.join(", "))
             }
         })
     }

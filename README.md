@@ -44,24 +44,26 @@ steps that did not change took 1.4x to 1.6x longer in it.
 
 ## Supported
 
-**Flutter 3.3 to 3.38** (Dart 2.18 to 3.10). The tests run with Flutter 3.3, 3.24, 3.29
-and 3.38. Later versions work with the generators in this table too, but had few
-tests so far.
+**Flutter 3.3 to 3.50** (Dart 2.18 to 3.14). The output is compared with the
+originals on Dart 2.18, 3.5, 3.7, 3.8, 3.10, 3.13 and 3.14.
 
 | Generator | Versions |
 |---|---|
-| freezed | 2.2.0 to 3.2.5 |
+| freezed | 2.2.0 to 4.0.3 |
 | retrofit_generator | 4.2.0 to 10.3.4 |
 | envied_generator | 0.3.0+1 to 1.3.11 |
-| json_serializable | 6.5.4 to 6.14.1 |
-| riverpod_generator | 2.3.0 to 4.0.4 |
-| mockito | 5.3.2 to 5.6.4 |
-| injectable_generator | 2.2.0 to 3.0.2 |
+| json_serializable | 6.5.4 to 6.15.2 |
+| riverpod_generator | 2.3.0 to 4.0.10 |
+| mockito | 5.3.2 to 5.9.1 |
+| injectable_generator | 2.2.0 to 3.1.4 |
 | flutter_gen_runner | 5.11.0 to 5.15.1 |
 
 Not every version number in a range was released or is ported.
-[docs/SUPPORT.md](docs/SUPPORT.md) has the exact lists. The newest generators,
-such as freezed 4, are not supported yet.
+[docs/SUPPORT.md](docs/SUPPORT.md) has the exact lists.
+
+**Primary constructors** (Dart 3.13, `class User(final String name);`) are not
+supported yet, also with freezed 4: `drr` refuses a library that declares one and
+does not change its files. They are planned for 1.5.0.
 
 `drr` reads the versions from `pubspec.lock` and refuses any other version. Only
 the generators that a project has run: none of them is required.
@@ -97,7 +99,7 @@ Run `dart pub get` or `flutter pub get` first.
 The output:
 
 ```
-drr 1.3.0 · my_app
+drr 1.4.0 · my_app
 freezed 2.5.2 · json_serializable 6.8.0
 
   ✓ Read       145 files        12 ms
@@ -190,7 +192,7 @@ dartr describes itself as an experiment. It is pinned to one commit.
 ## Tests
 
 The fixtures need `dart pub get` with the Dart version in `pubspec.lock`: 2.18 for
-`freezed_2_2`, `retrofit_4_2` and `envied_0_3`, 3.10 for those of the newest
+`freezed_2_2`, `retrofit_4_2` and `envied_0_3`, 3.10 or 3.13 for those of the newest
 generators, and 3.5 for the others.
 
 ```sh

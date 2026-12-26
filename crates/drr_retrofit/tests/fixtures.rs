@@ -233,3 +233,13 @@ fn nulls_in_typed_extras_are_refused() {
     let output = results[0].1.as_ref().unwrap().as_ref().unwrap();
     assert!(output.contains("'list': [null]"), "{output}");
 }
+
+/// 10.2.11 takes a record body only for `DartMappable`, as 10.3.
+#[test]
+fn record_bodies_since_10_2_11() {
+    let package = Path::new(env!("CARGO_TARGET_TMPDIR")).join("refused_records");
+    empty_copy("retrofit_10_3", &package);
+    lock_release(&package, "10.2.11");
+    let code = "@POST('/') Future<void> m(@Body() (int, int) a);";
+    refuse_in(&package, &[(code, "Record types are not supported")]);
+}

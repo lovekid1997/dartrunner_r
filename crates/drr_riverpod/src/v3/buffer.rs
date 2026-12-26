@@ -26,6 +26,10 @@ pub struct Code<'c, 'a> {
     pub in_order_of_call: bool,
 }
 
+/// What starts a name of the templates: of riverpod, of riverpod_annotation and
+/// of `dart:async`.
+const MARKS: [char; 3] = ['\u{e000}', '\u{e002}', '\u{e003}'];
+
 /// `(constant)` with or without `const`.
 fn leading(add_const: bool) -> &'static str {
     if add_const { "const " } else { "" }
@@ -87,6 +91,41 @@ impl Code<'_, '_> {
             )
         })?;
         Ok(format!("{prefix}{symbol}"))
+    }
+
+    /// The names that the templates mark as those of a package:
+    /// `#{{riverpod|Ref}}`. With [prefixed], since 4.0.10, each gets the
+    /// prefix of the import that has it.
+    pub fn names(&self, code: &str, prefixed: bool) -> Result<String> {
+        let mut out = String::new();
+        let mut rest = code;
+        while let Some(at) = rest.find(MARKS) {
+            out.push_str(&rest[..at]);
+            let mut chars = rest[at..].chars();
+            let package = match chars.next() {
+                Some('\u{e000}') => "package:riverpod/",
+                Some('\u{e002}') => "package:riverpod_annotation/",
+                _ => "dart:async",
+            };
+            let (name, after) = chars
+                .as_str()
+                .split_once('\u{e001}')
+                .context("a name without its end")?;
+            if prefixed {
+                let prefix = self.find(name, |uri| uri.starts_with(package));
+                let prefix = prefix.with_context(|| {
+                    format!(
+                        "Cannot find import for {name} in {package}, and could not \
+                         automatically import it."
+                    )
+                })?;
+                out.push_str(&prefix);
+            }
+            out.push_str(name);
+            rest = after;
+        }
+        out.push_str(rest);
+        Ok(out)
     }
 
     /// `asyncValueCode`: of any library of package riverpod.

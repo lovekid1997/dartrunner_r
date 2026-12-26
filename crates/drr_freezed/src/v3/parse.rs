@@ -2,19 +2,24 @@
 //! `lib/src/models.dart`, `lib/src/ast.dart` and `parseTypeSource` of
 //! `lib/src/templates/concrete_template.dart`.
 
+use std::sync::LazyLock;
+
 use anyhow::{Context, Result, bail, ensure};
 use dartr_ast::{
-    Ast, BlockClassBody, ClassDeclaration, ConstructorDeclaration, ExpressionFunctionBody,
-    FieldDeclaration, FieldFormalParameter, FormalParameter, Id, NamedType, ParameterKind,
-    RegularFormalParameter, SuperFormalParameter, TypeAnnotation,
+    Ast, BlockClassBody, ClassDeclaration, Comment, ConstructorDeclaration, Expression,
+    ExpressionFunctionBody, FieldDeclaration, FieldFormalParameter, FormalParameter, Id, NamedType,
+    ParameterKind, RegularFormalParameter, SuperFormalParameter, TypeAnnotation,
 };
 use dartr_ast_builder::ParsedUnit;
-use dartr_element::{ClassElement, ConstructorElement, EId, TypeId};
+use dartr_element::{
+    ClassElement, ConstructorElement, DirectiveUri, EId, TypeAliasElement, TypeId,
+};
 use dartr_link::dump;
 use dartr_resolver::element_metadata::element_annotations;
 use dartr_syntax::TokenId;
 use dartr_typesystem::{TypeExt, TypeSystem};
 use drr_core::constants::{Value, is_instance};
+use regex::Regex;
 
 use super::model::*;
 use crate::Version;
@@ -29,14 +34,19 @@ struct Node<'a> {
     name: TokenId,
     kind: ParameterKind,
     is_final: bool,
-    /// `documentation`: all comments before the first token.
+    /// `documentation`.
     doc: String,
+    is_field_formal: bool,
+    is_super_formal: bool,
+    /// Whether it has `final` or `var`.
+    has_keyword: bool,
+    default: Option<Id<Expression>>,
 }
 
 impl<'a> Node<'a> {
-    fn new(ast: &'a Ast, node: Id<FormalParameter>) -> Result<Node<'a>> {
+    fn new(ast: &'a Ast, node: Id<FormalParameter>, version: Version) -> Result<Node<'a>> {
         macro_rules! read {
-            ($p:expr, $name:expr, $keyword:expr) => {{
+            ($p:expr, $name:expr, $keyword:expr, $this:expr, $super:expr) => {{
                 let p = $p;
                 let name = $name;
                 ensure!(
@@ -57,21 +67,33 @@ impl<'a> Node<'a> {
                     kind: p.kind,
                     is_final: (p.const_final_or_var_keyword)
                         .is_some_and(|k| ast.tokens.lexeme(k) == "final"),
-                    doc: comments_before(ast, begin),
+                    doc: if version < Version::V4_0_0 {
+                        comments_before(ast, begin)
+                    } else if p.default_clause.is_some() {
+                        // `documentation` of the default clause: none.
+                        String::new()
+                    } else {
+                        doc_comment(ast, p.documentation_comment)
+                    },
+                    is_field_formal: $this,
+                    is_super_formal: $super,
+                    has_keyword: (p.const_final_or_var_keyword)
+                        .is_some_and(|k| matches!(ast.tokens.lexeme(k), "final" | "var")),
+                    default: p.default_clause.map(|d| ast[d].value),
                 }
             }};
         }
         if let Some(node) = ast.cast::<RegularFormalParameter>(node) {
             let p = &ast[node];
             let name = p.name.context("a parameter has no name")?;
-            Ok(read!(p, name, None))
+            Ok(read!(p, name, None, false, false))
         } else if let Some(node) = ast.cast::<FieldFormalParameter>(node) {
             let p = &ast[node];
-            Ok(read!(p, p.name, Some(p.this_keyword)))
+            Ok(read!(p, p.name, Some(p.this_keyword), true, false))
         } else {
             let node = ast.cast::<SuperFormalParameter>(node);
             let p = &ast[node.context("unknown kind of parameter")?];
-            Ok(read!(p, p.name, Some(p.super_keyword)))
+            Ok(read!(p, p.name, Some(p.super_keyword), false, true))
         }
     }
 
@@ -92,6 +114,37 @@ fn comments_before(ast: &Ast, token: TokenId) -> String {
         doc.push('\n');
     }
     doc
+}
+
+/// `AstNode.documentation` since 4.0.0: only the doc comment.
+fn doc_comment(ast: &Ast, comment: Option<Id<Comment>>) -> String {
+    let Some(comment) = comment else {
+        return String::new();
+    };
+    let tokens = ast[comment].tokens;
+    let mut doc = String::new();
+    for &token in ast.token_list(tokens) {
+        doc.push_str(ast.tokens.lexeme(token));
+        doc.push('\n');
+    }
+    doc
+}
+
+/// `value.toCode()` of a default value. Only simple literals.
+fn literal_code(source: &str) -> Option<String> {
+    static NUMBER: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"^(0|-?[1-9][0-9]{0,14}|-?(0|[1-9][0-9]{0,9})\.([0-9]{0,4}[1-9]|0))$")
+            .expect("valid regex")
+    });
+    static TEXT: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r#"^('[^'"\\$\n]*'|"[^'"\\$\n]*")$"#).expect("valid regex"));
+    if matches!(source, "null" | "true" | "false") || NUMBER.is_match(source) {
+        Some(source.to_owned())
+    } else if TEXT.is_match(source) {
+        Some(format!("'{}'", &source[1..source.len() - 1]))
+    } else {
+        None
+    }
 }
 
 /// One constructor of the class.
@@ -117,6 +170,8 @@ impl Constructor<'_> {
 #[derive(Clone)]
 struct Source {
     ty: TypeId,
+    /// The type as declared.
+    raw_ty: TypeId,
     text: Option<String>,
     doc: Option<String>,
     is_final: bool,
@@ -170,7 +225,9 @@ impl Parser<'_, '_, '_> {
             let element =
                 element.with_context(|| format!("constructor {element_name} has no element"))?;
             let nodes = ast.list(ast[c.parameters].parameters);
-            let parameters: Result<Vec<_>> = nodes.iter().map(|&p| Node::new(ast, p)).collect();
+            let version = self.defaults.version;
+            let parameters: Result<Vec<_>> =
+                (nodes.iter().map(|&p| Node::new(ast, p, version))).collect();
             let parameters = parameters?;
             ensure!(
                 parameters.len() == self.ctx.get(element).formal_params.len(),
@@ -213,13 +270,50 @@ impl Parser<'_, '_, '_> {
             members.iter().filter_map(|&m| ast.cast(m)).collect();
         let all = self.constructors(ast, &nodes, element)?;
         let manual = all.iter().find(|c| c.is_manual());
+        let allows_mutable = version >= Version::V4_0_1 && !config.make_collections_unmodifiable;
         let check_fields = || {
-            (members.iter()).try_for_each(|&m| check_field_usage(ast, m.raw(), manual.is_some()))
+            (members.iter()).try_for_each(|&m| {
+                check_field_usage(ast, m.raw(), manual.is_some(), allows_mutable)
+            })
         };
         if version < Version::V3_0_2 {
             check_fields()?;
         }
         let own = manual.map(|m| m.parameters.as_slice()).unwrap_or_default();
+        // The fields with a type, for `this.x`.
+        let mut fields: Vec<(&str, String)> = Vec::new();
+        for field in members
+            .iter()
+            .filter_map(|&m| ast.cast::<FieldDeclaration>(m))
+        {
+            let list = &ast[ast[field].fields];
+            if let Some(ty) = list.type_ {
+                let names = ast.list(list.variables).iter();
+                fields.extend(names.map(|&v| (ast.tokens.lexeme(ast[v].name), source_of(ast, ty))));
+            }
+        }
+        // The parameters for which freezed writes no field.
+        let mut not_synthetic: Vec<&str> = Vec::new();
+        for p in own {
+            let declares_field = p.has_keyword
+                || p.is_field_formal
+                || (p.is_super_formal && version >= Version::V4_0_2);
+            if version < Version::V4_0_1 || declares_field {
+                not_synthetic.push(p.name());
+            }
+        }
+        if version >= Version::V4_0_1 {
+            for field in members
+                .iter()
+                .filter_map(|&m| ast.cast::<FieldDeclaration>(m))
+            {
+                if ast[field].static_keyword.is_none() {
+                    let variables = ast.list(ast[ast[field].fields].variables);
+                    let names = variables.iter();
+                    not_synthetic.extend(names.map(|&v| ast.tokens.lexeme(ast[v].name)));
+                }
+            }
+        }
         let mut details = Vec::new();
         let mut parsed: Vec<&Constructor<'_>> = Vec::new();
         for c in &all {
@@ -232,7 +326,7 @@ impl Parser<'_, '_, '_> {
                             ast,
                             c,
                             redirected,
-                            own,
+                            (&not_synthetic, &fields),
                             (name, element),
                             &config,
                         )
@@ -279,25 +373,28 @@ impl Parser<'_, '_, '_> {
         super_types.extend(mixins);
 
         let readable = self.readable_properties(ast, element, members, &parsed, &details)?;
-        let target = if details.is_empty() {
-            copy_with_target(&all)
+        // Since 4.0.0, also a class with one case calls a constructor, and
+        // since 4.0.1 not with `copyWith: false`.
+        let calls_target = if version >= Version::V4_0_0 {
+            details.len() <= 1 && (version < Version::V4_0_1 || config.copy_with != Some(false))
         } else {
-            None
+            details.is_empty()
         };
+        let declared = copy_with_target(&all);
+        let target = declared.filter(|_| calls_target);
         let mut cloneable = Vec::new();
-        let mut copy_with_parameters = Parameters::default();
-        if let Some(target) = target {
-            let (parameters, properties) =
-                self.parse_parameters(ast, target, &config, |_| false)?;
-            copy_with_parameters = parameters;
-            cloneable = properties;
-        } else if !details.is_empty() {
-            cloneable = self.common_properties_v3(&details);
+        if !details.is_empty() {
+            cloneable = self.common_properties_v3(&details)?;
+        } else if let Some(declared) = declared {
+            cloneable = self
+                .parse_parameters(ast, declared, &config, |_| false, &fields)?
+                .1;
         }
         if version >= Version::V3_0_5 {
             cloneable.retain(|c| readable.iter().any(|r| r.name == c.name));
         }
         let is_cloneable = |name: &str| cloneable.iter().any(|c| c.name == name);
+        let mut target_deep_cloneable = Vec::new();
         let copy_with_target = match target {
             None => None,
             Some(target) => {
@@ -309,13 +406,41 @@ impl Parser<'_, '_, '_> {
                         p.name()
                     );
                 }
-                let mut parameters = copy_with_parameters;
-                for list in [
-                    &mut parameters.required_positional,
-                    &mut parameters.optional_positional,
-                    &mut parameters.named,
+                let mut parameters = self
+                    .parse_parameters(ast, target, &config, |_| false, &fields)?
+                    .0;
+                // Since 4.0.2, an unstored optional positional parameter
+                // keeps its place, with its default value.
+                if version >= Version::V4_0_2 {
+                    let nodes = target.parameters.iter();
+                    let nodes = nodes.filter(|p| p.kind.is_optional_positional());
+                    for (node, p) in nodes.zip(&mut parameters.optional_positional) {
+                        if let (false, Some(value)) = (is_cloneable(&p.name), node.default) {
+                            let source = source_of(ast, value);
+                            p.default_value_source =
+                                Some(literal_code(&source).with_context(|| {
+                                    format!(
+                                        "the default value `{source}` of the unused parameter `{}` is not supported",
+                                        p.name
+                                    )
+                                })?);
+                        }
+                    }
+                }
+                let keeps_slot = version >= Version::V4_0_2;
+                for (list, keep) in [
+                    (&mut parameters.required_positional, false),
+                    (&mut parameters.optional_positional, keeps_slot),
+                    (&mut parameters.named, false),
                 ] {
-                    list.retain(|p| is_cloneable(&p.name));
+                    list.retain(|p| keep || is_cloneable(&p.name));
+                }
+                if version >= Version::V4_0_2 && details.is_empty() {
+                    let elements = &ctx.get(target.element).formal_params;
+                    for (&e, node) in elements.iter().zip(&target.parameters) {
+                        let ty = dump::formal_parameter_type(ctx, e);
+                        target_deep_cloneable.extend(self.deep_cloneable(node.name(), ty)?);
+                    }
                 }
                 Some(CopyWithTarget {
                     parameters,
@@ -380,6 +505,7 @@ impl Parser<'_, '_, '_> {
                 named: names(|k| k.is_named()),
             }),
             copy_with_target,
+            target_deep_cloneable,
             readable_properties: readable,
             cloneable_properties: cloneable,
             parents: Vec::new(),
@@ -395,14 +521,15 @@ impl Parser<'_, '_, '_> {
         ast: &Ast,
         c: &Constructor<'_>,
         redirected: &str,
-        manual: &[Node<'_>],
+        (not_synthetic, fields): (&[&str], &[(&str, String)]),
         (class_name, class): (&str, EId<ClassElement>),
         config: &Config,
     ) -> Result<ConstructorDetails> {
         let ctx = self.ctx;
         // The fields for the parameters of `._()` are in the class itself.
-        let is_synthetic = |name: &str| !manual.iter().any(|p| p.name() == name);
-        let (parameters, properties) = self.parse_parameters(ast, c, config, is_synthetic)?;
+        let is_synthetic = |name: &str| !not_synthetic.contains(&name);
+        let (parameters, properties) =
+            self.parse_parameters(ast, c, config, is_synthetic, fields)?;
         for (p, property) in c.parameters.iter().zip(&properties) {
             if p.kind.is_optional()
                 && property.default_value_source.is_none()
@@ -510,6 +637,7 @@ impl Parser<'_, '_, '_> {
         c: &Constructor<'_>,
         config: &Config,
         is_synthetic: impl Fn(&str) -> bool,
+        fields: &[(&str, String)],
     ) -> Result<(Parameters, Vec<Property>)> {
         let ctx = self.ctx;
         let mut list = Parameters::default();
@@ -524,7 +652,15 @@ impl Parser<'_, '_, '_> {
                 "@Default cannot be used on non-optional parameters (`{name}`)"
             );
             let before = &ast.tokens.source[..ast.tokens.byte_range(node.name).start];
-            let text = if config.version >= Version::V3_0_5 {
+            let text = if config.version >= Version::V4_0_0 {
+                // `this.x` has the type of the field.
+                let written = node.type_source().or_else(|| {
+                    let field = fields.iter().find(|f| f.0 == name);
+                    field.filter(|_| node.is_field_formal).map(|f| f.1.clone())
+                });
+                let code = self.code_of(ty, written.as_deref())?;
+                Some(code.unwrap_or_else(|| node.type_source().unwrap_or_else(|| display(ctx, ty))))
+            } else if config.version >= Version::V3_0_5 {
                 let text = node.type_source();
                 Some(text.unwrap_or_else(|| self.with_dynamic(display(ctx, ty))))
             } else {
@@ -542,6 +678,8 @@ impl Parser<'_, '_, '_> {
                 show_default_value: true,
                 doc: node.doc.clone(),
                 form: Form::Normal,
+                raw_ty: ty,
+                writes_final: config.version < Version::V4_0_0,
             };
             properties.push(Property {
                 has_json_key: annotations.has_json_key,
@@ -601,10 +739,17 @@ impl Parser<'_, '_, '_> {
                     None => TypeId::DYNAMIC,
                 };
                 let keyword = list.keyword.map(|k| ast.tokens.lexeme(k));
+                let doc = if version >= Version::V4_0_0 {
+                    let comment = ast[field].documentation_comment;
+                    Some(doc_comment(ast, comment)).filter(|d| !d.is_empty())
+                } else {
+                    doc.clone()
+                };
                 let source = Source {
                     ty,
+                    raw_ty: ty,
                     text: list.type_.map(|t| source_of(ast, t)),
-                    doc: doc.clone(),
+                    doc,
                     is_final: keyword == Some("final"),
                     is_synthetic: false,
                     // The original looks for them at an element that a
@@ -615,8 +760,14 @@ impl Parser<'_, '_, '_> {
             }
         }
         for (index, (c, details)) in constructors.iter().zip(details).enumerate() {
-            for (node, property) in c.parameters.iter().zip(&details.properties) {
+            let elements = &ctx.get(c.element).formal_params;
+            let parameters = c.parameters.iter().zip(&details.properties);
+            for ((node, property), &element) in parameters.zip(elements) {
                 let source = Source {
+                    raw_ty: match node.type_ {
+                        Some(_) => dump::formal_parameter_type(ctx, element),
+                        None => TypeId::DYNAMIC,
+                    },
                     ty: match node.type_ {
                         Some(_) => property.ty,
                         None => TypeId::DYNAMIC,
@@ -624,7 +775,8 @@ impl Parser<'_, '_, '_> {
                     text: node.type_source(),
                     doc: Some(node.doc.clone()).filter(|d| !d.is_empty()),
                     is_final: property.is_final,
-                    is_synthetic: true,
+                    // Since 4.0.1, not with `final` or `var`.
+                    is_synthetic: version < Version::V4_0_1 || !node.has_keyword,
                     decorators: property.decorators.clone(),
                 };
                 set(&property.name, index + 1, source);
@@ -632,12 +784,19 @@ impl Parser<'_, '_, '_> {
         }
 
         let system = TypeSystem::new(*ctx);
-        let text_of = |s: &Source| (s.text.clone()).unwrap_or_else(|| display(ctx, s.ty));
+        let text_of = |s: &Source| -> Result<String> {
+            if version >= Version::V4_0_0
+                && let Some(code) = self.code_of(s.raw_ty, s.text.as_deref())?
+            {
+                return Ok(code);
+            }
+            Ok((s.text.clone()).unwrap_or_else(|| display(ctx, s.ty)))
+        };
         let mut out = Vec::new();
         for (name, sources) in all {
             let source = match sources.as_slice() {
                 [Some(field), ..] | [None, Some(field)] => Source {
-                    text: Some(text_of(field)),
+                    text: Some(text_of(field)?),
                     ..field.clone()
                 },
                 [_, rest @ ..] => {
@@ -653,15 +812,22 @@ impl Parser<'_, '_, '_> {
                     let first = rest[0];
                     let (ty, text, is_final) = if rest.iter().all(|s| s.text == first.text) {
                         let is_final = rest.iter().any(|s| s.is_final);
-                        (first.ty, text_of(first), is_final)
+                        (first.ty, text_of(first)?, is_final)
                     } else {
-                        let types = rest.iter().map(|s| s.ty);
+                        let types = rest.iter().map(|s| {
+                            if version >= Version::V4_0_0 {
+                                s.raw_ty
+                            } else {
+                                s.ty
+                            }
+                        });
                         let ty = types.reduce(|a, b| system.least_upper_bound(a, b));
                         let ty = ty.unwrap_or(first.ty);
-                        (ty, self.type_string(ty), true)
+                        (ty, self.type_string_v3(ty)?, true)
                     };
                     Source {
                         ty,
+                        raw_ty: ty,
                         text: Some(text),
                         doc: rest.iter().find_map(|s| s.doc.clone()),
                         is_final,
@@ -688,10 +854,10 @@ impl Parser<'_, '_, '_> {
     }
 
     /// The cloneable properties of `_commonParametersBetweenAllConstructors`.
-    fn common_properties_v3(&self, all: &[ConstructorDetails]) -> Vec<Property> {
+    fn common_properties_v3(&self, all: &[ConstructorDetails]) -> Result<Vec<Property>> {
         let first = all[0].parameters.all();
         if all.len() == 1 {
-            return first.map(|p| Property::from_parameter(p, true)).collect();
+            return Ok(first.map(|p| Property::from_parameter(p, true)).collect());
         }
         let system = TypeSystem::new(*self.ctx);
         let mut out = Vec::new();
@@ -699,12 +865,12 @@ impl Parser<'_, '_, '_> {
             let find = |c: &ConstructorDetails| {
                 let mut parameters = c.parameters.all();
                 let found = parameters.find(|p| p.name == parameter.name)?;
-                Some((found.ty, found.is_final))
+                Some((found.raw_ty, found.is_final))
             };
             let matching: Option<Vec<(TypeId, bool)>> = all.iter().map(find).collect();
             let Some(matching) = matching else { continue };
             let types = matching.iter().map(|m| m.0);
-            let common = types.fold(parameter.ty, |a, b| system.least_upper_bound(a, b));
+            let common = types.fold(parameter.raw_ty, |a, b| system.least_upper_bound(a, b));
             let non_null = system.promote_to_non_null(common);
             let differs = |ty: TypeId| !system.dart_eq(ty, common);
             // `copyWith` cannot offer a type that one of the cases rejects.
@@ -715,13 +881,69 @@ impl Parser<'_, '_, '_> {
             let ty = if has_downcast { non_null } else { common };
             out.push(Property {
                 ty: self.canonical(ty),
-                text: self.type_string(ty),
+                text: self.type_string_v3(ty)?,
                 is_final: has_downcast || matching.iter().any(|m| m.1),
                 flags: type_flags(self.ctx, ty, self.defaults.version),
                 ..Property::from_parameter(parameter, true)
             });
         }
-        out
+        Ok(out)
+    }
+
+    /// `toCode` of `analyzer_buffer`. `None`: the type is not known.
+    fn type_code(&self, ty: TypeId) -> Result<Option<String>> {
+        type_code(self.ctx, self.library.element, ty)
+    }
+
+    /// [type_code] for the type that is written as [written]. An alias of
+    /// `dynamic` or `void` keeps its name in the original, but not here.
+    fn code_of(&self, ty: TypeId, written: Option<&str>) -> Result<Option<String>> {
+        if let Some(written) = written
+            && self.names_dynamic_alias(written)
+        {
+            ensure!(
+                matches!(ty, TypeId::DYNAMIC | TypeId::VOID)
+                    && !written.contains(['<', '(', '{', '?']),
+                "a typedef of `dynamic` or `void` in `{written}` is not supported"
+            );
+            return Ok(Some(written.to_owned()));
+        }
+        self.type_code(ty)
+    }
+
+    /// Whether a word of [written] is a typedef of `dynamic` or `void`.
+    fn names_dynamic_alias(&self, written: &str) -> bool {
+        let ctx = self.ctx;
+        let is_word = |c: char| c.is_alphanumeric() || c == '_' || c == '$';
+        let hides = |alias: EId<TypeAliasElement>| {
+            let aliased = ctx.get(alias).aliased_type.get();
+            matches!(aliased, Some(TypeId::DYNAMIC | TypeId::VOID))
+        };
+        let library = ctx.get(self.library.element);
+        written.split(|c| !is_word(c)).any(|word| {
+            let mut own = library.type_aliases.iter();
+            let is_own = own.any(|&a| ctx.element_name(a.raw()) == Some(word) && hides(a));
+            let fragment = ctx.fragment(library.first_fragment());
+            is_own
+                || fragment.library_imports.iter().any(|import| {
+                    let DirectiveUri::Library { library, .. } = import.directive.uri else {
+                        return false;
+                    };
+                    exported(ctx, library, word)
+                        .and_then(|e| e.cast())
+                        .is_some_and(hides)
+                })
+        })
+    }
+
+    /// `resolveFullTypeStringFrom`.
+    fn type_string_v3(&self, ty: TypeId) -> Result<String> {
+        if self.defaults.version >= Version::V4_0_0
+            && let Some(code) = self.type_code(ty)?
+        {
+            return Ok(code);
+        }
+        Ok(self.type_string(ty))
     }
 
     /// `DeepCloneableProperty.parseAll` for one parameter.

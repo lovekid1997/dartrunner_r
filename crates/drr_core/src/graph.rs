@@ -96,6 +96,8 @@ pub struct Graph {
     /// The declarations with a name.
     by_name: Vec<Vec<Declaration>>,
     looked_up: Vec<Name>,
+    implied: (Name, Vec<Name>),
+    mocks: Vec<Name>,
     /// The `.g.dart` files.
     shared: Vec<usize>,
     exports: Hash128,
@@ -147,11 +149,15 @@ impl Graph {
         is_hidden: &dyn Fn(&str) -> bool,
     ) -> Graph {
         let looked_up = index.looked_up();
+        let implied = index.implied();
+        let mocks = index.mocks();
         let mut graph = Graph {
             nodes: Vec::new(),
             by_path: HashMap::new(),
             by_name: Vec::new(),
             looked_up,
+            implied,
+            mocks,
             shared: Vec::new(),
             exports: [0; 16],
         };
@@ -366,28 +372,45 @@ impl Graph {
                 names.extend(&all[d].uses);
             }
         };
-        while let Some(name) = names.pop() {
-            if std::mem::replace(&mut seen[name as usize], true) {
-                continue;
-            }
-            for &(n, d) in &self.by_name[name as usize] {
-                keep(n, d, &mut names);
-                let file = self.nodes[n].file.as_ref().expect("a file");
-                if file.syntax_error.is_some() {
-                    (0..file.declarations.len()).for_each(|d| keep(n, d, &mut names));
-                }
-                if !file.declarations[d].has_const_constructor {
+        let mut sealed = Vec::new();
+        loop {
+            while let Some(name) = names.pop() {
+                if std::mem::replace(&mut seen[name as usize], true) {
                     continue;
                 }
-                for n in self.whole_library(n) {
-                    if !std::mem::replace(&mut with_constants[n], true) {
-                        let file = self.nodes[n].file.iter();
-                        for (d, other) in file.flat_map(|f| &f.declarations).enumerate() {
-                            if other.has_constants {
-                                keep(n, d, &mut names);
+                if name == self.implied.0 {
+                    names.extend(&self.implied.1);
+                }
+                for &(n, d) in &self.by_name[name as usize] {
+                    keep(n, d, &mut names);
+                    let file = self.nodes[n].file.as_ref().expect("a file");
+                    if file.syntax_error.is_some() {
+                        (0..file.declarations.len()).for_each(|d| keep(n, d, &mut names));
+                    }
+                    if file.declarations[d].is_sealed {
+                        sealed.push((n, d));
+                    }
+                    if !file.declarations[d].has_const_constructor {
+                        continue;
+                    }
+                    for n in self.whole_library(n) {
+                        if !std::mem::replace(&mut with_constants[n], true) {
+                            let file = self.nodes[n].file.iter();
+                            for (d, other) in file.flat_map(|f| &f.declarations).enumerate() {
+                                if other.has_constants {
+                                    keep(n, d, &mut names);
+                                }
                             }
                         }
                     }
+                }
+            }
+            if !self.mocks.iter().any(|&m| seen[m as usize]) || sealed.is_empty() {
+                break;
+            }
+            for (n, d) in std::mem::take(&mut sealed) {
+                for (n, d) in self.subtypes(n, d) {
+                    keep(n, d, &mut names);
                 }
             }
         }
@@ -450,6 +473,33 @@ impl Graph {
         self.nodes.iter().filter(|n| n.file.is_some()).count()
     }
 
+    /// The declarations that can be subtypes of the class [d] in the file [n],
+    /// as all of a sealed class are in its library: those that use its name,
+    /// or that of another one.
+    fn subtypes(&self, n: usize, d: usize) -> Vec<(usize, usize)> {
+        let own = |n: usize| self.nodes[n].file.iter().flat_map(|f| &f.declarations);
+        let library = self.whole_library(n);
+        let mut rest: Vec<(usize, usize)> = (library.iter())
+            .flat_map(|&n| own(n).enumerate().map(move |(d, _)| (n, d)))
+            .collect();
+        let declaration = |(n, d): (usize, usize)| own(n).nth(d).expect("a declaration");
+        let mut found = Vec::new();
+        let mut names = declaration((n, d)).names.clone();
+        while !names.is_empty() {
+            let (new, others): (Vec<_>, Vec<_>) = rest
+                .into_iter()
+                .partition(|&at| declaration(at).uses.iter().any(|u| names.contains(u)));
+            rest = others;
+            names = new
+                .iter()
+                .flat_map(|&at| &declaration(at).names)
+                .copied()
+                .collect();
+            found.extend(new);
+        }
+        found
+    }
+
     /// Why there can be no output for the library at [path]: a syntax error in
     /// it or in its parts, or a file that cannot be read among all that it
     /// needs.
@@ -462,6 +512,9 @@ impl Graph {
             if let Some(error) = file.syntax_error.as_ref().or(doc_error) {
                 let name = &self.nodes[n].path;
                 return Some(format!("syntax error in {name}, {error}"));
+            }
+            if let Some(reason) = &file.unsupported {
+                return Some(format!("{}, {reason}", self.nodes[n].path));
             }
         }
         let is_unreadable = |n: usize| self.nodes[n].file.as_ref().is_some_and(|f| f.is_unreadable);

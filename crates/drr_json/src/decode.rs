@@ -25,13 +25,19 @@ fn find<'f>(accessible: &'f Accessible, name: &str) -> Option<&'f (Field, Key)> 
     accessible.iter().find(|(f, _)| f.name == name)
 }
 
-/// `json_key: json_key, ...` for `$checkKeys`.
-fn key_list(fields: &[&(Field, Key)], keep: impl Fn(&Key) -> bool) -> Result<String> {
-    let names = fields
-        .iter()
-        .filter(|(_, k)| keep(k))
-        .map(|(_, k)| Literal::String(k.name.clone()))
-        .collect();
+/// `json_key: json_key, ...` for `$checkKeys`. Since 6.15.2 each key once.
+fn key_list(
+    version: Version,
+    fields: &[&(Field, Key)],
+    keep: impl Fn(&Key) -> bool,
+) -> Result<String> {
+    let mut names: Vec<Literal> = Vec::new();
+    for (_, key) in fields.iter().filter(|(_, k)| keep(k)) {
+        let name = Literal::String(key.name.clone());
+        if version < Version::V6_15_2 || !names.contains(&name) {
+            names.push(name);
+        }
+    }
     Ok(format!("const {}", Literal::List(names).to_dart()?))
 }
 
@@ -151,22 +157,31 @@ impl Class<'_, '_> {
         Ok(Invocation { code, to_set, used })
     }
 
-    /// `_checkKeys`.
-    fn check_keys(&self, fields: &[&(Field, Key)]) -> Result<String> {
+    /// `_checkKeys`. Since 6.15.0 the keys of [explicit] are allowed too.
+    fn check_keys(&self, fields: &[&(Field, Key)], explicit: &Accessible) -> Result<String> {
+        let version = self.types.version;
         let mut arguments = Vec::new();
         if self.config.disallow_unrecognized_keys {
-            arguments.push(format!("allowedKeys: {}", key_list(fields, |_| true)?));
+            let mut allowed = fields.to_vec();
+            let more = explicit
+                .iter()
+                .filter(|(e, _)| !fields.iter().any(|(f, _)| f.id == e.id));
+            allowed.extend(more);
+            arguments.push(format!(
+                "allowedKeys: {}",
+                key_list(version, &allowed, |_| true)?
+            ));
         }
         if fields.iter().any(|(_, k)| k.required) {
             arguments.push(format!(
                 "requiredKeys: {}",
-                key_list(fields, |k| k.required)?
+                key_list(version, fields, |k| k.required)?
             ));
         }
         if fields.iter().any(|(_, k)| k.disallow_null_value) {
             arguments.push(format!(
                 "disallowNullValues: {}",
-                key_list(fields, |k| k.disallow_null_value)?
+                key_list(version, fields, |k| k.disallow_null_value)?
             ));
         }
         if arguments.is_empty() {
@@ -181,6 +196,7 @@ impl Class<'_, '_> {
         &self,
         accessible: &Accessible,
         unavailable: &[(String, &str)],
+        explicit: &Accessible,
     ) -> Result<(String, Vec<String>)> {
         let map = if self.config.any_map {
             "Map"
@@ -210,7 +226,7 @@ impl Class<'_, '_> {
             .iter()
             .filter(|(f, _)| data.used.contains(&f.name))
             .collect();
-        let checks = self.check_keys(&used)?;
+        let checks = self.check_keys(&used, explicit)?;
         let lines = if self.config.checked {
             vec![self.checked_body(accessible, &data, &checks)?]
         } else {

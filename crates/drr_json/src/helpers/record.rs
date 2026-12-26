@@ -28,7 +28,12 @@ impl Helper<'_, '_, '_> {
         Some((ctx.list(positional).to_vec(), named))
     }
 
-    pub(super) fn record_deserialize(&self, t: TypeId, expression: &str) -> Result<Option<Code>> {
+    pub(super) fn record_deserialize(
+        &self,
+        t: TypeId,
+        expression: &str,
+        default_provided: bool,
+    ) -> Result<Option<Code>> {
         let Some((positional, named)) = self.record(t) else {
             return Ok(None);
         };
@@ -44,11 +49,18 @@ impl Helper<'_, '_, '_> {
         for (name, ty) in &named {
             items.push(format!("{name}:{}", item(name, *ty)?));
         }
+        let is_new = self.class.types.is_6_15();
         if items.is_empty() {
-            return Ok(Some(Code::Text("()".to_owned())));
+            let empty = Code::Text("()".to_owned());
+            return Ok(Some(if is_new {
+                Code::default_of(expression, empty)
+            } else {
+                empty
+            }));
         }
         let any_map = self.class.config.any_map;
-        let nullable = self.class.types.is_nullable(t);
+        // Since 6.15.0 also for a field with a default.
+        let nullable = self.class.types.is_nullable(t) || is_new && default_provided;
         let helper = format!(
             "_$recordConvert{}{}",
             if any_map { "Any" } else { "" },
@@ -81,7 +93,9 @@ impl Helper<'_, '_, '_> {
         };
         let types = self.class.types;
         let nullable = types.is_nullable(t);
-        let bang = if nullable { "!" } else { "" };
+        // Since 6.15.0 a local variable is promoted.
+        let is_local = types.is_6_15() && !expression.contains('.');
+        let bang = if nullable && !is_local { "!" } else { "" };
         let item = |key: &str, ty: TypeId| -> Result<String> {
             let access = format!("{expression}{bang}.{key}");
             Ok(format!("{}:{},", escape(key), self.serialize(ty, &access)?))

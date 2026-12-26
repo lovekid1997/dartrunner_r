@@ -35,24 +35,23 @@ Check all of these before you add it or replace `build_runner`:
 
 1. **System:** macOS on Apple silicon, or Linux on x64 or arm64 with glibc 2.30
    or later, or Windows on x64. Not Windows on arm64, Intel Macs or Alpine.
-2. **Flutter 3.3 to 3.38** (Dart 2.18 to 3.10). Later versions had few tests: run
-   `check` first.
+2. **Flutter 3.3 to 3.50** (Dart 2.18 to 3.14).
 3. **Versions in `pubspec.lock`** (not the ranges in `pubspec.yaml`):
 
    | Package | Supported |
    |---|---|
-   | freezed | 2.2.0 to 3.2.5 |
+   | freezed | 2.2.0 to 4.0.3 |
    | retrofit_generator | 4.2.0 to 10.3.4 |
-   | json_serializable | 6.5.4 to 6.14.1 |
+   | json_serializable | 6.5.4 to 6.15.2 |
    | envied_generator | 0.3.0+1 to 1.3.11 |
-   | riverpod_generator | 2.3.0 to 4.0.4, not 2.6.0 and 4.0.1 |
-   | mockito | 5.3.2 to 5.6.4 |
-   | injectable_generator | 2.2.0 to 3.0.2 |
+   | riverpod_generator | 2.3.0 to 4.0.10, not 2.6.0, 4.0.1 and 4.0.6 |
+   | mockito | 5.3.2 to 5.9.1 |
+   | injectable_generator | 2.2.0 to 3.1.4 |
    | flutter_gen_runner | 5.11.0 to 5.15.1 |
 
    A few versions in these ranges are not supported. The program then stops and
-   prints the full list. freezed 4, primary constructors and other versions that
-   need Dart 3.12 are not supported.
+   prints the full list. Primary constructors (`class User(final String name);`)
+   are not supported yet: a library that declares one is refused.
 4. **Other generators:** auto_route_generator, hive_generator, drift_dev,
    go_router_builder and all others still need `build_runner`. Keep it for them.
 
