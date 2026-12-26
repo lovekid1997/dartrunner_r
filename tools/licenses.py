@@ -24,7 +24,7 @@ for package in json.loads(cargo("metadata", "--format-version", "1"))["packages"
     folder = pathlib.Path(package["manifest_path"]).parent
     files = [
         f
-        for d in (folder, *folder.parents[:2])
+        for d in (folder, *list(folder.parents)[:2])
         for f in sorted(d.iterdir())
         if f.is_file() and f.name.upper().startswith(("LICENSE", "LICENCE", "COPYING", "NOTICE", "UNLICENSE"))
     ]
