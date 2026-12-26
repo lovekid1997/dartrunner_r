@@ -149,7 +149,11 @@ impl Field {
         let kind = kind(ctx, ty);
         let is_nullable = has_question || matches!(kind, Some(Kind::Dynamic));
         if value.is_none() && !(optional && is_nullable) {
-            bail!("Environment variable not found.");
+            let hint = env.hint.iter().map(|h| format!(" ({h})"));
+            bail!(
+                "Environment variable not found.{}",
+                hint.collect::<String>()
+            );
         }
         let plain_type = text.replace('?', "");
         let kind = kind.with_context(|| {

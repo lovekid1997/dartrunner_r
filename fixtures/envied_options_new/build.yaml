@@ -1,0 +1,12 @@
+targets:
+  $default:
+    sources: ["lib/**", "config/*.env", "$package$"]
+    builders:
+      envied_generator|envied:
+        options:
+          override: true
+          path: config/all.env
+          pathOverrides:
+            ByName: config/name.env
+            config/a.env: config/path.env
+            Empty: ""

@@ -25,6 +25,38 @@ fn envied_options() {
     compare("envied_options", ".g.dart", &[drr_envied::load], &[]);
 }
 
+/// Several files, and those that `build_runner` cannot read.
+#[test]
+fn envied_1_3() {
+    compare("envied_1_3", ".g.dart", &[drr_envied::load], &[]);
+}
+
+#[test]
+fn envied_options_new() {
+    compare("envied_options_new", ".g.dart", &[drr_envied::load], &[]);
+}
+
+/// Since 1.3.6, a file must be in the `sources` of the package.
+#[test]
+fn files_that_are_not_sources() {
+    let package = Path::new(env!("CARGO_TARGET_TMPDIR")).join("envied_sources");
+    empty_copy("envied_1_3", &package);
+    for (i, options) in ["", ", requireEnvFile: true"].iter().enumerate() {
+        let source = format!(
+            "import 'package:envied/envied.dart';\npart 'c{i}.g.dart';\n\
+             @Envied(path: 'root.env'{options})\nabstract class A {{\n\
+             @EnviedField()\nstatic final String text;\n}}\n"
+        );
+        fs::write(package.join(format!("lib/c{i}.dart")), source).unwrap();
+    }
+    fs::write(package.join("root.env"), "text=1\n").unwrap();
+    let results = generate(&package, &package, &[drr_envied::load]);
+    for i in 0..2 {
+        let error = error_of(&results, &format!("lib/c{i}.g.dart"));
+        assert!(error.contains("not in the `sources`"), "{error}");
+    }
+}
+
 /// Without a file to take the keys from, the seed must give the same keys.
 #[test]
 fn seeded_keys() {

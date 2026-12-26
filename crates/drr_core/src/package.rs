@@ -69,8 +69,8 @@ enum Visible {
 }
 
 /// `sources` of a target in `build.yaml`.
-#[derive(Debug, Default)]
-struct Sources {
+#[derive(Clone, Debug, Default)]
+pub struct Sources {
     set: InputSet,
     /// Only the default folders can have sources.
     default_folders: bool,
@@ -108,7 +108,8 @@ impl Sources {
         })
     }
 
-    fn has(&self, path: &str) -> bool {
+    /// Whether the file at [path] (relative to the package) is one of them.
+    pub fn has(&self, path: &str) -> bool {
         !self.is_empty && self.set.matches(path)
     }
 }
@@ -764,6 +765,11 @@ impl Package {
         out.retain(|f| self.is_source(f));
         out.sort();
         Ok(out)
+    }
+
+    /// The files that builders can read.
+    pub fn sources(&self) -> &Sources {
+        &self.sources
     }
 
     /// Whether the file at [path] (relative to the package) is in the `sources`

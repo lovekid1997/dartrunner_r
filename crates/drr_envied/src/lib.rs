@@ -1,4 +1,4 @@
-//! Port of envied_generator, versions 0.3.0+1 to 1.1.1.
+//! Port of envied_generator, versions 0.3.0+1 to 1.3.11.
 //!
 //! No error message contains a value of the environment.
 
@@ -18,7 +18,7 @@ use drr_core::element::annotated_classes;
 use drr_core::emit::CodeBuilder;
 use drr_core::generator::{Generator, Input, Kind};
 use drr_core::output;
-use drr_core::package::{BuilderConfig, Package};
+use drr_core::package::{BuilderConfig, Package, Sources};
 use serde_yaml_ng::{Mapping, Value as Yaml};
 
 use env_file::{Env, EnvVal};
@@ -48,6 +48,14 @@ pub enum Version {
     V1_0_1,
     /// The classes of several `@Envied` implement the annotated class.
     V1_1_1,
+    /// `inheritFrom` and `pathOverrides`.
+    V1_3_5,
+    /// Reads files as `build_runner` does: only those in the `sources`.
+    V1_3_6,
+    /// Also hidden files that are not in the `sources`.
+    V1_3_7,
+    /// Constants and subclasses of `@Envied` count.
+    V1_3_9,
 }
 
 pub const VERSIONS: &[(&str, Version)] = &[
@@ -64,6 +72,20 @@ pub const VERSIONS: &[(&str, Version)] = &[
     ("1.0.1", Version::V1_0_1),
     ("1.1.0", Version::V1_0_1),
     ("1.1.1", Version::V1_1_1),
+    ("1.2.0", Version::V1_1_1),
+    ("1.2.1", Version::V1_1_1),
+    ("1.3.0", Version::V1_1_1),
+    ("1.3.1", Version::V1_1_1),
+    ("1.3.2", Version::V1_1_1),
+    ("1.3.3", Version::V1_1_1),
+    ("1.3.4", Version::V1_1_1),
+    ("1.3.5", Version::V1_3_5),
+    ("1.3.6", Version::V1_3_6),
+    ("1.3.7", Version::V1_3_7),
+    ("1.3.8", Version::V1_3_7),
+    ("1.3.9", Version::V1_3_9),
+    ("1.3.10", Version::V1_3_9),
+    ("1.3.11", Version::V1_3_9),
 ];
 
 const FILE: &str = "src/envied_base.dart";
@@ -74,17 +96,26 @@ const URI: &str = "package:envied/src/envied_base.dart";
 pub struct Config {
     version: Version,
     path: Option<String>,
+    path_overrides: Vec<(String, String)>,
     is_override: bool,
     style: CodeBuilder,
+    sources: Sources,
 }
 
 impl Config {
-    pub fn from_yaml(options: &Mapping, version: Version, style: CodeBuilder) -> Result<Config> {
+    fn from_yaml(
+        options: &Mapping,
+        version: Version,
+        style: CodeBuilder,
+        sources: Sources,
+    ) -> Result<Config> {
         let mut config = Config {
             version,
             path: None,
+            path_overrides: Vec::new(),
             is_override: false,
             style,
+            sources,
         };
         if version < Version::V0_5_3 {
             return Ok(config);
@@ -98,6 +129,9 @@ impl Config {
                     "build.yaml: wrong option of envied_generator: `{}`",
                     drr_core::package::option_name(key)
                 ),
+                (Some("pathOverrides"), value) if version >= Version::V1_3_5 => {
+                    config.path_overrides = overrides(value)?;
+                }
                 // The original ignores others.
                 _ => {}
             }
@@ -105,11 +139,51 @@ impl Config {
         Ok(config)
     }
 
-    /// The path that replaces the path of every annotation.
-    fn path_override(&self) -> Option<&str> {
-        let path = self.path.as_deref().filter(|p| !p.is_empty());
-        path.filter(|_| self.is_override)
+    /// The path that replaces that of an annotation with this [name] and
+    /// [path].
+    fn path_override(&self, name: Option<&str>, path: &str) -> Option<&str> {
+        let of_key = |key: &str| {
+            let found = self.path_overrides.iter().find(|(k, _)| k == key);
+            found.map(|(_, v)| v.as_str()).filter(|v| !v.is_empty())
+        };
+        let own = name.filter(|n| !n.is_empty()).and_then(of_key);
+        own.or_else(|| of_key(path))
+            .or(self.path.as_deref().filter(|p| !p.is_empty()))
+            .filter(|_| self.is_override)
     }
+}
+
+impl Config {
+    /// Whether the original can read the file at [path], if there is one.
+    fn can_read(&self, path: &str) -> bool {
+        if self.version < Version::V1_3_6 || path.starts_with('/') {
+            return true;
+        }
+        let mut parts: Vec<&str> = Vec::new();
+        for part in path.split(['/', '\\']) {
+            match part {
+                "" | "." => {}
+                // Outside of the package, it reads the file itself.
+                ".." if parts.pop().is_none() => return true,
+                ".." => {}
+                part => parts.push(part),
+            }
+        }
+        let is_hidden = parts.iter().any(|p| p.starts_with('.'));
+        self.sources.has(&parts.join("/")) || is_hidden && self.version >= Version::V1_3_7
+    }
+}
+
+/// `_parsePathOverrides`.
+fn overrides(value: &Yaml) -> Result<Vec<(String, String)>> {
+    let entry =
+        |(key, value): (&Yaml, &Yaml)| Some((key.as_str()?.to_owned(), value.as_str()?.to_owned()));
+    match value {
+        Yaml::Null => Some(Vec::new()),
+        Yaml::Mapping(map) => map.iter().map(entry).collect(),
+        _ => None,
+    }
+    .context("build.yaml: `pathOverrides` of envied_generator needs strings as keys and values")
 }
 
 /// The generator, when [package] uses envied_generator.
@@ -120,7 +194,12 @@ pub fn load(package: &Package) -> Result<Option<Box<dyn Generator>>> {
     }
     let version = package.require_version(name, VERSIONS)?;
     let builder = package.builder_config(name, "envied")?;
-    let config = Config::from_yaml(&builder.options, version, CodeBuilder::of(package))?;
+    let config = Config::from_yaml(
+        &builder.options,
+        version,
+        CodeBuilder::of(package),
+        package.sources().clone(),
+    )?;
     Ok(Some(Box::new(EnviedGenerator { builder, config })))
 }
 
@@ -211,6 +290,7 @@ fn generate_with(
 struct Envied {
     version: Version,
     path: String,
+    inherit_from: Vec<String>,
     require_env_file: bool,
     name: Option<String>,
     random_seed: Option<i64>,
@@ -243,16 +323,32 @@ impl Envied {
     fn read(annotation: &Value, config: &Config) -> Result<Envied> {
         let version = config.version;
         let is_set = |name: &str| flag(annotation, name).map(|v| v.unwrap_or(false));
-        let path = match config.path_override() {
+        let is_new = version >= Version::V1_3_5;
+        let name = peek_string(annotation, "name")?;
+        let mut path = peek_string(annotation, "path")?;
+        if is_new && path.as_deref().is_none_or(str::is_empty) {
+            path = Some(".env".to_owned());
+        }
+        let own = path.as_deref().unwrap_or_default();
+        let path = match config.path_override(name.as_deref(), own) {
             Some(path) => path.to_owned(),
-            None => peek_string(annotation, "path")?.context("@Envied without a path")?,
+            None => path.context("@Envied without a path")?,
+        };
+        let inherit_from = if is_new {
+            let list = peek(annotation, "inheritFrom").and_then(Value::to_list_value);
+            let list = list.context("@Envied without `inheritFrom`: envied is too old")?;
+            let texts = list.iter().filter_map(Value::to_string_value);
+            texts.map(str::to_owned).collect()
+        } else {
+            Vec::new()
         };
         Ok(Envied {
             version,
             style: config.style,
             path,
+            inherit_from,
             require_env_file: is_set("requireEnvFile")?,
-            name: peek_string(annotation, "name")?,
+            name,
             random_seed: seed(annotation)?,
             obfuscate: is_set("obfuscate")?,
             allow_optional_fields: is_set("allowOptionalFields")?,
@@ -261,6 +357,14 @@ impl Envied {
             interpolate: version < Version::V0_5_4 || is_set("interpolate")?,
             raw_strings: version >= Version::V0_5_4 && is_set("rawStrings")?,
         })
+    }
+}
+
+impl Envied {
+    /// The files, the most important last.
+    fn paths(&self) -> impl Iterator<Item = &str> {
+        let inherited = self.inherit_from.iter();
+        inherited.chain([&self.path]).map(String::as_str)
     }
 }
 
@@ -297,7 +401,7 @@ fn generate_class(
             let class = ctx.element_data(e).and_then(|d| d.enclosing);
             e.tag() == Tag::Constructor && class.and_then(|c| ctx.element_name(c)) == Some("Envied")
         });
-        if is_call {
+        if is_call || config.version >= Version::V1_3_9 {
             annotations.push(envied);
         }
     }
@@ -307,18 +411,40 @@ fn generate_class(
         out.push_str("// coverage:ignore-file\n// ignore_for_file: type=lint\n");
     }
     if config.version >= Version::V1_0_1 {
-        let path = generated_from.context("@Envied has no value")?;
+        let mut path = generated_from.context("@Envied has no value")?;
+        if config.version >= Version::V1_3_5 {
+            let mut paths: Vec<&str> = Vec::new();
+            for envied in &annotations {
+                for path in envied.paths() {
+                    if !paths.contains(&path) {
+                        paths.push(path);
+                    }
+                }
+            }
+            path = paths.join(", ");
+        }
         out.push_str(&format!("// generated_from: {path}\n"));
     }
     for envied in &annotations {
-        let env = Env::load(&root.join(&envied.path), config.version)?;
-        if env.is_none() && envied.require_env_file {
-            bail!(
-                "Environment variable file doesn't exist at `{}`.",
-                envied.path
-            );
+        let mut env = Env::default();
+        for path in envied.paths() {
+            if config.can_read(path) && env.add(&root.join(path), config.version)? {
+                continue;
+            }
+            // Only the newest versions do that, and it is easy to miss.
+            let hint = if root.join(path).is_file() {
+                env.hint = Some(format!(
+                    "`{path}` is there, but not in the `sources` of build.yaml: envied_generator \
+                     1.3.6 and later cannot read it"
+                ));
+                format!(" ({})", env.hint.as_deref().unwrap_or_default())
+            } else {
+                String::new()
+            };
+            if envied.require_env_file {
+                bail!("Environment variable file doesn't exist at `{path}`.{hint}");
+            }
         }
-        let env = env.unwrap_or_default();
         out.push_str(&format!(
             "{} _{}{} {{",
             if config.version >= Version::V0_5_0 {

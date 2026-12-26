@@ -24,36 +24,51 @@ impl EnvVal {
     }
 }
 
-/// The variables of a file. The first of two equal keys counts: see `get`.
+/// The variables of files. The first of two equal keys counts: see `get`.
 #[derive(Default)]
-pub struct Env(Vec<(String, EnvVal)>);
+pub struct Env {
+    variables: Vec<(String, EnvVal)>,
+    /// Why some can be missing.
+    pub hint: Option<String>,
+}
 
 impl Env {
     pub fn get(&self, key: &str) -> Option<&EnvVal> {
-        self.0.iter().find(|(k, _)| k == key).map(|(_, v)| v)
+        self.variables
+            .iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v)
     }
 
-    /// `None` when there is no such file.
-    pub fn load(path: &Path, version: Version) -> Result<Option<Env>> {
+    /// Adds the variables of a file, which replace those that are there.
+    /// Returns whether there is such a file.
+    pub fn add(&mut self, path: &Path, version: Version) -> Result<bool> {
         if !path.is_file() {
-            return Ok(None);
+            return Ok(false);
         }
         let bytes =
             std::fs::read(path).with_context(|| format!("cannot read {}", path.display()))?;
         let text = String::from_utf8(bytes)
             .ok()
             .with_context(|| format!("{} is not UTF-8", path.display()))?;
-        Env::parse(&text, version).map(Some)
+        self.parse(&text, version)?;
+        Ok(true)
     }
 
-    pub fn parse(text: &str, version: Version) -> Result<Env> {
-        let mut env = Env::default();
+    /// The variables of a file come before those of the files before it.
+    fn parse(&mut self, text: &str, version: Version) -> Result<()> {
+        let mut count = 0;
         let text = text.strip_prefix('\u{FEFF}').unwrap_or(text);
         // An empty line between \r and \n has no variable.
         for line in text.split(['\n', '\r']) {
-            env.0.extend(env.parse_line(line, version)?);
+            if let Some((key, value)) = self.parse_line(line, version)?
+                && !self.variables[..count].iter().any(|(k, _)| *k == key)
+            {
+                self.variables.insert(count, (key, value));
+                count += 1;
+            }
         }
-        Ok(env)
+        Ok(())
     }
 
     fn parse_line(&self, line: &str, version: Version) -> Result<Option<(String, EnvVal)>> {
@@ -139,8 +154,12 @@ mod tests {
     use super::*;
 
     fn value(line: &str) -> Option<String> {
-        let env = Env::parse(line, Version::V1_1_1).unwrap();
-        env.0.into_iter().next().map(|(_, v)| v.interpolated)
+        let mut env = Env::default();
+        env.parse(line, Version::V1_1_1).unwrap();
+        env.variables
+            .into_iter()
+            .next()
+            .map(|(_, v)| v.interpolated)
     }
 
     #[test]
@@ -160,7 +179,18 @@ mod tests {
     #[test]
     fn values_with_an_equals_sign() {
         assert_eq!(value("a=b=c").as_deref(), Some("b=c"));
-        assert!(Env::parse("a=b=c", Version::V0_5_4).is_err());
-        assert!(Env::parse("a=b # c=d", Version::V0_5_4).is_ok());
+        assert!(Env::default().parse("a=b=c", Version::V0_5_4).is_err());
+        assert!(Env::default().parse("a=b # c=d", Version::V0_5_4).is_ok());
+    }
+
+    /// A file replaces what it inherits, but can use it before that.
+    #[test]
+    fn two_files() {
+        let mut env = Env::default();
+        env.parse("a=1\nb=$a", Version::V1_3_5).unwrap();
+        env.parse("c=$a$b\na=2\na=3\nd=$a", Version::V1_3_5)
+            .unwrap();
+        let value = |key: &str| env.get(key).unwrap().interpolated.clone();
+        assert_eq!(["a", "b", "c", "d"].map(value), ["2", "1", "11", "2"]);
     }
 }

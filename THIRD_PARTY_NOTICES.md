@@ -93,7 +93,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-## envied_generator 0.3.0 to 1.1.1
+## envied_generator 0.3.0 to 1.3.11
 
 Ported in `crates/drr_envied`.
 
