@@ -116,14 +116,6 @@ pub fn string(value: &str) -> String {
     format!("'{}'", value.replace('\'', "\\'").replace('\n', "\\n"))
 }
 
-/// `literalString(raw: true)`.
-pub fn raw_string(value: &str) -> Result<String> {
-    if value.contains('\'') {
-        bail!("Cannot include a single quote in a raw string");
-    }
-    Ok(format!("r'{}'", value.replace('\n', "\\n")))
-}
-
 /// `literal` of a nullable string.
 pub fn string_or_null(value: Option<&str>) -> String {
     value.map_or_else(|| "null".to_owned(), string)
@@ -173,11 +165,98 @@ pub fn double(value: f64) -> String {
     format!("{sign}{text}{zero}")
 }
 
-/// What code_builder writes after a member with `=>`. Before 4.7.0, there is no
-/// empty line.
-pub fn end_of_lambda(package: &Package) -> &'static str {
-    match package.is_older("code_builder", [4, 7, 0]) {
-        true => ";\n",
-        false => ";\n\n",
+/// What the locked version of code_builder writes.
+#[derive(Clone, Copy, Debug)]
+pub struct CodeBuilder {
+    /// Before 4.7.0, no empty line after a member with `=>`.
+    is_dense: bool,
+    /// Since 4.12.0, `literalString(raw: true)` can write any text.
+    escapes_raw: bool,
+}
+
+impl CodeBuilder {
+    pub fn of(package: &Package) -> CodeBuilder {
+        CodeBuilder {
+            is_dense: package.is_older("code_builder", [4, 7, 0]),
+            escapes_raw: !package.is_older("code_builder", [4, 12, 0]),
+        }
+    }
+
+    /// The end of a member with `=>`.
+    pub fn end_of_lambda(self) -> &'static str {
+        if self.is_dense { ";\n" } else { ";\n\n" }
+    }
+
+    /// `literalString(raw: true)`.
+    pub fn raw_string(self, value: &str) -> Result<String> {
+        if self.escapes_raw {
+            return Ok(escape_string(value));
+        }
+        if value.contains('\'') {
+            bail!("Cannot include a single quote in a raw string");
+        }
+        Ok(format!("r'{}'", value.replace('\n', "\\n")))
+    }
+}
+
+/// `_escapeString(preferRaw: true)` of code_builder 4.12.
+fn escape_string(value: &str) -> String {
+    let (single, double) = (value.contains('\''), value.contains('"'));
+    let (dollar, backslash) = (value.contains('$'), value.contains('\\'));
+    let is_control = |c: char| matches!(c, '\0'..='\u{1f}' | '\u{7f}');
+    if !value.contains(is_control) {
+        if !single {
+            return format!("r'{value}'");
+        }
+        if (dollar || backslash) && !double {
+            return format!("r\"{value}\"");
+        }
+    }
+    let mut out = String::new();
+    for c in value.chars() {
+        match c {
+            '\u{8}' => out.push_str(r"\b"),
+            '\t' => out.push_str(r"\t"),
+            '\n' => out.push_str(r"\n"),
+            '\u{b}' => out.push_str(r"\v"),
+            '\u{c}' => out.push_str(r"\f"),
+            '\r' => out.push_str(r"\r"),
+            '\\' => out.push_str(r"\\"),
+            c if is_control(c) => out.push_str(&format!("\\x{:02X}", u32::from(c))),
+            c => out.push(c),
+        }
+    }
+    if !dollar {
+        if !single {
+            return format!("'{out}'");
+        }
+        if !double {
+            return format!("\"{out}\"");
+        }
+    }
+    format!("'{}'", out.replace('$', "\\$").replace('\'', "\\'"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The results of `literalString(raw: true)` of code_builder 4.13.0.
+    #[test]
+    fn raw_strings() {
+        for (value, code) in [
+            ("a", "r'a'"),
+            ("it's", "\"it's\""),
+            ("a\nb", r"'a\nb'"),
+            ("it's $a", "r\"it's $a\""),
+            ("'\"", "'\\'\"'"),
+            ("'\"$", "'\\'\"\\$'"),
+            ("$\n", "'\\$\\n'"),
+            ("\\", "r'\\'"),
+            ("'\\", "r\"'\\\""),
+            ("\u{1}", "'\\x01'"),
+        ] {
+            assert_eq!(escape_string(value), code, "{value:?}");
+        }
     }
 }

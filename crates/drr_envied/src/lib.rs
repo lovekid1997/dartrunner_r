@@ -15,6 +15,7 @@ use dartr_resolver::element_metadata::element_annotations;
 use dartr_typesystem::TypeExt;
 use drr_core::constants::{Constants, Value, is_instance, peek, peek_string};
 use drr_core::element::annotated_classes;
+use drr_core::emit::CodeBuilder;
 use drr_core::generator::{Generator, Input, Kind};
 use drr_core::output;
 use drr_core::package::{BuilderConfig, Package};
@@ -74,14 +75,16 @@ pub struct Config {
     version: Version,
     path: Option<String>,
     is_override: bool,
+    style: CodeBuilder,
 }
 
 impl Config {
-    pub fn from_yaml(options: &Mapping, version: Version) -> Result<Config> {
+    pub fn from_yaml(options: &Mapping, version: Version, style: CodeBuilder) -> Result<Config> {
         let mut config = Config {
             version,
             path: None,
             is_override: false,
+            style,
         };
         if version < Version::V0_5_3 {
             return Ok(config);
@@ -117,7 +120,7 @@ pub fn load(package: &Package) -> Result<Option<Box<dyn Generator>>> {
     }
     let version = package.require_version(name, VERSIONS)?;
     let builder = package.builder_config(name, "envied")?;
-    let config = Config::from_yaml(&builder.options, version)?;
+    let config = Config::from_yaml(&builder.options, version, CodeBuilder::of(package))?;
     Ok(Some(Box::new(EnviedGenerator { builder, config })))
 }
 
@@ -217,6 +220,7 @@ struct Envied {
     use_constant_case: bool,
     interpolate: bool,
     raw_strings: bool,
+    style: CodeBuilder,
 }
 
 /// A boolean field of an annotation. `None` when it is null.
@@ -245,6 +249,7 @@ impl Envied {
         };
         Ok(Envied {
             version,
+            style: config.style,
             path,
             require_env_file: is_set("requireEnvFile")?,
             name: peek_string(annotation, "name")?,

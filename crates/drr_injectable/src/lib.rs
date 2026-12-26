@@ -127,7 +127,7 @@ pub fn load(package: &Package) -> Result<Option<Box<dyn Generator>>> {
         glob_matches_no_folder: !package.is_older("glob", [2, 2, 0]),
         declared: OnceLock::new(),
         has_invalid_type: !package.is_older("analyzer", [5, 13, 0]),
-        end: drr_core::emit::end_of_lambda(package),
+        end: drr_core::emit::CodeBuilder::of(package).end_of_lambda(),
         release: output::release(package),
     })))
 }

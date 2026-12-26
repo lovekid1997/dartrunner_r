@@ -6,7 +6,8 @@ use anyhow::{Context, Result, bail};
 use dartr_element::TypeId;
 use dartr_typesystem::TypeExt;
 use drr_core::constants::{class_of, peek, peek_string};
-use drr_core::emit::{call, map, raw_string, string, string_or_null};
+use drr_core::element::display;
+use drr_core::emit::{call, map, string, string_or_null};
 
 use crate::Config;
 use crate::Version::*;
@@ -43,11 +44,11 @@ pub fn generate(
     extra(types, api.parser, m, &mut blocks)?;
     queries(types, api.parser, m, &mut blocks)?;
 
-    let headers = headers(types, m)?;
+    let headers = headers(types, api, m)?;
     let entries = headers
         .0
         .iter()
-        .map(|(k, v)| Ok((raw_string(k)?, v.clone())))
+        .map(|(k, v)| Ok((types.style.raw_string(k)?, v.clone())))
         .collect::<Result<Vec<_>>>()?;
     blocks.push(format!(
         "final _headers = {};",
@@ -68,8 +69,30 @@ pub fn generate(
     } else {
         options
     };
-    response::generate(types, api.parser, m, result, &options, &mut blocks)?;
+    // With an adapter, the private method returns something else.
+    let returns = m.adapter.as_ref().map_or(m.returns, |a| a.original);
+    let is_future = if types.version >= V9_1_8 && m.adapter.is_some() {
+        display(types.ctx, returns).starts_with("Future<")
+    } else {
+        m.is_future
+    };
+    let give = if is_future { "return" } else { "yield" };
+    let result = types.first_arg(returns);
+    let result = result.context("the return type has no type argument")?;
+    if types.version >= V10_2_3 && has_stream(types, m) {
+        response::stream(types, m, result, &options, give, &mut blocks)?;
+    } else {
+        response::generate(types, api.parser, give, result, &options, &mut blocks)?;
+    }
     Ok(blocks)
+}
+
+/// Whether the method has `@DioResponseType(ResponseType.stream)`.
+fn has_stream(types: Types<'_, '_, '_>, m: &Method) -> bool {
+    let annotation = m.annotation(types.ctx, "DioResponseType");
+    let value = annotation.and_then(|a| peek(a, "responseType"));
+    let index = value.and_then(|v| v.get_field("index")?.to_int_value());
+    index == Some(1)
 }
 
 /// Whether the method has `@PreventNullToAbsent`.
@@ -86,14 +109,21 @@ fn path(types: Types<'_, '_, '_>, m: &Method) -> Result<String> {
             ""
         } else if types.version >= V8_0_4 && types.declares_to_json(p.ty) {
             ".toJson()"
+        } else if types.version >= V9_6_0 {
+            ""
         } else {
             ".name"
         };
         path = path.map(|path| {
+            let count = if types.version >= V9_1_8 {
+                usize::MAX
+            } else {
+                1
+            };
             path.replacen(
                 &format!("{{{value}}}"),
                 &format!("${{{}{suffix}}}", p.name),
-                1,
+                count,
             )
         });
     }
@@ -111,7 +141,7 @@ fn member(types: Types<'_, '_, '_>, p: &Parameter, member: &str) -> String {
 fn serialized(types: Types<'_, '_, '_>, parser: Parser, p: &Parameter) -> String {
     match parser {
         Parser::JsonSerializable => member(types, p, "toJson()"),
-        Parser::MapSerializable => member(types, p, "toMap()"),
+        Parser::MapSerializable | Parser::DartMappable => member(types, p, "toMap()"),
         Parser::DartJsonMapper => p.name.clone(),
         Parser::FlutterCompute => {
             format!("await compute(serialize{}, {})", types.plain(p.ty), p.name)
@@ -121,6 +151,18 @@ fn serialized(types: Types<'_, '_, '_>, parser: Parser, p: &Parameter) -> String
 
 fn is_plain(types: Types<'_, '_, '_>, ty: TypeId) -> bool {
     types.is_basic(ty) || types.is_core_list(ty) || types.is_core_map(ty)
+}
+
+/// The value of a `@Query` or `@Queries` of an extension type.
+fn extension_value(types: Types<'_, '_, '_>, parser: Parser, p: &Parameter) -> Option<String> {
+    let representation = types.representation(p.ty)?;
+    Some(if types.declares_to_json(p.ty) {
+        member(types, p, "toJson()")
+    } else if is_plain(types, representation) {
+        p.name.clone()
+    } else {
+        serialized(types, parser, p)
+    })
 }
 
 /// `target.addAll(value)` for each parameter with [annotation].
@@ -133,7 +175,10 @@ fn add_all(
     blocks: &mut Vec<String>,
 ) -> Result<()> {
     for (p, _) in m.annotated(types.ctx, annotation) {
-        let mut value = if is_plain(types, p.ty) {
+        let extension = extension_value(types, parser, p).filter(|_| annotation == "Queries");
+        let mut value = if let Some(value) = extension {
+            value
+        } else if is_plain(types, p.ty) {
             p.name.clone()
         } else {
             types.require_superclass(p.ty)?;
@@ -215,6 +260,9 @@ fn extra(
 /// The value of a `@Query`.
 fn query(types: Types<'_, '_, '_>, parser: Parser, p: &Parameter) -> Result<String> {
     types.check_sent(p.ty, false)?;
+    if let Some(value) = extension_value(types, parser, p) {
+        return Ok(value);
+    }
     if is_plain(types, p.ty) {
         return Ok(p.name.clone());
     }
@@ -232,7 +280,11 @@ fn query(types: Types<'_, '_, '_>, parser: Parser, p: &Parameter) -> Result<Stri
             && types.is_enum(p.ty)
             && !(types.version >= V7_0_8 && types.declares_to_json(p.ty))
         {
-            return Ok(member(types, p, "name"));
+            return Ok(if types.version >= V9_6_0 {
+                p.name.clone()
+            } else {
+                member(types, p, "name")
+            });
         }
     }
     Ok(serialized(types, parser, p))
@@ -248,7 +300,7 @@ fn queries(
     let mut entries = Vec::new();
     for (p, annotation) in m.annotated(types.ctx, "Query") {
         let key = peek_string(annotation, "value")?.unwrap_or_else(|| p.name.clone());
-        entries.push((raw_string(&key)?, query(types, parser, p)?));
+        entries.push((types.style.raw_string(&key)?, query(types, parser, p)?));
     }
     let entries = map("<String, dynamic>", &entries);
     blocks.push(format!("final queryParameters = {entries};"));
@@ -274,9 +326,9 @@ fn message_body<'m>(types: Types<'_, '_, '_>, m: &'m Method) -> Option<&'m Param
 }
 
 /// `_generateHeaders` and `_generateCache`.
-fn headers(types: Types<'_, '_, '_>, m: &Method) -> Result<Entries> {
+fn headers(types: Types<'_, '_, '_>, api: &RestApi, m: &Method) -> Result<Entries> {
     let ctx = types.ctx;
-    let mut headers = Entries::default();
+    let mut headers = Entries(api.headers.clone());
     for annotation in m.all(ctx, "Headers") {
         let value = peek(annotation, "value").and_then(|v| v.to_map_value());
         for (key, value) in value.into_iter().flat_map(|v| v.iter()) {
@@ -452,7 +504,11 @@ fn options(
     );
     Ok(call(
         "_setStreamType",
-        &[&types.plain(result)],
+        &[&if types.version >= V10_1_1 {
+            types.full(result)
+        } else {
+            types.plain(result)
+        }],
         &[&request],
         &[],
     ))

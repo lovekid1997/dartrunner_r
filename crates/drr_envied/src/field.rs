@@ -9,7 +9,7 @@ use dartr_typesystem::TypeExt;
 use drr_core::constants::{Value, peek, peek_string};
 use drr_core::element::{display, has_question, interface_of, is_dart_core};
 use drr_core::emit::double;
-use drr_core::emit::{raw_string, string};
+use drr_core::emit::{CodeBuilder, string};
 
 use crate::dart::{constant_case, is_date_time, is_uri, parse_double, parse_int, parse_num};
 use crate::keys::Keys;
@@ -38,6 +38,7 @@ pub struct Field {
     value: Option<String>,
     optional: bool,
     raw_string: bool,
+    style: CodeBuilder,
     obfuscate: bool,
     seed: Option<i64>,
     is_multiple: bool,
@@ -176,6 +177,7 @@ impl Field {
             has_question,
             value: value.map(|v| if interpolate { v.interpolated } else { v.raw }),
             optional,
+            style: envied.style,
             raw_string: since(Version::V0_5_4, "rawString", envied.raw_strings)?,
             obfuscate,
             seed: if envied.version >= Version::V1_0_0 {
@@ -267,7 +269,7 @@ impl Field {
                         "final",
                         format!("{}.values.byName({})", self.plain_type, string(value)),
                     ),
-                    Kind::String if self.raw_string => ("const", raw_string(value)?),
+                    Kind::String if self.raw_string => ("const", self.style.raw_string(value)?),
                     Kind::String | Kind::Dynamic => ("const", string(value)),
                 }
             }

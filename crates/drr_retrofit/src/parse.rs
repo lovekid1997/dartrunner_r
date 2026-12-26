@@ -1,6 +1,6 @@
 //! Reads the classes with `@RestApi`.
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use dartr_ast::{ParameterKind, to_source::to_source};
 use dartr_element::{
     Ctx, EId, ElementId, FormalParameterElement, InterfaceElement, MethodElement, TypeId, TypeKind,
@@ -11,6 +11,10 @@ use dartr_typesystem::type_algebra::MapSubstitution;
 use drr_core::constants::{Value, class_of, peek, peek_string};
 use drr_core::element::all_supertypes;
 
+use crate::Config;
+use crate::Version::*;
+use crate::adapter::{self, Adapter};
+use crate::literal;
 use crate::types::Types;
 
 /// In the order in which the generator looks for them.
@@ -107,6 +111,9 @@ pub struct Method {
     pub path: Option<String>,
     pub element: ElementId,
     pub annotations: Vec<Value>,
+    pub adapter: Option<Adapter>,
+    /// Without an implementation: only then there is a request.
+    pub is_abstract: bool,
 }
 
 impl Method {
@@ -132,27 +139,38 @@ impl Method {
     }
 
     /// `None` when the generator skips the method. [substitution]: the type
-    /// arguments of a mixin.
+    /// arguments of a mixin. [class]: the `@RestApi`.
     fn read(
         types: Types<'_, '_, '_>,
         element: EId<MethodElement>,
         substitution: &MapSubstitution,
+        class: &Value,
     ) -> Result<Option<Method>> {
         let ctx = types.ctx;
         let annotations = types.constants.annotations(element.raw())?;
-        let Some(http) = HTTP_METHODS
+        let http = HTTP_METHODS
             .iter()
-            .find_map(|name| find(ctx, &annotations, name))
-        else {
+            .find_map(|name| find(ctx, &annotations, name));
+        let is_new = types.version >= V9_1_7;
+        if http.is_none() && !is_new {
             return Ok(None);
-        };
+        }
         let data = ctx.get(element);
         let returns = data.return_type.get().unwrap_or(TypeId::INVALID);
         let returns = substitution.substitute_type(ctx, returns);
         let is_future = types.is(returns, "dart:async", "Future");
-        if !dump::is_abstract(ctx, element.raw())
-            || !(is_future || types.is(returns, "dart:async", "Stream"))
-        {
+        let is_abstract = dump::is_abstract(ctx, element.raw());
+        let mut adapter = None;
+        if is_new {
+            let annotation = find(ctx, &annotations, "UseCallAdapter").unwrap_or(class);
+            adapter = adapter::read(types, annotation, returns)?;
+            if !is_abstract && adapter.is_none() {
+                return Ok(None);
+            }
+            if is_abstract && http.is_none() {
+                bail!("an abstract method needs an annotation such as @GET");
+            }
+        } else if !is_abstract || !(is_future || types.is(returns, "dart:async", "Stream")) {
             return Ok(None);
         }
         types.check(returns)?;
@@ -164,8 +182,9 @@ impl Method {
                 .with_context(|| format!("parameter {}", parameter.name))?;
             parameters.push(parameter);
         }
-        let http_method = peek_string(http, "method")?;
-        let path = peek_string(http, "path")?;
+        let text = |name| http.map(|http| peek_string(http, name)).transpose();
+        let http_method = text("method")?.flatten();
+        let path = text("path")?.flatten();
         Ok(Some(Method {
             name: ctx
                 .element_name(element.raw())
@@ -179,6 +198,8 @@ impl Method {
             path,
             element: element.raw(),
             annotations,
+            adapter,
+            is_abstract,
         }))
     }
 }
@@ -194,12 +215,30 @@ pub enum Parser {
     MapSerializable,
     DartJsonMapper,
     FlutterCompute,
+    /// Since 10.2.1.
+    DartMappable,
+}
+
+impl Parser {
+    /// `_parseParser`: the option `parser` in `build.yaml`.
+    pub fn from_option(name: &str) -> Option<Parser> {
+        Some(match name.replace('_', "").to_lowercase().as_str() {
+            "jsonserializable" => Parser::JsonSerializable,
+            "mapserializable" => Parser::MapSerializable,
+            "dartjsonmapper" => Parser::DartJsonMapper,
+            "fluttercompute" => Parser::FlutterCompute,
+            "dartmappable" => Parser::DartMappable,
+            _ => return None,
+        })
+    }
 }
 
 pub struct RestApi {
     pub name: String,
     pub base_url: String,
     pub parser: Parser,
+    /// `headers`, since 10.1.0: the names and the code of the values.
+    pub headers: Vec<(String, String)>,
     /// The names of the type parameters.
     pub type_parameters: Vec<String>,
     /// The type parameters with their bounds.
@@ -222,15 +261,21 @@ impl RestApi {
             .any(|m| !m.annotated(ctx, "DioOptions").is_empty())
     }
 
-    pub fn read(types: Types<'_, '_, '_>, class: EId<InterfaceElement>) -> Result<RestApi> {
+    pub fn read(
+        types: Types<'_, '_, '_>,
+        class: EId<InterfaceElement>,
+        config: &Config,
+    ) -> Result<RestApi> {
         let name = types.ctx.element_name(class.raw()).unwrap_or_default();
-        Self::read_class(types, class, name.to_owned()).with_context(|| format!("class {name}"))
+        Self::read_class(types, class, name.to_owned(), config)
+            .with_context(|| format!("class {name}"))
     }
 
     fn read_class(
         types: Types<'_, '_, '_>,
         class: EId<InterfaceElement>,
         name: String,
+        config: &Config,
     ) -> Result<RestApi> {
         let ctx = types.ctx;
         let annotations = types.constants.annotations(class.raw())?;
@@ -239,12 +284,26 @@ impl RestApi {
             .map(|p| peek_string(p, "_name"))
             .transpose()?
             .flatten();
+        // An argument, also one that is the default, is before `build.yaml`.
+        let is_named = (annotation.constructor_invocation())
+            .is_some_and(|i| i.named_arguments.contains_key("parser"));
+        let parser = parser.filter(|_| types.version < V10_3_2 || is_named);
         let parser = match parser.as_deref() {
             Some("MapSerializable") => Parser::MapSerializable,
             Some("DartJsonMapper") => Parser::DartJsonMapper,
             Some("FlutterCompute") => Parser::FlutterCompute,
-            _ => Parser::JsonSerializable,
+            Some("DartMappable") if types.version >= V10_2_1 => Parser::DartMappable,
+            Some(_) => Parser::JsonSerializable,
+            None => config.parser.unwrap_or(Parser::JsonSerializable),
         };
+        let mut headers = Vec::new();
+        if types.version >= V10_1_0 {
+            let values = peek(annotation, "headers").and_then(|v| v.to_map_value());
+            for (key, value) in values.into_iter().flat_map(|v| v.iter()) {
+                let key = key.to_string_value().unwrap_or("null").to_owned();
+                headers.push((key, literal::header(types, value)?));
+            }
+        }
 
         let data = ctx.interface(class);
         let none = MapSubstitution::default();
@@ -286,18 +345,20 @@ impl RestApi {
         }
         let mut methods = Vec::new();
         for (element, substitution) in elements {
-            let method = Method::read(types, element, &substitution).with_context(|| {
-                format!(
-                    "method {}",
-                    ctx.element_name(element.raw()).unwrap_or_default()
-                )
-            })?;
+            let method =
+                Method::read(types, element, &substitution, annotation).with_context(|| {
+                    format!(
+                        "method {}",
+                        ctx.element_name(element.raw()).unwrap_or_default()
+                    )
+                })?;
             methods.extend(method);
         }
         Ok(RestApi {
             name,
             base_url: peek_string(annotation, "baseUrl")?.unwrap_or_default(),
             parser,
+            headers,
             type_parameters: names(ctx, data.type_params.iter().map(|p| p.raw())),
             type_parameter_declarations: data
                 .type_params

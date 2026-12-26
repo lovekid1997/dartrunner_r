@@ -3,6 +3,7 @@
 //! `retrofit_generator/lib/src/generator.dart`.
 
 use anyhow::{Context, Result};
+use dartr_ast::ParameterKind;
 use drr_core::element::display;
 use drr_core::emit::{parameters, string};
 
@@ -64,12 +65,26 @@ const NEW_REQUEST_OPTIONS: &str = "RequestOptions newRequestOptions(Object? opti
         } ";
 
 fn ignores(config: &Config) -> String {
-    let mut out = "// ignore_for_file: unnecessary_brace_in_string_interps,no_leading_underscores_for_local_identifiers".to_owned();
+    let mut out = if config.version >= V10_3_2 {
+        "// ignore_for_file: type=lint\n".to_owned()
+    } else {
+        String::new()
+    };
+    out.push_str("// ignore_for_file: unnecessary_brace_in_string_interps,no_leading_underscores_for_local_identifiers");
     if config.version >= V8_1_1 {
         out.push_str(",unused_element");
     }
     if config.version >= V9_1_4 {
         out.push_str(",unnecessary_string_interpolations");
+    }
+    if config.version >= V9_3_0 {
+        out.push_str(",unused_element_parameter");
+    }
+    if config.version >= V10_1_0 {
+        out.push_str(",avoid_unused_constructor_parameters,unreachable_from_main");
+    }
+    if config.version >= V10_2_6 {
+        out.push_str(",avoid_redundant_argument_values");
     }
     out
 }
@@ -115,12 +130,28 @@ pub fn class(
         out.push_str("final ParseErrorLogger? errorLogger;\n\n");
     }
     for m in &api.methods {
-        let method = method(types, api, m, config).with_context(|| format!("method {}", m.name))?;
-        out.push_str(&method);
-        out.push('\n');
+        if m.is_abstract {
+            let method = method(types, api, m, config);
+            out.push_str(&method.with_context(|| format!("method {}", m.name))?);
+            out.push('\n');
+        }
+        if let Some(adapter) = &m.adapter {
+            out.push_str(&adapter_method(types, m, &adapter.call));
+            out.push('\n');
+        }
     }
     if has_custom_options {
-        out.push_str(NEW_REQUEST_OPTIONS);
+        let mut code = NEW_REQUEST_OPTIONS.to_owned();
+        if config.version >= V10_0_4 {
+            code = code.replace("return options as RequestOptions;", "return options;");
+        }
+        if config.version >= V10_2_8 {
+            code = code.replace(
+                "options.contentType.toString()",
+                "options.contentType?.toString()",
+            );
+        }
+        out.push_str(&code);
         out.push('\n');
     }
     out.push_str(SET_STREAM_TYPE);
@@ -181,16 +212,20 @@ fn constructor(
     out
 }
 
-/// `_generateMethod`.
-fn method(types: Types<'_, '_, '_>, api: &RestApi, m: &Method, config: &Config) -> Result<String> {
+/// `_generateParameters`: the parameters of a method.
+fn method_parameters(types: Types<'_, '_, '_>, m: &Method) -> String {
     let parameter = |p: &Parameter| {
         // Before 6.0.0+3 the types come from the overridden method.
-        let ty = if config.version < V6_0_0P3 {
+        let ty = if types.version < V6_0_0P3 {
             String::new()
         } else {
             display(types.ctx, p.ty)
         };
-        let is_required = p.is_named() && !types.nullable(p.ty) && p.default.is_none();
+        let is_required = if types.version >= V9_3_0 {
+            p.kind == ParameterKind::NamedRequired
+        } else {
+            p.is_named() && !types.nullable(p.ty) && p.default.is_none()
+        };
         let required = if is_required { "required " } else { "" };
         // The original adds a default value to optional parameters only.
         match &p.default {
@@ -204,6 +239,12 @@ fn method(types: Types<'_, '_, '_>, api: &RestApi, m: &Method, config: &Config) 
         .partition(|p| p.is_optional() || p.is_named());
     let is_named = optional.iter().any(|p| p.is_named());
     let codes = |list: &[&Parameter]| list.iter().map(|p| parameter(p)).collect::<Vec<_>>();
+    parameters(&codes(&required), &codes(&optional), is_named)
+}
+
+/// `_generateMethod`, since 9.1.7 `_generateApiCallMethod` and
+/// `_generatePrivateApiCallMethod`.
+fn method(types: Types<'_, '_, '_>, api: &RestApi, m: &Method, config: &Config) -> Result<String> {
     let generics = match m.type_parameters.as_slice() {
         [] => String::new(),
         names => format!("<{}>", names.join(",")),
@@ -216,12 +257,36 @@ fn method(types: Types<'_, '_, '_>, api: &RestApi, m: &Method, config: &Config) 
     } else {
         ""
     };
+    let (start, returns, name) = match &m.adapter {
+        Some(adapter) => ("", types.plain(adapter.original), format!("_{}", m.name)),
+        None => ("@override ", types.full(m.returns), m.name.clone()),
+    };
+    // `returns` has the name of an alias, but not that of a `Future`.
+    let is_async = if types.version >= V9_1_7 {
+        returns.starts_with("Future<")
+    } else {
+        m.is_future
+    };
     Ok(format!(
-        "@override {use_result}{} {}{generics}({}) {} {{ {} }} ",
-        display(types.ctx, m.returns),
-        m.name,
-        parameters(&codes(&required), &codes(&optional), is_named),
-        if m.is_future { "async" } else { "async*" },
+        "{start}{use_result}{returns} {name}{generics}({}) {} {{ {} }} ",
+        method_parameters(types, m),
+        if is_async { "async" } else { "async*" },
         request::generate(types, api, m, config)?.join("\n"),
     ))
+}
+
+/// `_generateAdapterMethod`.
+fn adapter_method(types: Types<'_, '_, '_>, m: &Method, call: &str) -> String {
+    let (named, positional): (Vec<&Parameter>, Vec<&Parameter>) =
+        m.parameters.iter().partition(|p| p.is_named());
+    let positional = positional.iter().map(|p| format!("{},", p.name));
+    let named = named.iter().map(|p| format!("{0}: {0},", p.name));
+    let arguments: String = positional.chain(named).collect();
+    format!(
+        "@override {} {}({}) {{ return {call}().adapt(() => _{}({arguments}),); }} ",
+        types.full(m.returns),
+        m.name,
+        method_parameters(types, m),
+        m.name,
+    )
 }

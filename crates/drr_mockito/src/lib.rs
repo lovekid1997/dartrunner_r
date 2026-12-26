@@ -11,6 +11,7 @@ use std::sync::{LazyLock, OnceLock};
 
 use anyhow::{Context, Result, bail};
 use dartr_link::dump;
+use drr_core::emit::CodeBuilder;
 use drr_core::generator::{Generator, Input, Kind};
 use drr_core::output;
 use drr_core::package::{BuilderConfig, Package, encode_path};
@@ -68,7 +69,7 @@ pub fn load(package: &Package) -> Result<Option<Box<dyn Generator>>> {
         builder,
         version,
         has_invalid_type: !package.is_older("analyzer", [5, 13, 0]),
-        end: drr_core::emit::end_of_lambda(package),
+        style: CodeBuilder::of(package),
         aliases: OnceLock::new(),
         name,
         extensions,
@@ -110,7 +111,7 @@ struct Mockito {
     builder: BuilderConfig,
     version: Version,
     has_invalid_type: bool,
-    end: &'static str,
+    style: CodeBuilder,
     /// Typedefs of the annotations in the package.
     aliases: OnceLock<Vec<String>>,
     extensions: Vec<(String, String)>,
@@ -209,12 +210,11 @@ impl Generator for Mockito {
         }
         let (body, conflicts) = input.with_constants(|c| {
             targets::check_names(c, input, &targets)?;
-            let uris = uris::Uris::new(c, &targets, root, &output, self.version);
+            let uris = uris::Uris::new(c, &targets, root, &output, self.version, self.style);
             if let Some(value) = uris.problem {
                 bail!("mockito cannot read a default value that is or has {value}");
             }
-            let mut mocks =
-                mock::Mocks::new(c, uris, self.version, self.has_invalid_type, self.end);
+            let mut mocks = mock::Mocks::new(c, uris, self.version, self.has_invalid_type);
             for target in &targets {
                 mocks.check(target)?;
             }

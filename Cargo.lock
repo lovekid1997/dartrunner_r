@@ -586,6 +586,7 @@ dependencies = [
  "dartr_typesystem",
  "drr_core",
  "drr_testing",
+ "regex",
  "serde_yaml_ng",
 ]
 

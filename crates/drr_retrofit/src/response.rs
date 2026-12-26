@@ -4,7 +4,6 @@
 
 use anyhow::{Result, bail};
 use dartr_element::TypeId;
-use drr_core::element::display;
 use drr_core::emit::call;
 
 use crate::Version::*;
@@ -33,26 +32,76 @@ fn assign(
         blocks.push(format!("{keyword} {name} = {code};"));
         return;
     }
-    blocks.push(format!("late {} {name};", display(types.ctx, ty)));
+    blocks.push(format!("late {} {name};", types.full(ty)));
     blocks.push("try {".to_owned());
     blocks.push(format!("{name} = {code};"));
     blocks.push("} on Object catch (e, s) {".to_owned());
-    blocks.push("errorLogger?.logError(e, s, _options);".to_owned());
+    let result = if types.version >= V10_2_1 {
+        ", response: _result"
+    } else if types.version >= V10_2_0 {
+        ", _result"
+    } else {
+        ""
+    };
+    blocks.push(format!("errorLogger?.logError(e, s, _options{result});"));
     blocks.push("rethrow;".to_owned());
     blocks.push("}".to_owned());
 }
 
+/// The response of `@DioResponseType(ResponseType.stream)`, since 10.2.3.
+pub fn stream(
+    types: Types<'_, '_, '_>,
+    m: &Method,
+    result: TypeId,
+    request: &str,
+    give: &str,
+    blocks: &mut Vec<String>,
+) -> Result<()> {
+    let item = types.first_arg(m.returns);
+    let item = item.filter(|_| types.is(m.returns, "dart:async", "Stream"));
+    let is_text = item.is_some_and(|t| types.is(t, "dart:core", "String"));
+    if !is_text && !item.is_some_and(|t| types.is_uint8_list(t)) || types.is_void(result) {
+        bail!(
+            "When using @DioResponseType(ResponseType.stream), the return type must be \
+             Stream<Uint8List> or Stream<String>. Got: {}",
+            types.plain(m.returns)
+        );
+    }
+    let is_lazy = types.version >= V10_2_8;
+    let wait = if is_lazy { "" } else { "await " };
+    blocks.push(format!(
+        "final _result = {wait}_dio.fetch<ResponseBody>({request});"
+    ));
+    let data = if is_lazy {
+        "response.data!.stream"
+    } else {
+        "_result.data!.stream"
+    };
+    let value = match is_text {
+        false => data.to_owned(),
+        true if types.version >= V10_2_9 => format!("utf8.decoder.bind({data})"),
+        true => format!("{data}.map(utf8.decode)"),
+    };
+    blocks.push(if is_lazy {
+        format!("final _value = _result.asStream().asyncExpand((response) => {value},);")
+    } else {
+        format!("final _value = {value};")
+    });
+    blocks.push(format!("{give}* _value;"));
+    Ok(())
+}
+
 /// Adds the statements after the request body. [result] is the type argument
-/// of the returned `Future` or `Stream`, [request] the argument of `fetch`.
+/// of the returned `Future` or `Stream`, [request] the argument of `fetch`,
+/// [give] is `return` or `yield`.
 pub fn generate(
     types: Types<'_, '_, '_>,
     parser: Parser,
-    m: &Method,
+    give: &str,
     result: TypeId,
     request: &str,
     blocks: &mut Vec<String>,
 ) -> Result<()> {
-    let give = if m.is_future { "return" } else { "yield" };
     if types.is_void(result) {
         blocks.push(format!("await _dio.fetch<void>({request});"));
         if types.version < V5_0_0 {
@@ -83,7 +132,10 @@ pub fn generate(
         "_result.data!"
     };
     let is_object = types.version >= V8_0_2 && types.is(ty, "dart:core", "Object");
-    if types.is_list(ty) {
+    if types.version >= V10_1_1 && types.is_uint8_list(ty) {
+        blocks.push(fetch("<Uint8List>"));
+        assign(types, "final", ty, data.trim_end_matches('?'), blocks);
+    } else if types.is_list(ty) {
         blocks.push(fetch("<List<dynamic>>"));
         list(types, parser, ty, data, blocks)?;
     } else if types.is_map(ty) {
@@ -95,19 +147,32 @@ pub fn generate(
     } else if types.is_dynamic(ty) || is_object {
         blocks.push(fetch(""));
         blocks.push(format!("final {} = _result.data;", variable(types)));
+    } else if types.version >= V10_1_1 && types.is_type_parameter(ty) {
+        blocks.push(fetch(""));
+        blocks.push(format!(
+            "final _value = _result.data as {};",
+            types.full(ty)
+        ));
     } else if types.is_message_type(ty)? {
         blocks.push(fetch("<List<int>>"));
-        blocks.push(format!(
-            "final {} = await compute({}.fromBuffer, _result.data!);",
-            variable(types),
-            types.plain(ty)
-        ));
-    } else {
-        blocks.push(fetch(if types.nullable(ty) {
-            "<Map<String,dynamic>?>"
+        let (name, value) = (types.plain(ty), variable(types));
+        blocks.push(if types.version >= V10_2_5 {
+            format!("final {value} = {name}.fromBuffer(_result.data!);")
         } else {
-            "<Map<String,dynamic>>"
-        }));
+            format!("final {value} = await compute({name}.fromBuffer, _result.data!);")
+        });
+    } else {
+        // Since 10.1.0, what `fromJson` takes.
+        let source = (types.json_input(ty)).filter(|_| types.version >= V10_1_0);
+        let mut source = match source {
+            Some(source) => types.plain(source),
+            None if types.version >= V10_1_0 && types.is_enum(ty) => "String".to_owned(),
+            None => "Map<String,dynamic>".to_owned(),
+        };
+        if types.nullable(ty) {
+            source.push('?');
+        }
+        blocks.push(fetch(&format!("<{source}>")));
         let mut value = object(types, parser, ty)?;
         if types.nullable(ty) {
             value = format!("_result.data == null ? null : {value}");
@@ -153,11 +218,7 @@ fn list(
     let is_nullable = types.nullable(inner);
     let name = types.plain(inner);
     if types.is_basic(inner) {
-        let name = if is_nullable {
-            display(types.ctx, inner)
-        } else {
-            name
-        };
+        let name = if is_nullable { types.full(inner) } else { name };
         assign(
             types,
             "final",
@@ -191,6 +252,7 @@ fn list(
     let mapper = match parser {
         Parser::MapSerializable => format!("{name}.fromMap({item})"),
         Parser::DartJsonMapper => format!("JsonMapper.fromMap<{name}>({item})!"),
+        Parser::DartMappable => mappable(types, &name, item),
         _ if is_nullable => format!("i == null ? null : {name}.fromJson({item})"),
         _ => format!("{name}.fromJson({item})"),
     };
@@ -219,9 +281,12 @@ fn map(
             bail!("a list without a type argument");
         };
         let name = types.plain(item);
+        let factories = factories(types, item)?;
+        let source = "i as Map<String,dynamic>";
         let from = match parser {
-            Parser::MapSerializable => format!("{name}.fromMap(i as Map<String,dynamic>)"),
-            Parser::JsonSerializable => format!("{name}.fromJson(i as Map<String,dynamic>)"),
+            Parser::MapSerializable => format!("{name}.fromMap({source}{factories})"),
+            Parser::JsonSerializable => format!("{name}.fromJson({source}{factories})"),
+            Parser::DartMappable => mappable(types, &name, source),
             Parser::DartJsonMapper => {
                 format!("JsonMapper.fromMap<{name}>(i as Map<String,dynamic>)!")
             }
@@ -252,13 +317,21 @@ fn map(
     }
     let name = types.plain(value);
     if types.is_basic(value) {
-        let code = format!("{data}.cast<{}, {name}>()", types.plain(key));
+        let code = if types.version >= V10_1_4 {
+            let (key, value) = (types.full(key), types.full(value));
+            format!("{data}.cast<{key}, {value}>()")
+        } else {
+            format!("{data}.cast<{}, {name}>()", types.plain(key))
+        };
         assign(types, "final", ty, &code, blocks);
         return Ok(());
     }
+    let factories = factories(types, value)?;
+    let source = "v as Map<String, dynamic>";
     let from = match parser {
-        Parser::MapSerializable => format!("{name}.fromMap(v as Map<String, dynamic>)"),
-        Parser::JsonSerializable => format!("{name}.fromJson(v as Map<String, dynamic>)"),
+        Parser::MapSerializable => format!("{name}.fromMap({source}{factories})"),
+        Parser::JsonSerializable => format!("{name}.fromJson({source}{factories})"),
+        Parser::DartMappable => mappable(types, &name, source),
         Parser::DartJsonMapper => {
             format!("JsonMapper.fromMap<{name}>(v as Map<String, dynamic>)!")
         }
@@ -282,12 +355,31 @@ fn map(
     Ok(())
 }
 
+/// The functions for the type arguments of a value of a map, since 10.1.0.
+fn factories(types: Types<'_, '_, '_>, ty: TypeId) -> Result<String> {
+    if types.version < V10_1_0 || types.args(ty).is_empty() || !types.has_argument_factories(ty)? {
+        return Ok(String::new());
+    }
+    Ok(format!(", {}", from_json(types, ty)?))
+}
+
+/// `_dartMappableFromMap`.
+fn mappable(types: Types<'_, '_, '_>, name: &str, source: &str) -> String {
+    match name.split_once('<') {
+        Some((class, args)) if types.version >= V10_3_2 && name.ends_with('>') => {
+            format!("{class}Mapper.fromMap<{args}({source})")
+        }
+        _ => format!("{name}Mapper.fromMap({source})"),
+    }
+}
+
 /// The parsed response of a class.
 fn object(types: Types<'_, '_, '_>, parser: Parser, ty: TypeId) -> Result<String> {
     let name = types.plain(ty);
     Ok(match parser {
         Parser::MapSerializable => format!("{name}.fromMap(_result.data!)"),
         Parser::DartJsonMapper => format!("JsonMapper.fromMap<{name}>(_result.data!)!"),
+        Parser::DartMappable => mappable(types, &name, "_result.data!"),
         Parser::FlutterCompute => {
             let name = if types.version >= V8_0_5 {
                 name.replacen('<', "", 1).replacen('>', "", 1)
@@ -301,7 +393,7 @@ fn object(types: Types<'_, '_, '_>, parser: Parser, ty: TypeId) -> Result<String
         {
             let is_inner_nullable = inner_type(types, ty).is_some_and(|t| types.nullable(t));
             let name = if is_inner_nullable {
-                let full = display(types.ctx, ty);
+                let full = types.full(ty);
                 full.strip_suffix('?').unwrap_or(&full).to_owned()
             } else {
                 name
@@ -328,8 +420,13 @@ fn from_json(types: Types<'_, '_, '_>, ty: TypeId) -> Result<String> {
     let args = types.args(ty);
     let name = types.plain(ty);
     if args.is_empty() {
-        return Ok(if types.is_dynamic(ty) || types.is_basic(ty) {
-            format!("(json)=>json as {},", display(types.ctx, ty))
+        let is_cast = types.is_dynamic(ty)
+            || types.is_basic(ty)
+            || types.version >= V10_2_7 && types.is_type_parameter(ty);
+        return Ok(if is_cast {
+            format!("(json)=>json as {},", types.full(ty))
+        } else if types.version >= V9_1_8 && types.is_void(ty) {
+            "(json)=> (){}(),".to_owned()
         } else if types.nullable(ty) {
             format!("(json)=> json == null ? null : {name}.fromJson(json as Map<String, dynamic>),")
         } else {
@@ -353,10 +450,12 @@ fn from_json(types: Types<'_, '_, '_>, ty: TypeId) -> Result<String> {
                 "
             )
         } else if types.is_dynamic(item) {
-            "(i) =>
-             i as Map<String, dynamic>
-    "
-            .to_owned()
+            let ty = if types.version >= V10_1_0 {
+                ""
+            } else {
+                " as Map<String, dynamic>"
+            };
+            format!("(i) => i{ty}")
         } else {
             format!(
                 "(i) =>

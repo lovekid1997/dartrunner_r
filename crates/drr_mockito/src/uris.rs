@@ -12,6 +12,7 @@ use dartr_link::dump;
 use dartr_typesystem::{TypeExt, lookup, member};
 use drr_core::constants::{Constants, Value, class_of};
 use drr_core::element::exported;
+use drr_core::emit::CodeBuilder;
 use drr_core::package::decode_uri;
 use drr_core::revive::revive;
 
@@ -22,6 +23,7 @@ use crate::targets::{Target, name_of};
 pub struct Uris<'c, 'a> {
     constants: &'c Constants<'a>,
     version: Version,
+    pub style: CodeBuilder,
     /// The elements that the original has seen. It fails for others.
     elements: HashSet<ElementId>,
     /// In order: the first one with an import that has the type counts.
@@ -43,11 +45,13 @@ impl<'c, 'a> Uris<'c, 'a> {
         root: String,
         output: &str,
         version: Version,
+        style: CodeBuilder,
     ) -> Uris<'c, 'a> {
         let ctx = constants.ctx();
         let mut out = Uris {
             constants,
             version,
+            style,
             elements: HashSet::new(),
             libraries: Vec::new(),
             imported: Vec::new(),

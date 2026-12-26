@@ -1,20 +1,23 @@
-//! Port of retrofit_generator, versions 4.2.0 to 9.1.5.
+//! Port of retrofit_generator, versions 4.2.0 to 10.3.4.
 //!
 //! Every annotation and parser of the original is handled. An annotation that
 //! a version does not know is ignored, as by the original.
 
+mod adapter;
 mod body;
 mod generator;
 mod literal;
 mod parse;
+mod part;
 mod request;
 mod response;
 mod types;
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use dartr_element::{EId, InterfaceElement};
 use drr_core::constants::Constants;
 use drr_core::element::annotated_classes;
+use drr_core::emit::CodeBuilder;
 use drr_core::generator::{Generator, Input, Kind};
 use drr_core::output;
 use drr_core::package::{BuilderConfig, Package};
@@ -60,6 +63,31 @@ pub enum Version {
     V9_1_3,
     V9_1_4,
     V9_1_5,
+    V9_1_7,
+    V9_1_8,
+    V9_1_9,
+    V9_2_0,
+    V9_3_0,
+    V9_6_0,
+    V10_0_0,
+    V10_0_1,
+    V10_0_4,
+    V10_0_6,
+    V10_1_0,
+    V10_1_1,
+    V10_1_2,
+    V10_1_3,
+    V10_1_4,
+    V10_2_0,
+    V10_2_1,
+    V10_2_3,
+    V10_2_5,
+    V10_2_6,
+    V10_2_7,
+    V10_2_8,
+    V10_2_9,
+    V10_3_2,
+    V10_3_4,
 }
 
 use Version::*;
@@ -100,6 +128,36 @@ pub const VERSIONS: &[(&str, Version)] = &[
     ("9.1.3", V9_1_3),
     ("9.1.4", V9_1_4),
     ("9.1.5", V9_1_5),
+    ("9.1.7", V9_1_7),
+    ("9.1.8", V9_1_8),
+    ("9.1.9", V9_1_9),
+    ("9.2.0", V9_2_0),
+    ("9.3.0", V9_3_0),
+    ("9.6.0", V9_6_0),
+    ("9.7.0", V9_6_0),
+    ("10.0.0", V10_0_0),
+    ("10.0.1", V10_0_1),
+    ("10.0.2", V10_0_1),
+    ("10.0.4", V10_0_4),
+    ("10.0.5", V10_0_4),
+    ("10.0.6", V10_0_6),
+    ("10.1.0", V10_1_0),
+    ("10.1.1", V10_1_1),
+    ("10.1.2", V10_1_2),
+    ("10.1.3", V10_1_3),
+    ("10.1.4", V10_1_4),
+    ("10.2.0", V10_2_0),
+    ("10.2.1", V10_2_1),
+    ("10.2.3", V10_2_3),
+    ("10.2.4", V10_2_3),
+    ("10.2.5", V10_2_5),
+    ("10.2.6", V10_2_6),
+    ("10.2.7", V10_2_7),
+    ("10.2.8", V10_2_8),
+    ("10.2.9", V10_2_9),
+    ("10.3.2", V10_3_2),
+    ("10.3.3", V10_3_2),
+    ("10.3.4", V10_3_4),
 ];
 
 impl Version {
@@ -121,6 +179,10 @@ pub struct Config {
     /// The name of every generated class, instead of `_` and the class name.
     pub class_name: Option<String>,
     pub use_result: bool,
+    /// Writes `// dart format off` around the code.
+    pub format_output: bool,
+    /// The parser of classes that do not name one.
+    pub parser: Option<parse::Parser>,
 }
 
 impl Config {
@@ -131,6 +193,8 @@ impl Config {
             empty_request_body: version < V5_0_0P1,
             class_name: None,
             use_result: false,
+            format_output: version >= V10_0_4,
+            parser: None,
         };
         // The original compares the text: `'true'` in quotes also counts.
         let flag = |value: &Value| match value {
@@ -159,6 +223,23 @@ impl Config {
                 Some("use_result") if version >= V8_0_6 => {
                     config.use_result = flag(value);
                 }
+                Some("format_output") if version >= V10_2_1 => {
+                    // Without a value, it is on.
+                    config.format_output = value.is_null() || flag(value);
+                }
+                Some("parser") if version >= V10_3_2 => {
+                    let name = match value {
+                        Value::Null => "",
+                        Value::String(name) => name.trim(),
+                        _ => bail!("build.yaml: parser of retrofit_generator is not a name"),
+                    };
+                    if !name.is_empty() {
+                        let parser = parse::Parser::from_option(name);
+                        config.parser = Some(parser.with_context(|| {
+                            format!("build.yaml: retrofit_generator has no parser `{name}`")
+                        })?);
+                    }
+                }
                 // The original ignores all others, and reads `auto_cast_response`
                 // but does not use it.
                 _ => {}
@@ -182,6 +263,8 @@ pub fn load(package: &Package) -> Result<Option<Box<dyn Generator>>> {
         config,
         old_analyzer: package.is_older("analyzer", [5, 0, 0]),
         old_source_gen: package.is_older("source_gen", [1, 3, 0]),
+        in_order_of_call: package.is_older("analyzer", [10, 2, 0]),
+        style: CodeBuilder::of(package),
     })))
 }
 
@@ -191,6 +274,8 @@ struct Retrofit {
     /// Before analyzer 5.0.0, enums and mixins are classes.
     old_analyzer: bool,
     old_source_gen: bool,
+    in_order_of_call: bool,
+    style: CodeBuilder,
 }
 
 impl Generator for Retrofit {
@@ -232,21 +317,36 @@ impl Retrofit {
             version: self.config.version,
             old_analyzer: self.old_analyzer,
             old_source_gen: self.old_source_gen,
+            in_order_of_call: self.in_order_of_call,
+            style: self.style,
         };
         let mut outputs: Vec<String> = Vec::new();
         // The original keeps this for all classes after the first `@DioOptions`,
         // also of later libraries, in an order that changes between builds.
         let mut has_custom_options = false;
         for &class in classes {
-            let api = parse::RestApi::read(types, class)?;
+            let api = parse::RestApi::read(types, class, &self.config)?;
+            if types.version >= V10_1_0 {
+                has_custom_options = false;
+            }
             has_custom_options |= api.has_custom_options(ctx);
             let code = generator::class(types, &api, &self.config, has_custom_options)?;
-            let output = output::format(&code, release)?.trim().to_owned();
+            let style = if types.version >= V9_1_7 {
+                release.with_latest_language()
+            } else {
+                release
+            };
+            let output = output::format(&code, style)?.trim().to_owned();
             if !outputs.contains(&output) {
                 outputs.push(output);
             }
         }
-        output::shared_part("RetrofitGenerator", &outputs.join("\n\n"), release)
+        let part = output::shared_part("RetrofitGenerator", &outputs.join("\n\n"), release)?;
+        Ok(if self.config.format_output {
+            format!("// dart format off\n\n{part}\n// dart format on\n")
+        } else {
+            part
+        })
     }
 }
 

@@ -31,7 +31,7 @@ pub fn expression(
     } else if let Some(v) = value.to_int_value() {
         return Ok(v.to_string());
     } else if let Some(v) = value.to_string_value() {
-        return emit::raw_string(v);
+        return uris.style.raw_string(v);
     }
     let prefix = if is_nested { "" } else { "const " };
     if let Some(list) = value.to_list_value() {

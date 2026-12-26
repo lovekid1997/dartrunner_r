@@ -1,0 +1,9 @@
+targets:
+  $default:
+    builders:
+      retrofit_generator:
+        options:
+          format_output: false
+          parser: map_serializable
+          use_result: true
+          empty_request_body: true

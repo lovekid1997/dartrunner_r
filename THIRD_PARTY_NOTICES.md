@@ -29,11 +29,11 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## retrofit_generator 4.2.0 to 9.1.5
+## retrofit_generator 4.2.0 to 10.3.4
 
 Ported in `crates/drr_retrofit`; test inputs in
-`fixtures/retrofit_4_2/lib/upstream`, `fixtures/retrofit_7_0/lib/upstream` and
-`fixtures/retrofit_9_1/lib/upstream`.
+`fixtures/retrofit_4_2/lib/upstream`, `fixtures/retrofit_7_0/lib/upstream`,
+`fixtures/retrofit_9_1/lib/upstream` and `fixtures/retrofit_10_3/lib/upstream`.
 
 ```
 MIT License

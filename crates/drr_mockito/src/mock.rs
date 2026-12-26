@@ -71,7 +71,6 @@ where
         uris: Uris<'c, 'a>,
         version: Version,
         has_invalid_type: bool,
-        end: &'static str,
     ) -> Mocks<'c, 'a, 'x> {
         let ctx: Ctx<'x> = c.ctx();
         Mocks {
@@ -80,10 +79,10 @@ where
             types: TypeSystem::new(ctx),
             manager: InheritanceManager3::new(ctx),
             order: RefCell::default(),
+            end: uris.style.end_of_lambda(),
             uris,
             version,
             has_invalid_type,
-            end,
             core: ctx.library_by_uri("dart:core"),
             fakes: Vec::new(),
             fake_names: Vec::new(),
@@ -440,7 +439,7 @@ where
         let text = if self.version < V5_4_0 {
             emit::string(&format!("'{name}' {text}"))
         } else {
-            emit::raw_string(&format!("\"{name}\" {text}"))?
+            self.uris.style.raw_string(&format!("\"{name}\" {text}"))?
         };
         Ok(format!("throw UnsupportedError({text})"))
     }

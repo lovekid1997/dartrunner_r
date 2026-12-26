@@ -169,10 +169,10 @@ fn revive(types: Types<'_, '_, '_>, value: &Value, source: Option<&Source<'_>>) 
         let is_named = |a: &&(Option<String>, _)| a.0.as_deref() == Some(name);
         sources.iter().find(is_named).map(|a| &a.1)
     };
-    // The original writes them in the order of the call. The value only has the
-    // order of the declaration.
+    // Before analyzer 10.2, the original writes them in the order of the call.
+    // The value only has the order of the declaration.
     let mut names: Vec<&str> = invocation.named_arguments.keys().map(|n| &**n).collect();
-    if names.len() > 1 {
+    if names.len() > 1 && types.in_order_of_call {
         if !names.iter().all(|n| source_of(n).is_some()) {
             bail!(
                 "{}: it has more than one named argument and is not created in the annotation",

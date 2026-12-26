@@ -9,6 +9,59 @@ fn retrofit_options() {
 }
 
 #[test]
+fn retrofit_10_3() {
+    compare("retrofit_10_3", ".g.dart", &[drr_retrofit::load], &[]);
+}
+
+#[test]
+fn retrofit_options_new() {
+    compare(
+        "retrofit_options_new",
+        ".g.dart",
+        &[drr_retrofit::load],
+        &[],
+    );
+}
+
+/// The original refuses all of these.
+#[test]
+fn retrofit_10_3_refuses() {
+    let adapter = "@UseCallAdapter(A) @GET('/') Future<Set<int>> m(); }";
+    let to_list = "extends CallAdapter<Future<T>, Future<List<T>>> {";
+    let mismatch = format!("{adapter} class A<T> {to_list}");
+    let two = format!("{adapter} class A<T, E> extends CallAdapter<Future<T>, Future<Set<T>>> {{");
+    let none = format!("{adapter} class A extends CallAdapter<Future<int>, Future<Set<int>>> {{");
+    let stream = "@GET('/') @DioResponseType(ResponseType.stream)";
+    let stream_int = format!("{stream} Stream<int> m();");
+    let stream_future = format!("{stream} Future<ResponseBody> m();");
+    refuse(
+        "retrofit_10_3",
+        "refused_10_3",
+        &[
+            ("Future<void> m();", "needs an annotation such as @GET"),
+            (&mismatch, "does not match the CallAdapter"),
+            (&two, "more than one type parameter"),
+            (&none, "must accept a generic type parameter"),
+            (&stream_int, "the return type must be Stream<Uint8List>"),
+            (&stream_future, "the return type must be Stream<Uint8List>"),
+            (
+                "@POST('/') Future<void> m(@Body() (int, int) a);",
+                "Record types are not supported",
+            ),
+            (
+                "@GET('/') Future<void> m(@Query('a') M a); } mixin M {",
+                "retrofit_generator fails for the type",
+            ),
+            (
+                "@GET('/') Future<E> m(); } extension type E(int i) {",
+                "retrofit_generator fails for the type",
+            ),
+            ("@GET('/') int m();", "no type argument"),
+        ],
+    );
+}
+
+#[test]
 fn retrofit_9_1() {
     compare("retrofit_9_1", ".g.dart", &[drr_retrofit::load], &[]);
 }
