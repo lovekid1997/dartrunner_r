@@ -32,6 +32,16 @@ EOF
   chmod 755 "pub/lib/src/$folder/drr"
 done
 python3 tools/licenses.py >pub/THIRD_PARTY_LICENSES.txt
+# The tab "Example" of pub.dev.
+mkdir -p pub/example
+{
+  printf '# Example\n\n'
+  printf 'Add the package, then write the generated files:\n\n'
+  printf '```sh\ndart pub add --dev dartrunner_r\ndart run dartrunner_r build\n```\n\n'
+  printf 'A `build.yaml` with options of all seven generators:\n\n```yaml\n'
+  cat example/build.yaml
+  printf '```\n'
+} >pub/example/README.md
 cp AGENTS.md CHANGELOG.md LICENSE THIRD_PARTY_NOTICES.md pub/
 if grep -rnaoiE --exclude-dir=.dart_tool -e '/Users/[a-z]+' -f local/blocked_terms.txt pub; then
   echo "private information in pub/" >&2

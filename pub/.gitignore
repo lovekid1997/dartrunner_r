@@ -3,6 +3,7 @@
 /lib/src/linux_x64/
 /lib/src/macos_arm64/
 /AGENTS.md
+/example/
 /CHANGELOG.md
 /LICENSE
 /THIRD_PARTY_LICENSES.txt

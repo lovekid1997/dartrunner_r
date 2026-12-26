@@ -3,7 +3,7 @@ description: >-
   Generates freezed, json_serializable, retrofit, riverpod, mockito and
   injectable code without build_runner. A native program writes the same files,
   in seconds.
-version: 1.0.0
+version: 1.0.1
 repository: https://github.com/lovekid1997/dartrunner_r/tree/main/pub
 issue_tracker: https://github.com/lovekid1997/dartrunner_r/issues
 topics:

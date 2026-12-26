@@ -3,6 +3,11 @@
 One program supports several versions of a generator: it reads the version
 from `pubspec.lock`. Each release is a git tag.
 
+## 1.0.1
+
+Only documents: the benchmark was measured again with 1.0.0, and there is an example
+of a `build.yaml` for all seven generators.
+
 ## 1.0.0
 
 The first stable release. From now on, version numbers follow semantic versioning.

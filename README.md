@@ -4,29 +4,8 @@ Generates Dart code without `build_runner`. The generators are ported to Rust
 and write the same files as the originals. The program is `drr`.
 
 The outputs were compared with those of the originals on more than 300 open
-source packages. Still run `check` once before you replace `build_runner`. Tested on **macOS on Apple silicon** and
-**Linux** (arm64 and x64).
-
-| Generator | Versions |
-|---|---|
-| freezed | 2.2.0 to 2.5.7 |
-| retrofit_generator | 4.2.0 to 9.1.5 |
-| envied_generator | 0.3.0+1 to 1.1.1 |
-| json_serializable | 6.5.4 to 6.9.0 |
-| riverpod_generator | 2.3.0 to 2.6.3 |
-| mockito | 5.3.2 to 5.4.4 |
-| injectable_generator | 2.2.0 to 2.6.2 |
-
-Not every version number in a range was released or is ported.
-[docs/SUPPORT.md](docs/SUPPORT.md) has the exact lists. Newer generators, such
-as freezed 3, are not supported yet.
-
-`drr` reads the versions from `pubspec.lock` and refuses any other version.
-
-Planned: `drr watch`, which generates again when a file changes.
-
-**For AI agents:** [AGENTS.md](AGENTS.md) says how to use it in a project, what
-each message means, and what to check first.
+source packages. Still run `check` once before you replace `build_runner`.
+Tested on **macOS on Apple silicon** and **Linux** (arm64 and x64).
 
 ## Benchmark
 
@@ -34,14 +13,14 @@ Two generated sample packages that use freezed, retrofit, envied and
 json_serializable, on an Apple M1 Pro
 with 16 GB RAM and Dart 3.5.4. Median of 3 runs.
 
-| | build_runner 2.4 | drr 0.3.1 | |
+| | build_runner 2.4 | drr 1.0.0 | |
 |---|---|---|---|
-| **449 libraries**, all files | 24.1 s | 1.2 s | 20x faster |
-| One class changed | 6.0 s | 0.4 s | 14x faster |
-| Peak RAM, all files | 1012 MB | 219 MB | 4.6x less |
-| **1637 libraries**, all files | 76.3 s | 3.2 s | 24x faster |
-| One class changed | 6.0 s | 0.7 s | 8x faster |
-| Peak RAM, all files | 2584 MB | 622 MB | 4.2x less |
+| **449 libraries**, all files | 26.5 s | 1.3 s | 20x faster |
+| One class changed | 5.7 s | 0.5 s | 12x faster |
+| Peak RAM, all files | 1010 MB | 218 MB | 4.6x less |
+| **1637 libraries**, all files | 75.6 s | 3.9 s | 20x faster |
+| One class changed | 5.9 s | 0.8 s | 7x faster |
+| Peak RAM, all files | 2548 MB | 627 MB | 4.1x less |
 
 "All files" is without outputs and caches, so `build_runner` also compiles its
 build script. All 2104 outputs were the same as those of `build_runner`. Of
@@ -60,6 +39,33 @@ machine with 4 vCPU and 16 GB RAM.
 
 One run of each, a few hours apart. The machine was slower in the first run:
 steps that did not change took 1.4x to 1.6x longer in it.
+
+## Supported
+
+| Generator | Versions |
+|---|---|
+| freezed | 2.2.0 to 2.5.7 |
+| retrofit_generator | 4.2.0 to 9.1.5 |
+| envied_generator | 0.3.0+1 to 1.1.1 |
+| json_serializable | 6.5.4 to 6.9.0 |
+| riverpod_generator | 2.3.0 to 2.6.3 |
+| mockito | 5.3.2 to 5.4.4 |
+| injectable_generator | 2.2.0 to 2.6.2 |
+
+Not every version number in a range was released or is ported.
+[docs/SUPPORT.md](docs/SUPPORT.md) has the exact lists. Newer generators, such
+as freezed 3, are not supported yet.
+
+`drr` reads the versions from `pubspec.lock` and refuses any other version. Only
+the generators that a project has run: none of them is required.
+
+The options in `build.yaml` are used, as with `build_runner`.
+[example/build.yaml](example/build.yaml) shows them for all seven generators.
+
+Planned: `drr watch`, which generates again when a file changes.
+
+**For AI agents:** [AGENTS.md](AGENTS.md) says how to use it in a project, what
+each message means, and what to check first.
 
 ## Use
 
@@ -84,7 +90,7 @@ Run `dart pub get` or `flutter pub get` first.
 The output:
 
 ```
-drr 1.0.0 · my_app
+drr 1.0.1 · my_app
 freezed 2.5.2 · json_serializable 6.8.0
 
   ✓ Read       145 files        12 ms

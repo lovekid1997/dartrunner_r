@@ -8,46 +8,20 @@ The outputs were compared with those of the originals on more than 300 open
 source packages. Still run `check` once before you replace `build_runner`: it
 compares the files and writes nothing.
 
-## Supported
-
-| Package | Versions |
-|---|---|
-| freezed | 2.2.0, 2.2.1, 2.3.0, 2.3.1, 2.3.2, 2.3.3, 2.3.4, 2.3.5, 2.4.1, 2.4.2, 2.4.3, 2.4.4, 2.4.5, 2.4.6, 2.4.7, 2.4.8, 2.5.0, 2.5.1, 2.5.2, 2.5.3, 2.5.4, 2.5.5, 2.5.6, 2.5.7 |
-| retrofit_generator | 4.2.0, 5.0.0, 5.0.0+1, 6.0.0, 6.0.0+1, 6.0.0+2, 6.0.0+3, 7.0.0, 7.0.1, 7.0.1+1, 7.0.2, 7.0.3, 7.0.5, 7.0.6, 7.0.7, 7.0.8, 8.0.0, 8.0.1, 8.0.2, 8.0.3, 8.0.4, 8.0.5, 8.0.6, 8.1.0, 8.1.1, 8.1.2, 8.2.0, 8.2.1, 9.0.0, 9.1.0, 9.1.1, 9.1.2, 9.1.3, 9.1.4, 9.1.5 |
-| envied_generator | 0.3.0+1, 0.3.0+2, 0.3.0+3, 0.5.0, 0.5.1, 0.5.2, 0.5.3, 0.5.4, 0.5.4+1, 1.0.0, 1.0.1, 1.1.0, 1.1.1 |
-| json_serializable | 6.5.4, 6.6.0, 6.6.1, 6.6.2, 6.7.0, 6.7.1, 6.8.0, 6.9.0 |
-| riverpod_generator | 2.3.0, 2.3.1, 2.3.2, 2.3.3, 2.3.5, 2.3.6, 2.3.7, 2.3.8, 2.3.9, 2.3.10, 2.3.11, 2.4.0, 2.4.2, 2.4.3, 2.4.4, 2.6.1, 2.6.2, 2.6.3 |
-| mockito | 5.3.2, 5.4.0, 5.4.1, 5.4.2, 5.4.3, 5.4.4 |
-| injectable_generator | 2.2.0, 2.3.0, 2.4.0, 2.4.1, 2.4.2, 2.5.0, 2.5.1, 2.6.0, 2.6.1, 2.6.2 |
-
-- **Systems: macOS on Apple silicon, and Linux on x64 and arm64** with glibc 2.30
-  or later, such as Debian 11 and Ubuntu 20.04. Not Alpine, Windows or Intel
-  Macs.
-- The versions come from `pubspec.lock`. Any other version is an error. Newer
-  versions, such as freezed 3, are not supported yet.
-- The output is compared with the originals with Dart 3.5, and for some older
-  versions also with Dart 2.18. With an old dart_style, line breaks may differ.
-- Other generators, such as auto_route_generator and drift_dev, still need
-  `build_runner`.
-
-**For AI agents:** [AGENTS.md](https://github.com/lovekid1997/dartrunner_r/blob/main/AGENTS.md)
-says how to use it in a project, what each message means, and what to check
-first.
-
 ## Benchmark
 
 Two generated sample packages that use freezed, retrofit, envied and
 json_serializable, on an Apple M1 Pro with 16 GB RAM and Dart 3.5.4. Median of
 3 runs.
 
-| | build_runner 2.4 | drr 0.3.1 | |
+| | build_runner 2.4 | drr 1.0.0 | |
 |---|---|---|---|
-| **449 libraries**, all files | 24.1 s | 1.2 s | 20x faster |
-| One class changed | 6.0 s | 0.4 s | 14x faster |
-| Peak RAM, all files | 1012 MB | 219 MB | 4.6x less |
-| **1637 libraries**, all files | 76.3 s | 3.2 s | 24x faster |
-| One class changed | 6.0 s | 0.7 s | 8x faster |
-| Peak RAM, all files | 2584 MB | 622 MB | 4.2x less |
+| **449 libraries**, all files | 26.5 s | 1.3 s | 20x faster |
+| One class changed | 5.7 s | 0.5 s | 12x faster |
+| Peak RAM, all files | 1010 MB | 218 MB | 4.6x less |
+| **1637 libraries**, all files | 75.6 s | 3.9 s | 20x faster |
+| One class changed | 5.9 s | 0.8 s | 7x faster |
+| Peak RAM, all files | 2548 MB | 627 MB | 4.1x less |
 
 "All files" is without outputs and caches, so `build_runner` also compiles its
 build script. All 2104 outputs were the same as those of `build_runner`. Of
@@ -66,6 +40,33 @@ machine with 4 vCPU and 16 GB RAM.
 
 One run of each, a few hours apart. The machine was slower in the first run:
 steps that did not change took 1.4x to 1.6x longer in it.
+
+## Supported
+
+| Package | Versions |
+|---|---|
+| freezed | 2.2.0, 2.2.1, 2.3.0, 2.3.1, 2.3.2, 2.3.3, 2.3.4, 2.3.5, 2.4.1, 2.4.2, 2.4.3, 2.4.4, 2.4.5, 2.4.6, 2.4.7, 2.4.8, 2.5.0, 2.5.1, 2.5.2, 2.5.3, 2.5.4, 2.5.5, 2.5.6, 2.5.7 |
+| retrofit_generator | 4.2.0, 5.0.0, 5.0.0+1, 6.0.0, 6.0.0+1, 6.0.0+2, 6.0.0+3, 7.0.0, 7.0.1, 7.0.1+1, 7.0.2, 7.0.3, 7.0.5, 7.0.6, 7.0.7, 7.0.8, 8.0.0, 8.0.1, 8.0.2, 8.0.3, 8.0.4, 8.0.5, 8.0.6, 8.1.0, 8.1.1, 8.1.2, 8.2.0, 8.2.1, 9.0.0, 9.1.0, 9.1.1, 9.1.2, 9.1.3, 9.1.4, 9.1.5 |
+| envied_generator | 0.3.0+1, 0.3.0+2, 0.3.0+3, 0.5.0, 0.5.1, 0.5.2, 0.5.3, 0.5.4, 0.5.4+1, 1.0.0, 1.0.1, 1.1.0, 1.1.1 |
+| json_serializable | 6.5.4, 6.6.0, 6.6.1, 6.6.2, 6.7.0, 6.7.1, 6.8.0, 6.9.0 |
+| riverpod_generator | 2.3.0, 2.3.1, 2.3.2, 2.3.3, 2.3.5, 2.3.6, 2.3.7, 2.3.8, 2.3.9, 2.3.10, 2.3.11, 2.4.0, 2.4.2, 2.4.3, 2.4.4, 2.6.1, 2.6.2, 2.6.3 |
+| mockito | 5.3.2, 5.4.0, 5.4.1, 5.4.2, 5.4.3, 5.4.4 |
+| injectable_generator | 2.2.0, 2.3.0, 2.4.0, 2.4.1, 2.4.2, 2.5.0, 2.5.1, 2.6.0, 2.6.1, 2.6.2 |
+
+- **Systems: macOS on Apple silicon, and Linux on x64 and arm64** with glibc 2.30
+  or later, such as Debian 11 and Ubuntu 20.04. Not Alpine, Windows or Intel
+  Macs.
+- Only the generators that the project has run: none of them is required.
+- The versions come from `pubspec.lock`. Any other version is an error. Newer
+  versions, such as freezed 3, are not supported yet.
+- The output is compared with the originals with Dart 3.5, and for some older
+  versions also with Dart 2.18. With an old dart_style, line breaks may differ.
+- Other generators, such as auto_route_generator and drift_dev, still need
+  `build_runner`.
+
+**For AI agents:** [AGENTS.md](https://github.com/lovekid1997/dartrunner_r/blob/main/AGENTS.md)
+says how to use it in a project, what each message means, and what to check
+first.
 
 ## Install
 
@@ -109,12 +110,14 @@ Options:
 - `--no-cache`: link all code and reuse nothing. Slow. The outputs are the
   same.
 
-The options in `build.yaml` are used, as with `build_runner`.
+The options in `build.yaml` are used, as with `build_runner`. The
+[example](https://github.com/lovekid1997/dartrunner_r/blob/main/example/build.yaml)
+shows them for all seven generators.
 
 The output:
 
 ```
-drr 1.0.0 · my_app
+drr 1.0.1 · my_app
 freezed 2.5.2 · json_serializable 6.8.0
 
   ✓ Read       145 files        12 ms
@@ -148,8 +151,8 @@ of the project (`~/.cache/drr` on Linux). `DRR_CACHE` sets another folder.
 - There is no `watch` yet.
 - Outputs of a Dart file that was deleted stay. When a file only has no annotation
   any more, its output is deleted.
-- With a dart_style older than 2.3.2, a long annotation of a parameter can have
-  other line breaks.
+- With dart_style 2.2, a parameter with a function type and a trailing comma can
+  have other line breaks.
 - Unsupported code is an error with the name of the file. `drr` does not guess.
 - Several generators can share one `.g.dart` file. `drr` refuses to write it
   when a generator that is not ported may write to it too.

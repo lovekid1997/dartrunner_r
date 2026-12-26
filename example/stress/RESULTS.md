@@ -10,23 +10,23 @@ Written by `tools/benchmark.py`.
 | RAM | 16 GB |
 | macOS | 26.4 |
 | Dart | 3.5.4 |
-| drr | drr_cli 0.3.1 |
-| git commit | e8ff376 with local changes in crates |
+| drr | drr_cli 1.0.0 |
+| git commit | 7260683 |
 
 ## Benchmark, size small (60 libraries, dart218)
 
-**Warning: the machine was busy (load up to 11.2 on 8 cores). Times are not reliable.**
+**Warning: the machine was busy (load up to 17.8 on 8 cores). Times are not reliable.**
 
 |  | build_runner | drr | build_runner / drr |
 |---|---|---|---|
-| Cold build, seconds | 16.52 | 0.40 | 41.1x |
-| One class changed, seconds | 4.61 | 0.29 | 15.6x |
-| Peak RAM, cold, MB (all processes) | 774 | 87 | 8.8x |
-| Peak RAM, incremental, MB (all processes) | 378 | 83 | 4.6x |
-| Largest single process, cold, MB | 708 | 87 | 8.1x |
+| Cold build, seconds | 9.33 (9.00 to 13.51) | 0.34 (0.33 to 0.34) | 27.7x |
+| One class changed, seconds | 3.93 (3.91 to 3.95) | 0.27 (0.26 to 0.27) | 14.7x |
+| Peak RAM, cold, MB (all processes) | 709 (704 to 720) | 91 (91 to 93) | 7.8x |
+| Peak RAM, incremental, MB (all processes) | 369 (363 to 371) | 80 (80 to 82) | 4.6x |
+| Largest single process, cold, MB | 704 (698 to 720) | 91 (91 to 93) | 7.7x |
 | Output files | 56 | 56 identical, 0 equal values, 0 different, 0 missing, 0 extra |  |
 
-Median (minimum to maximum) of 1 runs. Load average before each run: 10.2, 10.0, 10.0, 11.2.
+Median (minimum to maximum) of 3 runs. Load average before each run: 13.8, 13.2, 13.2, 13.2, 17.8, 15.4, 15.4, 14.5, 14.5, 14.5, 13.5, 12.5.
 
 ### Accuracy: cold build
 
@@ -46,18 +46,18 @@ Median (minimum to maximum) of 1 runs. Load average before each run: 10.2, 10.0,
 
 ## Benchmark, size small (70 libraries, dart35)
 
-**Warning: the machine was busy (load up to 10.2 on 8 cores). Times are not reliable.**
+**Warning: the machine was busy (load up to 12.2 on 8 cores). Times are not reliable.**
 
 |  | build_runner | drr | build_runner / drr |
 |---|---|---|---|
-| Cold build, seconds | 16.26 | 0.53 | 30.9x |
-| One class changed, seconds | 6.49 | 0.34 | 19.0x |
-| Peak RAM, cold, MB (all processes) | 620 | 97 | 6.4x |
-| Peak RAM, incremental, MB (all processes) | 444 | 87 | 5.1x |
-| Largest single process, cold, MB | 620 | 97 | 6.4x |
+| Cold build, seconds | 10.57 (10.51 to 14.16) | 0.44 (0.44 to 0.45) | 23.8x |
+| One class changed, seconds | 5.39 (5.35 to 5.51) | 0.33 (0.32 to 0.33) | 16.5x |
+| Peak RAM, cold, MB (all processes) | 599 (596 to 609) | 99 (97 to 102) | 6.1x |
+| Peak RAM, incremental, MB (all processes) | 438 (426 to 447) | 89 (88 to 90) | 4.9x |
+| Largest single process, cold, MB | 599 (596 to 609) | 99 (97 to 102) | 6.1x |
 | Output files | 67 | 65 identical, 2 equal values, 0 different, 0 missing, 0 extra |  |
 
-Median (minimum to maximum) of 1 runs. Load average before each run: 9.0, 8.8, 8.8, 10.2.
+Median (minimum to maximum) of 3 runs. Load average before each run: 12.2, 10.8, 10.8, 11.3, 10.9, 10.0, 10.0, 9.5, 9.5, 9.5, 8.9, 10.1.
 
 ### Accuracy: cold build
 
@@ -81,18 +81,18 @@ Median (minimum to maximum) of 1 runs. Load average before each run: 9.0, 8.8, 8
 
 ## Benchmark, size medium (449 libraries, dart35)
 
-**Warning: the machine was busy (load up to 19.6 on 8 cores). Times are not reliable.**
+**Warning: the machine was busy (load up to 11.4 on 8 cores). Times are not reliable.**
 
 |  | build_runner | drr | build_runner / drr |
 |---|---|---|---|
-| Cold build, seconds | 24.08 (23.98 to 27.99) | 1.19 (1.17 to 1.30) | 20.3x |
-| One class changed, seconds | 5.97 (5.95 to 5.98) | 0.42 (0.42 to 0.43) | 14.1x |
-| Peak RAM, cold, MB (all processes) | 1012 (1010 to 1024) | 219 (219 to 220) | 4.6x |
-| Peak RAM, incremental, MB (all processes) | 453 (453 to 463) | 133 (132 to 136) | 3.4x |
-| Largest single process, cold, MB | 1012 (1010 to 1024) | 219 (219 to 220) | 4.6x |
+| Cold build, seconds | 26.46 (23.84 to 29.63) | 1.31 (1.10 to 1.58) | 20.2x |
+| One class changed, seconds | 5.65 (5.54 to 5.69) | 0.47 (0.46 to 0.51) | 12.0x |
+| Peak RAM, cold, MB (all processes) | 1010 (1009 to 1019) | 218 (217 to 218) | 4.6x |
+| Peak RAM, incremental, MB (all processes) | 455 (454 to 457) | 146 (142 to 147) | 3.1x |
+| Largest single process, cold, MB | 1010 (1009 to 1019) | 218 (217 to 218) | 4.6x |
 | Output files | 451 | 438 identical, 13 equal values, 0 different, 0 missing, 0 extra |  |
 
-Median (minimum to maximum) of 3 runs. Load average before each run: 15.1, 17.4, 17.4, 17.4, 16.9, 14.1, 14.1, 14.9, 14.9, 14.9, 19.6, 18.7.
+Median (minimum to maximum) of 3 runs. Load average before each run: 6.1, 8.6, 8.6, 8.6, 9.9, 8.7, 9.5, 10.4, 10.4, 10.4, 11.4, 10.9.
 
 ### Accuracy: cold build
 
@@ -116,18 +116,18 @@ Median (minimum to maximum) of 3 runs. Load average before each run: 15.1, 17.4,
 
 ## Benchmark, size large (1637 libraries, dart35)
 
-**Warning: the machine was busy (load up to 18.3 on 8 cores). Times are not reliable.**
+**Warning: the machine was busy (load up to 14.7 on 8 cores). Times are not reliable.**
 
 |  | build_runner | drr | build_runner / drr |
 |---|---|---|---|
-| Cold build, seconds | 76.29 (75.86 to 79.52) | 3.22 (2.76 to 3.38) | 23.7x |
-| One class changed, seconds | 5.95 (5.89 to 6.01) | 0.74 (0.71 to 0.74) | 8.1x |
-| Peak RAM, cold, MB (all processes) | 2584 (2431 to 2590) | 622 (621 to 622) | 4.2x |
-| Peak RAM, incremental, MB (all processes) | 502 (500 to 512) | 305 (304 to 309) | 1.6x |
-| Largest single process, cold, MB | 2584 (2431 to 2590) | 622 (621 to 622) | 4.2x |
+| Cold build, seconds | 75.59 (69.00 to 77.09) | 3.86 (3.09 to 3.86) | 19.6x |
+| One class changed, seconds | 5.92 (5.82 to 6.02) | 0.81 (0.80 to 0.84) | 7.3x |
+| Peak RAM, cold, MB (all processes) | 2548 (2512 to 2582) | 627 (624 to 632) | 4.1x |
+| Peak RAM, incremental, MB (all processes) | 511 (496 to 522) | 332 (329 to 334) | 1.5x |
+| Largest single process, cold, MB | 2548 (2512 to 2582) | 627 (624 to 632) | 4.1x |
 | Output files | 1653 | 1607 identical, 46 equal values, 0 different, 0 missing, 0 extra |  |
 
-Median (minimum to maximum) of 3 runs. Load average before each run: 18.3, 18.3, 18.2, 18.2, 15.8, 11.1, 11.3, 12.2, 12.2, 12.2, 12.6, 13.7.
+Median (minimum to maximum) of 3 runs. Load average before each run: 11.7, 14.3, 14.3, 14.7, 11.5, 10.9, 10.5, 11.3, 12.1, 12.1, 12.5, 12.8.
 
 ### Accuracy: cold build
 
@@ -233,4 +233,4 @@ Median (minimum to maximum) of 3 runs. Load average before each run: 18.3, 18.3,
 - Peak RAM: the sum of the resident memory of all processes, sampled about every 100 ms with `ps`, the same way for both. Shared pages are counted once for each process. A very short run has few samples.
 - Largest single process: `maximum resident set size` of `/usr/bin/time -l`.
 - Equal values: envied without `randomSeed` uses new keys in each run. The files are not identical, but the decoded values and the rest of the code are the same.
-- Date: 2026-12-25.
+- Date: 2026-12-26.

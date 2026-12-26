@@ -1,0 +1,89 @@
+# An example of a build.yaml for dartrunner_r. It is the same file that
+# build_runner reads: a project that has one needs no change.
+#
+# This file is optional. Without it, every generator uses its defaults.
+# Copy only the parts that you need. A generator runs when pubspec.lock has it,
+# so leave out the blocks of packages that you do not use.
+
+targets:
+  $default:
+    builders:
+      # .freezed.dart
+      freezed:
+        # Only these files are inputs. This saves little time with
+        # dartrunner_r: files without an annotation are skipped anyway.
+        generate_for:
+          include:
+            - lib/**.dart
+          exclude:
+            - lib/legacy/**
+        options:
+          union_key: type # default: runtimeType
+          union_value_case: snake # none, kebab, pascal, snake, screaming_snake
+          copy_with: true
+          equal: true
+          # Leave out when() and map(): shorter files. Needs
+          # freezed_annotation 2.4.1.
+          when: false
+          map: false
+
+      # .g.dart
+      json_serializable:
+        options:
+          explicit_to_json: true
+          field_rename: snake # none, kebab, pascal, snake, screamingSnake
+          include_if_null: false
+
+      # .g.dart. Before retrofit_generator 7.0.1, the name of this builder is
+      # retrofit_generator:retrofit
+      retrofit_generator:
+        options:
+          empty_request_body: false
+
+      # .g.dart
+      riverpod_generator:
+        options:
+          provider_name_suffix: Provider
+          provider_family_name_suffix: Provider
+
+      # .g.dart
+      envied_generator:envied:
+        options:
+          # Read this file in place of the path of every @Envied. Without
+          # `override: true`, the path here is not used.
+          path: .env.dev
+          override: true
+
+      # .mocks.dart
+      mockito:mockBuilder:
+        generate_for:
+          - test/**.dart
+        options:
+          # Without this, a mock is next to its test.
+          build_extensions:
+            "^test/{{}}.dart": "test/mocks/{{}}.mocks.dart"
+
+      # .config.dart and .module.dart. The first builder finds the services, the
+      # second writes the file.
+      injectable_generator:injectable_builder:
+        options:
+          auto_register: true # also classes without an annotation, by name:
+          class_name_pattern: "Repository$|UseCase$"
+          file_name_pattern: "_service$"
+      injectable_generator:injectable_config_builder:
+        enabled: true # false: this generator does not run
+
+      # What all .g.dart files start with.
+      source_gen:combining_builder:
+        options:
+          ignore_for_file:
+            - type=lint
+            - implicit_dynamic_parameter
+          preamble: |
+            // coverage:ignore-file
+
+# Options for all targets. They replace those above.
+# global_options:
+#   json_serializable:
+#     options:
+#       explicit_to_json: true
