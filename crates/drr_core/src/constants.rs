@@ -379,8 +379,12 @@ impl ExternalUnits for Units<'_> {
 /// `toTypeValue()` of analyzer 5 and 6: the arguments of a generic class without
 /// type arguments are `dynamic`, not the bounds. dartr does not keep whether
 /// there were arguments, so those that equal the bounds count as none.
-pub fn type_value(ctx: &Ctx<'_>, value: &Value) -> Option<TypeId> {
+/// [has_bounds]: since analyzer 10.2, they are the bounds.
+pub fn type_value(ctx: &Ctx<'_>, value: &Value, has_bounds: bool) -> Option<TypeId> {
     let ty = value.to_type_value()?;
+    if has_bounds {
+        return Some(ty);
+    }
     let TypeKind::Interface {
         element,
         nullability,

@@ -17,7 +17,7 @@ use dartr_typesystem::type_algebra::MapSubstitution;
 use dartr_typesystem::type_ext as kind;
 use dartr_typesystem::{TypeExt, TypeSystem, member};
 use drr_core::constants::Constants;
-use drr_core::element::{all_supertypes, display, exported};
+use drr_core::element::{all_supertypes, display, exported, is_dart_core};
 use drr_core::emit;
 
 use crate::Version::{self, *};
@@ -78,7 +78,7 @@ where
             ctx,
             types: TypeSystem::new(ctx),
             manager: InheritanceManager3::new(ctx),
-            order: RefCell::default(),
+            order: RefCell::new(Order::new(uris.engine.getters_first, uris.engine.is_8)),
             end: uris.style.end_of_lambda(),
             uris,
             version,
@@ -355,8 +355,10 @@ where
         for &accessor in members.iter().filter(|m| tag(m) != Tag::Method) {
             let name = self.name(accessor);
             let is_setter = member::is_setter(&ctx, accessor);
-            // The name of a setter ends with `=`.
-            if is_private(name) || !is_setter && matches!(name, "hashCode" | "runtimeType") {
+            // The name of a setter ends with `=`, until 5.4.5.
+            let is_plain = !is_setter || self.version >= V5_4_6;
+            let plain = name.trim_end_matches('=');
+            if is_private(name) || is_plain && matches!(plain, "hashCode" | "runtimeType") {
                 continue;
             }
             if is_setter {
@@ -508,10 +510,17 @@ where
         let ty = member::type_(&ctx, parameter);
         let base = member::base_element(&ctx, setter);
         let parameter = if dump::is_origin_variable(&ctx, base) {
-            // Newer analyzers name it `value`.
-            format!("_{name}")
+            if self.uris.engine.is_8 {
+                "value".to_owned()
+            } else {
+                format!("_{name}")
+            }
         } else {
             self.name(parameter).to_owned()
+        };
+        let parameter = match parameter.as_str() {
+            "_" if self.version >= V5_4_5 => "_value".to_owned(),
+            _ => parameter,
         };
         let mut out = format!("{}set {name}(", self.override_());
         let is_hidden = self.has_private_name(ty);
@@ -541,6 +550,13 @@ where
         } else {
             symbol.to_owned()
         };
+        if symbol == "-"
+            && self.uris.engine.is_8
+            && member::formal_parameters(&ctx, method).is_empty()
+        {
+            // The original writes `operatorunary-`.
+            bail!("mockito cannot mock a unary minus with this version of analyzer");
+        }
         let returned = member::return_type(&ctx, method);
         let type_parameters = member::type_parameters(&ctx, method);
         let (names, bounded, _) = self.open_scope(&type_parameters)?;
@@ -561,7 +577,10 @@ where
             let element = member::base_element(&ctx, parameter);
             let formal = element.cast::<dartr_element::FormalParameterElement>();
             let kind = ctx.get(formal.context("a parameter")?).kind;
-            let name = self.name(parameter).to_owned();
+            let mut name = self.name(parameter).to_owned();
+            if self.version >= V5_4_5 && kind::is_positional(kind) && matches!(&*name, "" | "_") {
+                name = format!("_{}", positional_arguments.len());
+            }
             has_private |= self.has_private_name(member::type_(&ctx, parameter));
             let position = kind::is_positional(kind).then_some(positional_arguments.len());
             let ty = self.escape_covariance(method, parameter, position)?;
@@ -733,8 +752,9 @@ where
                 None => parameters.find(|&p| self.name(p) == own),
             };
             if let Some(other) = other {
-                // `identical` in the original. That keeps an alias.
-                if self.origin(other) == self.origin(parameter) {
+                // `identical` in the original. That keeps an alias. Since
+                // analyzer 10.2, inherited types are not identical.
+                if !self.uris.engine.is_10_2 && self.origin(other) == self.origin(parameter) {
                     continue;
                 }
                 ty = (self.types).least_upper_bound(ty, member::type_(ctx, other));
@@ -835,6 +855,15 @@ where
         } else if self.is_typed_data(class) {
             let name = name_of(&ctx, class.raw());
             format!("{}(0)", reference(name, "dart:typed_data"))
+        } else if self.version >= V5_6_1 && is_dart_core(&ctx, class, "RegExp") {
+            format!("{}('')", reference("RegExp", "dart:core"))
+        } else if self.version >= V5_6_1 && is_dart_core(&ctx, class, "MapEntry") {
+            let entry = with_types(&reference("MapEntry", "dart:core"), &types(self)?);
+            let key = self.dummy(arguments[0], invocation)?;
+            format!(
+                "{entry}({key}, {}, )",
+                self.dummy(arguments[1], invocation)?
+            )
         } else {
             return self.dummy_implementing(ty, class, invocation);
         })
@@ -912,6 +941,7 @@ where
         let mut is_named = false;
         for (i, p) in ctx.list(f.params).iter().enumerate() {
             let name = p.name.map(|n| ctx.name_str(n)).filter(|n| !n.is_empty());
+            let name = name.filter(|&n| n != "_" || self.version < V5_4_5);
             let element = p.element.map(|e| member::base_element(&ctx, e));
             let parameter = Parameter {
                 name: name.map_or_else(|| format!("__p{i}"), str::to_owned),
@@ -984,6 +1014,15 @@ where
                     "{}(this, {invocation}, )",
                     with_types(&name, &types)
                 ))
+            }
+            Tag::ExtensionType if self.version >= V5_4_5 => {
+                // Not that of [ty]: the type arguments are lost.
+                let erased = (self.types).extension_type_erasure(dump::this_type(&ctx, class));
+                if self.has_private_name(erased) {
+                    self.dummy_at_runtime(ty, invocation)
+                } else {
+                    self.dummy(erased, invocation)
+                }
             }
             _ => bail!("{} is not an enum, a class or a mixin", display(&ctx, ty)),
         }

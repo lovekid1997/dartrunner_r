@@ -172,6 +172,8 @@ pub struct CodeBuilder {
     is_dense: bool,
     /// Since 4.12.0, `literalString(raw: true)` can write any text.
     escapes_raw: bool,
+    /// Since 4.12.0, an empty line after `// ignore_for_file` of the library.
+    separates_ignores: bool,
 }
 
 impl CodeBuilder {
@@ -179,12 +181,18 @@ impl CodeBuilder {
         CodeBuilder {
             is_dense: package.is_older("code_builder", [4, 7, 0]),
             escapes_raw: !package.is_older("code_builder", [4, 12, 0]),
+            separates_ignores: !package.is_older("code_builder", [4, 12, 0]),
         }
     }
 
     /// The end of a member with `=>`.
     pub fn end_of_lambda(self) -> &'static str {
         if self.is_dense { ";\n" } else { ";\n\n" }
+    }
+
+    /// The end of the comment `// ignore_for_file` before the directives.
+    pub fn end_of_ignores(self) -> &'static str {
+        if self.separates_ignores { "\n\n" } else { "\n" }
     }
 
     /// `literalString(raw: true)`.

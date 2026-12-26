@@ -81,6 +81,7 @@ struct Injectable {
     /// Which of [HARMLESS] the package declares.
     declared: OnceLock<HashSet<String>>,
     has_invalid_type: bool,
+    types_have_bounds: bool,
     end: &'static str,
     release: output::Release,
 }
@@ -126,6 +127,7 @@ pub fn load(package: &Package) -> Result<Option<Box<dyn Generator>>> {
         package: package.name.clone(),
         glob_matches_no_folder: !package.is_older("glob", [2, 2, 0]),
         declared: OnceLock::new(),
+        types_have_bounds: !package.is_older("analyzer", [10, 2, 0]),
         has_invalid_type: !package.is_older("analyzer", [5, 13, 0]),
         end: drr_core::emit::CodeBuilder::of(package).end_of_lambda(),
         release: output::release(package),
@@ -262,6 +264,7 @@ impl Generator for Injectable {
                 version: self.version,
                 auto_register: &self.auto_register,
                 has_invalid_type: self.has_invalid_type,
+                types_have_bounds: self.types_have_bounds,
             };
             resolver.summary(input)
         })?;

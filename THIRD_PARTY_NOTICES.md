@@ -324,7 +324,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## mockito 5.3.2 to 5.4.4
+## mockito 5.3.2 to 5.6.4
 
 Copyright 2019 Dart Mockito authors. The code generator, `lib/src/builder.dart`,
 is ported to Rust in `crates/drr_mockito`, and so changed.

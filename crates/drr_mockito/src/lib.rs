@@ -1,4 +1,4 @@
-//! Port of the builder of mockito: `lib/src/builder.dart` of 5.4.4.
+//! Port of the builder of mockito: `lib/src/builder.dart` of 5.3.2 to 5.6.4.
 
 mod code;
 mod mock;
@@ -25,6 +25,10 @@ pub enum Version {
     V5_4_1,
     V5_4_2,
     V5_4_3,
+    V5_4_5,
+    V5_4_6,
+    V5_5_1,
+    V5_6_1,
 }
 
 use Version::*;
@@ -36,6 +40,13 @@ pub const VERSIONS: &[(&str, Version)] = &[
     ("5.4.2", V5_4_2),
     ("5.4.3", V5_4_3),
     ("5.4.4", V5_4_3),
+    ("5.4.5", V5_4_5),
+    ("5.4.6", V5_4_6),
+    ("5.5.0", V5_4_6),
+    ("5.5.1", V5_5_1),
+    ("5.6.1", V5_6_1),
+    ("5.6.3", V5_6_1),
+    ("5.6.4", V5_6_1),
 ];
 
 /// The generator, when [package] uses mockito.
@@ -44,7 +55,12 @@ pub fn load(package: &Package) -> Result<Option<Box<dyn Generator>>> {
         return Ok(None);
     };
     let version = package.require_version("mockito", VERSIONS)?;
-    let name = name.to_string();
+    // Nobody changed the version in the code after 5.4.6.
+    let name = if version >= V5_4_6 {
+        "5.4.6".to_owned()
+    } else {
+        name.to_string()
+    };
     let builder = package.builder_config("mockito", "mockBuilder")?;
     let mut extensions = vec![(".dart".to_owned(), ".mocks.dart".to_owned())];
     let option = builder.options.get("build_extensions");
@@ -69,6 +85,12 @@ pub fn load(package: &Package) -> Result<Option<Box<dyn Generator>>> {
         builder,
         version,
         has_invalid_type: !package.is_older("analyzer", [5, 13, 0]),
+        engine: Engine {
+            is_10_2: !package.is_older("analyzer", [10, 2, 0]),
+            reads_parts: !package.is_older("source_gen", [3, 0, 0]),
+            getters_first: !package.is_older("analyzer", [7, 4, 0]),
+            is_8: !package.is_older("analyzer", [8, 0, 0]),
+        },
         style: CodeBuilder::of(package),
         aliases: OnceLock::new(),
         name,
@@ -107,10 +129,27 @@ fn expected_output(file: &str, input: &str, output: &str) -> Option<String> {
     Some(format!("{}{output}", &file[..whole.start()]))
 }
 
+/// What depends on the versions of analyzer and source_gen.
+#[derive(Clone, Copy, Debug)]
+pub struct Engine {
+    /// Before 10.2, a constant has its named arguments in the order of the call,
+    /// then in that of the declaration, and a type without arguments has
+    /// `dynamic` instead of the bounds.
+    pub is_10_2: bool,
+    /// Constants in parts can be the name of a default value.
+    pub reads_parts: bool,
+    /// Since 8.0, the parameter of the setter of a variable is `value`, not
+    /// `_name`, and the name of a unary minus is `unary-`.
+    pub is_8: bool,
+    /// See [order::Order].
+    pub getters_first: bool,
+}
+
 struct Mockito {
     builder: BuilderConfig,
     version: Version,
     has_invalid_type: bool,
+    engine: Engine,
     style: CodeBuilder,
     /// Typedefs of the annotations in the package.
     aliases: OnceLock<Vec<String>>,
@@ -128,10 +167,12 @@ const IGNORED: &[&str] = &[
     "deprecated_member_use_from_same_package",
     "implementation_imports",
     "invalid_use_of_visible_for_testing_member",
+    "must_be_immutable",
     "prefer_const_constructors",
     "unnecessary_parenthesis",
     "camel_case_types",
     "subtype_of_sealed_class",
+    "invalid_use_of_internal_member",
 ];
 
 impl Mockito {
@@ -197,7 +238,7 @@ impl Generator for Mockito {
         {
             bail!("mocks for a library without null safety are not supported");
         }
-        let targets = targets::gather(input, self.version)?;
+        let targets = targets::gather(input, self.version, self.engine)?;
         if targets.is_empty() {
             return Ok(None);
         }
@@ -210,7 +251,15 @@ impl Generator for Mockito {
         }
         let (body, conflicts) = input.with_constants(|c| {
             targets::check_names(c, input, &targets)?;
-            let uris = uris::Uris::new(c, &targets, root, &output, self.version, self.style);
+            let uris = uris::Uris::new(
+                c,
+                &targets,
+                root,
+                &output,
+                self.version,
+                self.engine,
+                self.style,
+            );
             if let Some(value) = uris.problem {
                 bail!("mockito cannot read a default value that is or has {value}");
             }
@@ -223,11 +272,13 @@ impl Generator for Mockito {
                 classes.push_str(&mocks.mock(target)?);
             }
             let mut body = "\n\n".to_owned();
-            let is_new = |rule: &&&str| rule.starts_with("deprecated_member_use");
-            for rule in IGNORED
-                .iter()
-                .filter(|r| self.version >= V5_4_3 || !is_new(r))
-            {
+            let since = |rule: &str| match rule {
+                "deprecated_member_use" | "deprecated_member_use_from_same_package" => V5_4_3,
+                "must_be_immutable" => V5_4_5,
+                "invalid_use_of_internal_member" => V5_5_1,
+                _ => V5_3_2,
+            };
+            for rule in IGNORED.iter().filter(|r| self.version >= since(r)) {
                 body.push_str(&format!("// ignore_for_file: {rule}\n"));
             }
             body.push('\n');
@@ -248,10 +299,21 @@ impl Generator for Mockito {
         let code = format!(
             "// Mocks generated by Mockito {} from annotations\n// in {path}.\n// Do not manually \
              edit this file.\n\n{language}\n\n// ignore_for_file: \
-             no_leading_underscores_for_library_prefixes\n{imports}{body}\n",
+             no_leading_underscores_for_library_prefixes{}{imports}{body}\n",
             self.name,
+            self.style.end_of_ignores(),
         );
-        output::format(&code, input.release).map(Some)
+        let release = if self.version < V5_4_5 {
+            input.release
+        } else if self.version < V5_4_6 {
+            input.release.with_latest_language()
+        } else {
+            let language = version.effective();
+            input
+                .release
+                .with_language((language.major, language.minor))
+        };
+        output::format(&code, release).map(Some)
     }
 }
 

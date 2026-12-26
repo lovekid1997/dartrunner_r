@@ -6,7 +6,7 @@ use anyhow::{Context, Result, bail, ensure};
 use dartr_element::{EId, InterfaceElement, TypeId, TypeKind};
 use dartr_typesystem::TypeExt;
 use dartr_typesystem::type_algebra::MapSubstitution;
-use drr_core::constants::{Value, peek};
+use drr_core::constants::{Value, peek, type_value};
 use drr_core::element::display;
 
 use crate::Version::*;
@@ -47,9 +47,8 @@ pub fn read(
     let Some(value) = peek(annotation, "callAdapter") else {
         return Ok(None);
     };
-    let ty = value
-        .to_type_value()
-        .context("a CallAdapter is not a type")?;
+    let ty =
+        type_value(ctx, value, !types.in_order_of_call).context("a CallAdapter is not a type")?;
     let TypeKind::Interface { element, args, .. } = *ctx.ty(ty) else {
         bail!("a CallAdapter is not a class");
     };

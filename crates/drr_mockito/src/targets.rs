@@ -14,6 +14,7 @@ use drr_core::element::{display, interface_of};
 use drr_core::generator::Input;
 use drr_core::source::to_source;
 
+use crate::Engine;
 use crate::Version::{self, *};
 
 /// `OnMissingStub`.
@@ -47,7 +48,7 @@ pub fn is_private(name: &str) -> bool {
 }
 
 /// All targets of the library, also of annotated directives.
-pub fn gather(input: &Input<'_, '_>, version: Version) -> Result<Vec<Target>> {
+pub fn gather(input: &Input<'_, '_>, version: Version, engine: Engine) -> Result<Vec<Target>> {
     let mut out = Vec::new();
     // The annotation can have another name with a typedef.
     let is_wanted = |_: &str| true;
@@ -68,14 +69,19 @@ pub fn gather(input: &Input<'_, '_>, version: Version) -> Result<Vec<Target>> {
                     };
                     let ctx = c.ctx();
                     let class = interface_of(&ctx, value.ty).map_or("", |c| name_of(&ctx, c.raw()));
-                    add(&ctx, class, &value, &source, version, &mut out)?;
+                    add(&ctx, class, &value, &source, version, engine, &mut out)?;
                 }
                 Ok(())
             });
     of_directives.unwrap_or(Ok(()))?;
     input.with_constants(|c| {
         let ctx = c.ctx();
-        for element in top_level_elements(&ctx, input) {
+        let elements = if version >= V5_4_6 {
+            children(&ctx, input)
+        } else {
+            top_level_elements(&ctx, input)
+        };
+        for element in elements {
             let annotations = element_annotations(&ctx, element, None);
             for (i, annotation) in annotations.iter().enumerate() {
                 let constructor = annotation.element.filter(|e| e.tag() == Tag::Constructor);
@@ -84,7 +90,7 @@ pub fn gather(input: &Input<'_, '_>, version: Version) -> Result<Vec<Target>> {
                 if class == "GenerateMocks" || class == "GenerateNiceMocks" {
                     let value = c.annotation(element, i)?;
                     let sources = c.annotation_sources(element);
-                    add(&ctx, class, &value, &sources[i], version, &mut out)?;
+                    add(&ctx, class, &value, &sources[i], version, engine, &mut out)?;
                 }
             }
         }
@@ -92,7 +98,23 @@ pub fn gather(input: &Input<'_, '_>, version: Version) -> Result<Vec<Target>> {
     })
 }
 
-/// `LibraryElement.topLevelElements` of analyzer 5 and 6.
+/// `LibraryElement.children`, since 5.4.6.
+fn children(ctx: &Ctx<'_>, input: &Input<'_, '_>) -> Vec<ElementId> {
+    let data = ctx.get(input.library.element);
+    (data.classes.iter().map(|e| e.raw()))
+        .chain(data.enums.iter().map(|e| e.raw()))
+        .chain(data.extensions.iter().map(|e| e.raw()))
+        .chain(data.extension_types.iter().map(|e| e.raw()))
+        .chain(data.getters.iter().map(|e| e.raw()))
+        .chain(data.mixins.iter().map(|e| e.raw()))
+        .chain(data.setters.iter().map(|e| e.raw()))
+        .chain(data.top_level_functions.iter().map(|e| e.raw()))
+        .chain(data.top_level_variables.iter().map(|e| e.raw()))
+        .chain(data.type_aliases.iter().map(|e| e.raw()))
+        .collect()
+}
+
+/// `LibraryElement.topLevelElements` of analyzer 5 to 7.
 fn top_level_elements(ctx: &Ctx<'_>, input: &Input<'_, '_>) -> Vec<ElementId> {
     let library = input.library.element;
     let data = ctx.get(library);
@@ -130,6 +152,7 @@ fn add(
     value: &Value,
     source: &Source<'_>,
     version: Version,
+    engine: Engine,
     out: &mut Vec<Target>,
 ) -> Result<()> {
     let arguments = source.arguments().unwrap_or_default();
@@ -193,7 +216,9 @@ fn add(
             .get(i)
             .context("a MockSpec is not in the annotation")?;
         let source = &argument.context("no MockSpecs")?.1;
-        out.push(target_of(ctx, spec, source, *code, is_nice, version)?);
+        out.push(target_of(
+            ctx, spec, source, *code, is_nice, version, engine,
+        )?);
     }
     Ok(())
 }
@@ -214,6 +239,7 @@ fn target_of(
     code: NodeId,
     is_nice: bool,
     version: Version,
+    engine: Engine,
 ) -> Result<Target> {
     let ast = source.ast();
     let creation = ast.cast::<InstanceCreationExpression>(code).context(
@@ -277,7 +303,8 @@ fn target_of(
         .and_then(Value::to_list_value)
         .unwrap_or(&[])
     {
-        let ty = type_value(ctx, mixin).context("the \"mixingIn\" argument includes a non-type")?;
+        let ty = type_value(ctx, mixin, engine.is_10_2)
+            .context("the \"mixingIn\" argument includes a non-type")?;
         if matches!(ctx.ty(ty), TypeKind::Dynamic | TypeKind::Invalid) {
             bail!("mockito cannot mix `dynamic` into a mock class");
         }

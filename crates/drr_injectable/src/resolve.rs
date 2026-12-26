@@ -28,6 +28,8 @@ pub struct Resolver<'r, 'a> {
     pub version: Version,
     pub auto_register: &'r AutoRegister,
     pub has_invalid_type: bool,
+    /// Since analyzer 10.2: see `type_value`.
+    pub types_have_bounds: bool,
 }
 
 fn name_of(ctx: &Ctx<'_>, e: ElementId) -> String {
@@ -230,13 +232,15 @@ impl Resolver<'_, '_> {
                 let types = types
                     .into_iter()
                     .flatten()
-                    .filter_map(|t| type_value(&ctx, t));
+                    .filter_map(|t| type_value(&ctx, t, self.types_have_bounds));
                 depends_on = types.map(|t| self.type_ref(t)).collect();
             }
             if kind != Kind::Factory {
                 dispose_function = peek(injectable, "dispose").and_then(Value::to_function_value);
             }
-            if let Some(r#as) = peek(injectable, "as").and_then(|t| type_value(&ctx, t)) {
+            if let Some(r#as) =
+                peek(injectable, "as").and_then(|t| type_value(&ctx, t, self.types_have_bounds))
+            {
                 let wanted = interface_of(&ctx, r#as);
                 let supertypes = ctx.element_all_supertypes(class).iter();
                 let mut supertypes = supertypes.filter(|&&t| interface_of(&ctx, t) == wanted);
@@ -379,7 +383,9 @@ impl Resolver<'_, '_> {
             }
             let named = self.first(element, "Named")?;
             let instance_name = named.and_then(|a| {
-                let ty = a.get_field("type").and_then(|t| type_value(&ctx, t));
+                let ty = a
+                    .get_field("type")
+                    .and_then(|t| type_value(&ctx, t, self.types_have_bounds));
                 let ty = ty.map(|t| self.display(t));
                 ty.or_else(|| string(&a, "name"))
             });
@@ -661,7 +667,7 @@ impl Resolver<'_, '_> {
         let types = get("ignoreUnregisteredTypes")?.to_list_value();
         let types = types.context("not a list")?.iter();
         let ignored_types = types
-            .map(|t| type_value(&ctx, t).map(|t| self.type_ref(t)))
+            .map(|t| type_value(&ctx, t, self.types_have_bounds).map(|t| self.type_ref(t)))
             .collect::<Option<_>>()
             .context("`ignoreUnregisteredTypes` has something that is not a type")?;
         let mut before = self.externals(peek(annotation, "externalPackageModulesBefore"))?;
@@ -669,7 +675,8 @@ impl Resolver<'_, '_> {
             && let Some(old) = peek(annotation, "externalPackageModules")
         {
             for value in old.to_list_value().unwrap_or_default() {
-                let module = self.external(type_value(&self.ctx(), value))?;
+                let module =
+                    self.external(type_value(&self.ctx(), value, self.types_have_bounds))?;
                 let scope = None;
                 before.push(External { module, scope });
             }
@@ -709,7 +716,8 @@ impl Resolver<'_, '_> {
         let list = list.and_then(Value::to_list_value).unwrap_or_default();
         let ctx = self.ctx();
         let external = |value: &Value| {
-            let module = peek(value, "module").and_then(|t| type_value(&ctx, t));
+            let module =
+                peek(value, "module").and_then(|t| type_value(&ctx, t, self.types_have_bounds));
             let scope = peek(value, "scope").and_then(Value::to_string_value);
             Ok(External {
                 module: self.external(module)?,

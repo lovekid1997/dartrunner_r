@@ -3,5 +3,14 @@
   {"versions": ["5.4.1"], "dart": ["3.5"], "fixture": "mockito_5_4", "pins": {"freezed": "<2.6.0", "freezed_annotation": "<3.0.0"}, "exclude": ["lib/modern.dart", "test/modern_test.dart"]},
   {"versions": ["5.3.2", "5.4.0"], "dart": ["3.5"], "fixture": "mockito_5_4", "pins": {"freezed": "<2.6.0", "freezed_annotation": "<3.0.0"}, "exclude": ["test/covariant_alias_test.dart", "test/names_test.dart", "lib/modern.dart", "test/modern_test.dart", "test/collections_test.dart", "test/unknown_test.dart", "test/alias_test.dart"]},
   {"versions": ["5.4.3", "5.4.4"], "dart": ["3.5"], "fixture": "mockito_options"},
-  {"versions": ["5.4.4"], "dart": ["3.5"], "fixture": "mockito_5_4", "name": "code_builder 4.6", "pins": {"code_builder": "4.6.0", "freezed": "<2.6.0", "freezed_annotation": "<3.0.0"}}
+  {"versions": ["5.4.4"], "dart": ["3.5"], "fixture": "mockito_5_4", "name": "code_builder 4.6", "pins": {"code_builder": "4.6.0", "freezed": "<2.6.0", "freezed_annotation": "<3.0.0"}},
+  {"versions": ["5.4.5"], "dart": ["3.7"], "fixture": "mockito_5_6", "exclude": ["test/constant_test.dart"], "pins": {"analyzer": "7.3.0"}},
+  {"versions": ["5.4.6", "5.5.0"], "dart": ["3.7"], "fixture": "mockito_5_6", "exclude": ["test/constant_test.dart"]},
+  {"versions": ["5.5.1", "5.6.1"], "dart": ["3.10"], "fixture": "mockito_5_6", "exclude": ["test/constant_test.dart"]},
+  {"versions": ["5.6.3", "5.6.4"], "dart": ["3.10"], "fixture": "mockito_5_6"},
+  {"versions": ["5.4.5"], "dart": ["3.7"], "fixture": "mockito_5_4", "pins": {"analyzer": "7.3.0"}},
+  {"versions": ["5.4.6"], "dart": ["3.7"], "fixture": "mockito_5_4"},
+  {"versions": ["5.5.1"], "dart": ["3.8"], "fixture": "mockito_5_4", "exclude": ["test/types_test.dart"], "pins": {"source_helper": "1.3.8"}},
+  {"versions": ["5.6.1", "5.6.3", "5.6.4"], "dart": ["3.10"], "fixture": "mockito_5_4", "exclude": ["test/types_test.dart"], "pins": {"source_helper": "1.3.13"}},
+  {"versions": ["5.6.4"], "dart": ["3.10"], "fixture": "mockito_options"}
 ]

@@ -10,6 +10,40 @@ fn mockito_5_4() {
     compare("mockito_5_4", ".mocks.dart", LOAD, &[]);
 }
 
+#[test]
+fn mockito_5_6() {
+    compare("mockito_5_6", ".mocks.dart", LOAD, &[]);
+}
+
+/// The original refuses or breaks both of these.
+#[test]
+fn wrong_code_for_mockito_5_6() {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("wrong_code_5_6");
+    empty_copy("mockito_5_6", &folder);
+    fs::create_dir_all(folder.join("test")).unwrap();
+    let cases = [
+        (
+            "class A { A operator -() => this; }\n@GenerateNiceMocks([MockSpec<A>()])",
+            "unary minus",
+        ),
+        (
+            "class A<T> { T a() => throw 0; }\ntypedef B<T extends Comparable<Object>> = A<T>;\n\
+             @GenerateMocks([], customMocks: [MockSpec<B<String>>(as: #C)])",
+            "is not in scope",
+        ),
+    ];
+    for (i, (code, _)) in cases.iter().enumerate() {
+        let source =
+            format!("import 'package:mockito/annotations.dart';\n{code}\nvoid main() {{}}\n");
+        fs::write(folder.join(format!("test/case{i}_test.dart")), source).unwrap();
+    }
+    let results = generate(&folder, &folder, LOAD);
+    for (i, (code, message)) in cases.iter().enumerate() {
+        let error = error_of(&results, &format!("test/case{i}_test.mocks.dart"));
+        assert!(error.contains(message), "{code}\n{error}");
+    }
+}
+
 /// The names of outputs, and which files are inputs.
 #[test]
 fn mockito_options() {

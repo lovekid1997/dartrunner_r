@@ -7,6 +7,7 @@ use drr_core::element::display;
 use drr_core::emit;
 use drr_core::revive::revive;
 
+use crate::Version::*;
 use crate::code::{call, reference, sequence};
 use crate::targets::name_of;
 use crate::uris::Uris;
@@ -31,7 +32,11 @@ pub fn expression(
     } else if let Some(v) = value.to_int_value() {
         return Ok(v.to_string());
     } else if let Some(v) = value.to_string_value() {
-        return uris.style.raw_string(v);
+        return if uris.version >= V5_4_5 {
+            Ok(emit::string(&v.replace('$', "\\$")))
+        } else {
+            uris.style.raw_string(v)
+        };
     }
     let prefix = if is_nested { "" } else { "const " };
     if let Some(list) = value.to_list_value() {
@@ -68,7 +73,7 @@ pub fn expression(
         bail!("default value is a Type: {}", display(&ctx, ty));
     }
 
-    let revived = revive(c, value, false)?;
+    let revived = revive(c, value, uris.engine.reads_parts)?;
     if revived.is_private(&ctx) {
         bail!("default value has a private type: {}", revived.accessor);
     }
@@ -100,11 +105,11 @@ pub fn expression(
     }
     let sources = source.and_then(Source::arguments).unwrap_or_default();
     let mut arguments: Vec<(Option<String>, Value)> = revived.arguments;
-    // The original writes named arguments in the order of the call. The value
+    // Before analyzer 10.2, named arguments are in the order of the call. The value
     // only has the order of the declaration.
     let place = |name: &Option<String>| sources.iter().position(|a| a.0 == *name);
     let named = arguments.iter().filter(|a| a.0.is_some());
-    if { named }.count() > 1 {
+    if { named }.count() > 1 && !uris.engine.is_10_2 {
         if !arguments
             .iter()
             .all(|a| a.0.is_none() || place(&a.0).is_some())

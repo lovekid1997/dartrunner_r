@@ -6,7 +6,8 @@ use std::collections::{HashMap, HashSet};
 use anyhow::{Context, Result, bail};
 use dartr_element::{
     AliasId, Ctx, DirectiveUri, EId, ElemRef, ElementId, FormalParameterElement, FunctionTypeData,
-    InterfaceElement, LibraryElement, Tag, TypeId, TypeKind, TypeParameterElement,
+    InterfaceElement, LibraryElement, Tag, TypeAliasElement, TypeId, TypeKind,
+    TypeParameterElement,
 };
 use dartr_link::dump;
 use dartr_typesystem::{TypeExt, lookup, member};
@@ -16,13 +17,15 @@ use drr_core::emit::CodeBuilder;
 use drr_core::package::decode_uri;
 use drr_core::revive::revive;
 
+use crate::Engine;
 use crate::Version::{self, *};
 use crate::targets::{Target, name_of};
 
 /// The URIs of all types that a mock can use.
 pub struct Uris<'c, 'a> {
     constants: &'c Constants<'a>,
-    version: Version,
+    pub version: Version,
+    pub engine: Engine,
     pub style: CodeBuilder,
     /// The elements that the original has seen. It fails for others.
     elements: HashSet<ElementId>,
@@ -30,6 +33,8 @@ pub struct Uris<'c, 'a> {
     libraries: Vec<EId<LibraryElement>>,
     imported: Vec<EId<LibraryElement>>,
     seen: HashMap<EId<InterfaceElement>, Vec<TypeId>>,
+    /// The same, since 5.4.5.
+    seen_types: Vec<TypeId>,
     /// A default value for which the original fails.
     pub problem: Option<&'static str>,
     known: HashMap<ElementId, String>,
@@ -45,17 +50,20 @@ impl<'c, 'a> Uris<'c, 'a> {
         root: String,
         output: &str,
         version: Version,
+        engine: Engine,
         style: CodeBuilder,
     ) -> Uris<'c, 'a> {
         let ctx = constants.ctx();
         let mut out = Uris {
             constants,
             version,
+            engine,
             style,
             elements: HashSet::new(),
             libraries: Vec::new(),
             imported: Vec::new(),
             seen: HashMap::new(),
+            seen_types: Vec::new(),
             problem: None,
             known: HashMap::new(),
             root,
@@ -82,7 +90,84 @@ impl<'c, 'a> Uris<'c, 'a> {
         out
     }
 
+    /// The library of a type or of an alias.
+    fn add_library(&mut self, ctx: &Ctx<'_>, element: ElementId) {
+        let library = ctx.element_data(element).and_then(|d| d.library);
+        if let Some(library) = library
+            && !self.libraries.contains(&library)
+        {
+            self.libraries.push(library);
+        }
+    }
+
+    /// `addTypesFrom` since 5.4.5: also of records, and with the aliases.
+    fn add_all_types_from(&mut self, ctx: &Ctx<'_>, ty: TypeId) {
+        let alias = ctx.type_alias(ty).map(|a| ctx.alias(a).element);
+        if self.seen_types.iter().any(|&t| ctx.dart_eq(t, ty)) {
+            if let Some(alias) = alias {
+                self.visit_alias(ctx, alias);
+            }
+            return;
+        }
+        self.seen_types.push(ty);
+        let class = match *ctx.ty(ty) {
+            TypeKind::Interface { element, .. } => Some(element),
+            _ => None,
+        };
+        if let Some(class) = class {
+            self.add_library(ctx, class.raw());
+        }
+        if let TypeKind::TypeParameter { param, .. } = *ctx.ty(ty) {
+            self.add_library(ctx, param.raw());
+            self.visit_type_parameter(ctx, param);
+        }
+        if let Some(alias) = alias {
+            self.add_library(ctx, alias.raw());
+        }
+        if let Some(class) = class {
+            self.visit_class(ctx, class);
+        }
+        if let Some(alias) = alias {
+            self.visit_alias(ctx, alias);
+        }
+        match *ctx.ty(ty) {
+            TypeKind::Interface { .. } => {
+                for &argument in ctx.type_arguments(ty) {
+                    self.add_all_types_from(ctx, argument);
+                }
+                for supertype in ctx.all_supertypes(ty) {
+                    self.add_all_types_from(ctx, supertype);
+                }
+            }
+            TypeKind::Record {
+                positional, named, ..
+            } => {
+                for &field in ctx.list(positional) {
+                    self.add_all_types_from(ctx, field);
+                }
+                for field in ctx.list(named) {
+                    self.add_all_types_from(ctx, field.ty);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// `visitTypeAliasElement` since 5.4.5.
+    fn visit_alias(&mut self, ctx: &Ctx<'_>, alias: EId<TypeAliasElement>) {
+        if let Some(ty) = ctx.get(alias).aliased_type.get() {
+            self.add_type(ctx, ty);
+        }
+        self.elements.insert(alias.raw());
+        for &parameter in &ctx.get(alias).type_params {
+            self.visit_type_parameter(ctx, parameter);
+        }
+    }
+
     fn add_types_from(&mut self, ctx: &Ctx<'_>, ty: TypeId) {
+        if self.version >= V5_4_5 {
+            return self.add_all_types_from(ctx, ty);
+        }
         let TypeKind::Interface { element, alias, .. } = *ctx.ty(ty) else {
             return;
         };
@@ -266,7 +351,7 @@ impl<'c, 'a> Uris<'c, 'a> {
             self.elements.insert(function.raw());
         } else if class_of(ctx, value).is_some() {
             // An error is only one when the value is written.
-            if let Ok(revived) = revive(self.constants, value, false) {
+            if let Ok(revived) = revive(self.constants, value, self.engine.reads_parts) {
                 for (_, argument) in &revived.arguments {
                     self.add_types_of(ctx, argument);
                 }
