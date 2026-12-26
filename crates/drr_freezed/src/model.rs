@@ -94,6 +94,7 @@ pub struct TypeFlags {
     pub is_dart_map: bool,
     pub is_dart_set: bool,
     pub is_possibly_dart_collection: bool,
+    pub is_dart_object: bool,
 }
 
 impl TypeFlags {

@@ -1,4 +1,4 @@
-//! Port of the freezed generator, versions 2.2.0 to 2.5.7.
+//! Port of the freezed generator, versions 2.2.0 to 3.2.5.
 //!
 //! Each module names the Dart file that it is ported from. The output is
 //! byte-identical to freezed; see `QUIRKS.md` for behavior that is kept on
@@ -11,6 +11,7 @@ mod parse;
 mod prototypes;
 mod semantic;
 mod templates;
+mod v3;
 
 use anyhow::{Result, ensure};
 use drr_core::constants::Constants;
@@ -21,7 +22,7 @@ use drr_core::run::FREEZED_EXTENSION;
 
 pub use config::Config;
 
-/// The behaviors of `package:freezed` 2.2.0 to 2.5.7, each named after the
+/// The behaviors of `package:freezed` 2.2.0 to 3.2.5, each named after the
 /// first release that has it. The modules name the source of 2.5.2; what other
 /// releases do differently is marked where it happens.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -45,6 +46,11 @@ pub enum Version {
     V2_5_5,
     V2_5_6,
     V2_5_8,
+    V3_0_0,
+    V3_0_1,
+    V3_0_2,
+    V3_0_5,
+    V3_1_0,
 }
 
 pub const VERSIONS: &[(&str, Version)] = &[
@@ -73,6 +79,20 @@ pub const VERSIONS: &[(&str, Version)] = &[
     ("2.5.6", Version::V2_5_6),
     ("2.5.7", Version::V2_5_6),
     ("2.5.8", Version::V2_5_8),
+    ("3.0.0", Version::V3_0_0),
+    ("3.0.1", Version::V3_0_1),
+    ("3.0.2", Version::V3_0_2),
+    ("3.0.3", Version::V3_0_2),
+    ("3.0.4", Version::V3_0_2),
+    ("3.0.5", Version::V3_0_5),
+    ("3.0.6", Version::V3_0_5),
+    ("3.1.0", Version::V3_1_0),
+    ("3.2.0", Version::V3_1_0),
+    ("3.2.1", Version::V3_1_0),
+    ("3.2.2", Version::V3_1_0),
+    ("3.2.3", Version::V3_1_0),
+    ("3.2.4", Version::V3_1_0),
+    ("3.2.5", Version::V3_1_0),
 ];
 
 const HEADER: &str = "// coverage:ignore-file
@@ -132,7 +152,13 @@ impl Generator for Freezed {
     }
 
     fn generate(&self, input: &Input<'_, '_>) -> Result<Option<String>> {
-        input.with_constants(|constants| generate(input, constants, &self.config))
+        input.with_constants(|constants| {
+            if self.config.version >= Version::V3_0_0 {
+                v3::generate(input, constants, &self.config)
+            } else {
+                generate(input, constants, &self.config)
+            }
+        })
     }
 }
 

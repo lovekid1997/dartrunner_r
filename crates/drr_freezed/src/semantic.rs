@@ -40,6 +40,10 @@ pub fn is_nullable(ctx: &Ctx<'_>, ty: TypeId, version: Version) -> bool {
     if version < Version::V2_3_0 {
         return has_question(ctx, ty);
     }
+    let is_null = interface_of(ctx, ty).is_some_and(|c| is_dart_core(ctx, c, "Null"));
+    if version >= Version::V3_1_0 && is_null {
+        return true;
+    }
     // Before 2.5.2, only the bound of a type parameter counts, not its `?`.
     let is_parameter = matches!(ctx.ty(ty), TypeKind::TypeParameter { .. });
     if (version >= Version::V2_5_2 || !is_parameter)
@@ -68,6 +72,7 @@ pub fn type_flags(ctx: &Ctx<'_>, ty: TypeId, version: Version) -> TypeFlags {
     };
     TypeFlags {
         is_nullable: is_nullable(ctx, ty, version),
+        is_dart_object: is("Object"),
         is_dart_list: is("List"),
         is_dart_map: is("Map"),
         is_dart_set: is("Set"),

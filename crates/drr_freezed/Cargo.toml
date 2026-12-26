@@ -1,6 +1,6 @@
 [package]
 name = "drr_freezed"
-description = "Port of the freezed generator, 2.2.0 to 2.5.7."
+description = "Port of the freezed generator, 2.2.0 to 3.2.5."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -12,6 +12,7 @@ dartr_ast_builder.workspace = true
 dartr_element.workspace = true
 dartr_link.workspace = true
 dartr_resolver.workspace = true
+dartr_syntax.workspace = true
 dartr_typesystem.workspace = true
 anyhow.workspace = true
 regex.workspace = true

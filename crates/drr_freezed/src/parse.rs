@@ -3,6 +3,7 @@
 //! `lib/src/ast.dart` and `parseTypeSource` of
 //! `lib/src/templates/concrete_template.dart`.
 
+use std::cell::RefCell;
 use std::collections::HashSet;
 use std::sync::{Arc, LazyLock};
 
@@ -30,11 +31,23 @@ use crate::model::*;
 use crate::semantic::*;
 
 pub struct Parser<'c, 'a, 'e> {
-    ctx: &'c Ctx<'a>,
-    constants: &'c Constants<'e>,
-    library: &'c Library,
-    defaults: &'c Config,
+    pub(crate) ctx: &'c Ctx<'a>,
+    pub(crate) constants: &'c Constants<'e>,
+    pub(crate) library: &'c Library,
+    pub(crate) defaults: &'c Config,
     prefixes: Prefixes,
+    /// One of all types that are equal in Dart.
+    types: RefCell<Vec<TypeId>>,
+}
+
+/// The annotations of a parameter.
+pub(crate) struct ParameterAnnotations {
+    /// `defaultValue`.
+    pub default: Option<String>,
+    /// All but `@Default` and `@required`.
+    pub decorators: Vec<String>,
+    pub has_required: bool,
+    pub has_json_key: bool,
 }
 
 /// A parameter with its element type, which `model::Parameter` lacks.
@@ -84,6 +97,7 @@ impl<'c, 'a, 'e> Parser<'c, 'a, 'e> {
             library,
             defaults,
             prefixes: Prefixes::of(ctx, library.element),
+            types: RefCell::default(),
         }
     }
 
@@ -98,6 +112,16 @@ impl<'c, 'a, 'e> Parser<'c, 'a, 'e> {
 
     /// The data of every annotated class, in source order.
     pub fn parse(&self, global: GlobalData) -> Result<Vec<Data>> {
+        self.each_class(|unit, class, element, name, annotation| {
+            self.parse_class(unit, class, element, name, annotation, global)
+        })
+    }
+
+    /// Runs [parse] for every annotated class, in source order.
+    pub(crate) fn each_class<T>(
+        &self,
+        parse: impl Fn(&ParsedUnit, Id<ClassDeclaration>, EId<ClassElement>, &str, &Value) -> Result<T>,
+    ) -> Result<Vec<T>> {
         let library: EId<LibraryElement> = self.library.element;
         let classes = &self.ctx.get(library).classes;
         self.check_others()?;
@@ -118,8 +142,7 @@ impl<'c, 'a, 'e> Parser<'c, 'a, 'e> {
                     continue;
                 };
                 let line = unit.line_info.get_location(ast.offset(class)).line_number;
-                let data = self
-                    .parse_class(unit, class, element, &name, &annotation, global)
+                let data = parse(unit, class, element, &name, &annotation)
                     .with_context(|| format!("class {name} (line {line} of its file)"))?;
                 out.push(data);
             }
@@ -210,7 +233,6 @@ impl<'c, 'a, 'e> Parser<'c, 'a, 'e> {
         annotation: &Value,
         global: GlobalData,
     ) -> Result<Data> {
-        let ctx = self.ctx;
         let ast = &unit.ast;
         let config = self.defaults.with_annotation(annotation)?;
         let body = ast
@@ -271,12 +293,11 @@ impl<'c, 'a, 'e> Parser<'c, 'a, 'e> {
                     }
                 });
         let (readable, cloneable) = self.common_properties(&types);
-        let type_params = &ctx.get(element).type_params;
         Ok(Data {
             version: config.version,
             name: name.to_owned(),
             union_key: config.union_key,
-            generate_copy_with: config.copy_with,
+            generate_copy_with: config.copy_with.unwrap_or(true),
             generate_equal: config
                 .equal
                 .unwrap_or_else(|| !self.has_method(element.upcast(), "==")),
@@ -297,18 +318,8 @@ impl<'c, 'a, 'e> Parser<'c, 'a, 'e> {
             generate_to_json: config.to_json.unwrap_or(needs_json),
             make_collections_immutable: config.make_collections_unmodifiable,
             constructors: details,
-            generics_definition: GenericsDefinition(
-                type_params
-                    .iter()
-                    .map(|&p| self.with_dynamic(type_parameter_display_string(ctx, p)))
-                    .collect(),
-            ),
-            generics_parameter: GenericsParameter(
-                type_params
-                    .iter()
-                    .map(|p| ctx.element_name(p.raw()).unwrap_or_default().to_owned())
-                    .collect(),
-            ),
+            generics_definition: self.generics_definition(element),
+            generics_parameter: self.generics_parameter(element),
             should_use_extends,
             generic_argument_factories: config.generic_argument_factories,
             readable_properties: readable,
@@ -316,18 +327,41 @@ impl<'c, 'a, 'e> Parser<'c, 'a, 'e> {
         })
     }
 
+    /// The representative of the types that are equal to [ty].
+    pub(crate) fn canonical(&self, ty: TypeId) -> TypeId {
+        let system = TypeSystem::new(*self.ctx);
+        let mut types = self.types.borrow_mut();
+        let found = types.iter().copied().find(|&t| system.dart_eq(t, ty));
+        found.unwrap_or_else(|| {
+            types.push(ty);
+            ty
+        })
+    }
+
+    pub(crate) fn generics_definition(&self, class: EId<ClassElement>) -> GenericsDefinition {
+        let parameters = self.ctx.get(class).type_params.iter();
+        let text = |&p: &_| self.with_dynamic(type_parameter_display_string(self.ctx, p));
+        GenericsDefinition(parameters.map(text).collect())
+    }
+
+    pub(crate) fn generics_parameter(&self, class: EId<ClassElement>) -> GenericsParameter {
+        let parameters = self.ctx.get(class).type_params.iter();
+        let names = parameters.map(|p| self.ctx.element_name(p.raw()).unwrap_or_default());
+        GenericsParameter(names.map(str::to_owned).collect())
+    }
+
+    pub(crate) fn has_own_method(&self, class: EId<InterfaceElement>, name: &str) -> bool {
+        let mut methods = self.ctx.interface(class).methods.iter();
+        methods.any(|m| self.ctx.element_name(m.raw()) == Some(name))
+    }
+
     /// `hasCustomToString` and `hasCustomEquals`.
-    fn has_method(&self, class: EId<InterfaceElement>, name: &str) -> bool {
+    pub(crate) fn has_method(&self, class: EId<InterfaceElement>, name: &str) -> bool {
         let ctx = self.ctx;
         std::iter::once(class)
             .chain(all_supertypes(ctx, class))
             .filter(|&c| !is_dart_core(ctx, c, "Object"))
-            .any(|c| {
-                ctx.interface(c)
-                    .methods
-                    .iter()
-                    .any(|m| ctx.element_name(m.raw()) == Some(name))
-            })
+            .any(|c| self.has_own_method(c, name))
     }
 
     fn parse_constructor(
@@ -394,7 +428,8 @@ impl<'c, 'a, 'e> Parser<'c, 'a, 'e> {
         let mut list = Parameters::default();
         for (&p, &e) in parameters.iter().zip(elements) {
             let (parameter, kind) = self.parse_parameter(unit, p, e, config, class_name, name)?;
-            cloneable.extend(self.deep_cloneable_property(&parameter)?);
+            let name = &parameter.parameter.name;
+            cloneable.extend(self.deep_cloneable_property(name, parameter.ty)?);
             let target = if kind.is_required_positional() {
                 &mut list.required_positional
             } else if kind.is_optional_positional() {
@@ -470,24 +505,27 @@ impl<'c, 'a, 'e> Parser<'c, 'a, 'e> {
             escaped_name,
             with_decorators: self.type_decorators(&values, "With")?,
             implements_decorators: self.type_decorators(&values, "Implements")?,
-            decorators: annotations
-                .iter()
-                .filter(|a| {
-                    let library = a.element.and_then(|e| ctx.element_data(e)?.library);
-                    !library.is_some_and(|l| {
-                        dump::library_uri(ctx, l).starts_with("package:freezed_annotation/")
-                    })
-                })
-                .map(|a| source_of(a.ast, a.node))
-                .collect(),
+            decorators: self.other_decorators(&annotations),
             cloneable_properties: cloneable,
             asserts,
         };
         Ok(Some((details, typed)))
     }
 
+    /// The annotations that are not of freezed.
+    pub(crate) fn other_decorators(&self, annotations: &[AnnotationRef<'_>]) -> Vec<String> {
+        let ctx = self.ctx;
+        let is_other = |a: &&AnnotationRef<'_>| {
+            let library = a.element.and_then(|e| ctx.element_data(e)?.library);
+            let uri = library.map(|l| dump::library_uri(ctx, l));
+            !uri.is_some_and(|u| u.starts_with("package:freezed_annotation/"))
+        };
+        let others = annotations.iter().filter(is_other);
+        others.map(|a| source_of(a.ast, a.node)).collect()
+    }
+
     /// `_withDecorationTypes` and `_implementsDecorationTypes`.
-    fn type_decorators(&self, annotations: &[Value], name: &str) -> Result<Vec<String>> {
+    pub(crate) fn type_decorators(&self, annotations: &[Value], name: &str) -> Result<Vec<String>> {
         let ctx = self.ctx;
         let mut out: Vec<String> = Vec::new();
         for value in annotations {
@@ -517,7 +555,8 @@ impl<'c, 'a, 'e> Parser<'c, 'a, 'e> {
                     }
                 }
             };
-            if !out.contains(&text) {
+            // Since 3.0.0, the same type can be there twice.
+            if self.defaults.version >= Version::V3_0_0 || !out.contains(&text) {
                 out.push(text);
             }
         }
@@ -546,31 +585,12 @@ impl<'c, 'a, 'e> Parser<'c, 'a, 'e> {
         let ty = dump::formal_parameter_type(ctx, element);
         let kind = p.kind;
 
-        let mut default_value_source = None;
-        let mut decorators = Vec::new();
-        let mut has_required = false;
-        let mut has_json_key = false;
-        for (i, a) in element_annotations(ctx, element.raw(), None)
-            .into_iter()
-            .enumerate()
-        {
-            // `defaultValue` evaluates them up to `@Default`.
-            if default_value_source.is_none() {
-                self.constants.annotation(element.raw(), i)?;
-            }
-            if is_freezed_annotation(ctx, &a, "Default") {
-                if default_value_source.is_none() {
-                    default_value_source = Some(self.default_value(&a, ty)?);
-                }
-                continue;
-            }
-            has_json_key |= is_json_annotation(ctx, &a, "json_key.dart", "JsonKey");
-            if a.is(ctx, flags::REQUIRED) {
-                has_required = true;
-            } else {
-                decorators.push(source_of(a.ast, a.node));
-            }
-        }
+        let ParameterAnnotations {
+            default: default_value_source,
+            decorators,
+            has_required,
+            has_json_key,
+        } = self.parameter_annotations(element, ty)?;
 
         let ctor = if constructor.is_empty() {
             String::new()
@@ -634,6 +654,45 @@ impl<'c, 'a, 'e> Parser<'c, 'a, 'e> {
         Ok((typed, kind))
     }
 
+    pub(crate) fn parameter_annotations(
+        &self,
+        element: EId<FormalParameterElement>,
+        ty: TypeId,
+    ) -> Result<ParameterAnnotations> {
+        let ctx = self.ctx;
+        let mut default_value_source = None;
+        let mut decorators = Vec::new();
+        let mut has_required = false;
+        let mut has_json_key = false;
+        for (i, a) in element_annotations(ctx, element.raw(), None)
+            .into_iter()
+            .enumerate()
+        {
+            // `defaultValue` evaluates them up to `@Default`.
+            if default_value_source.is_none() {
+                self.constants.annotation(element.raw(), i)?;
+            }
+            if is_freezed_annotation(ctx, &a, "Default") {
+                if default_value_source.is_none() {
+                    default_value_source = Some(self.default_value(&a, ty)?);
+                }
+                continue;
+            }
+            has_json_key |= is_json_annotation(ctx, &a, "json_key.dart", "JsonKey");
+            if a.is(ctx, flags::REQUIRED) {
+                has_required = true;
+            } else {
+                decorators.push(source_of(a.ast, a.node));
+            }
+        }
+        Ok(ParameterAnnotations {
+            default: default_value_source,
+            decorators,
+            has_required,
+            has_json_key,
+        })
+    }
+
     /// `DefaultValue.defaultValue`.
     fn default_value(&self, annotation: &AnnotationRef<'_>, ty: TypeId) -> Result<String> {
         let source = source_of(annotation.ast, annotation.node);
@@ -656,7 +715,7 @@ impl<'c, 'a, 'e> Parser<'c, 'a, 'e> {
     /// `parseTypeSource`. [before] is the source up to the parameter name.
     /// A type that is not generated yet is unknown, so its name comes from
     /// the source.
-    fn parse_type_source(&self, ty: TypeId, before: &str) -> Option<String> {
+    pub(crate) fn parse_type_source(&self, ty: TypeId, before: &str) -> Option<String> {
         static SIMPLE: LazyLock<Regex> =
             LazyLock::new(|| Regex::new(r"([$A-Za-z0-9_]+\??)\s+$").expect("valid regex"));
         static OLD_SIMPLE: LazyLock<Regex> =
@@ -736,14 +795,14 @@ impl<'c, 'a, 'e> Parser<'c, 'a, 'e> {
         false
     }
 
-    fn type_string(&self, ty: TypeId) -> String {
+    pub(crate) fn type_string(&self, ty: TypeId) -> String {
         let fix_invalid = self.defaults.version >= Version::V2_3_5;
         let text = resolve_full_type_string(self.ctx, &self.prefixes, ty, fix_invalid);
         self.with_dynamic(text)
     }
 
     /// Analyzers before 5.13 have no `InvalidType`.
-    fn with_dynamic(&self, text: String) -> String {
+    pub(crate) fn with_dynamic(&self, text: String) -> String {
         if self.defaults.invalid_is_dynamic {
             text.replace("InvalidType", "dynamic")
         } else {
@@ -752,12 +811,13 @@ impl<'c, 'a, 'e> Parser<'c, 'a, 'e> {
     }
 
     /// `_cloneableProperties` for one parameter.
-    fn deep_cloneable_property(
+    pub(crate) fn deep_cloneable_property(
         &self,
-        parameter: &TypedParameter,
+        name: &str,
+        ty: TypeId,
     ) -> Result<Option<DeepCloneableProperty>> {
         let ctx = self.ctx;
-        let TypeKind::Interface { element, args, .. } = *ctx.ty(parameter.ty) else {
+        let TypeKind::Interface { element, args, .. } = *ctx.ty(ty) else {
             return Ok(None);
         };
         if element.raw().cast::<ClassElement>().is_none() {
@@ -768,18 +828,18 @@ impl<'c, 'a, 'e> Parser<'c, 'a, 'e> {
         };
         // Releases before 2.3.0 do not look at `copyWith` of the other class.
         if self.defaults.version >= Version::V2_3_0
-            && !self.defaults.with_annotation(&annotation)?.copy_with
+            && self.defaults.with_annotation(&annotation)?.copy_with == Some(false)
         {
             return Ok(None);
         }
         Ok(Some(DeepCloneableProperty {
-            name: parameter.parameter.name.clone(),
+            name: name.to_owned(),
             type_name: ctx
                 .element_name(element.raw())
                 .unwrap_or_default()
                 .to_owned(),
             // Only `?` makes an interface type nullable.
-            nullable: has_question(ctx, parameter.ty),
+            nullable: has_question(ctx, ty),
             generic_parameters: GenericsParameter(
                 ctx.list(args)
                     .iter()
@@ -904,7 +964,7 @@ impl<'c, 'a, 'e> Parser<'c, 'a, 'e> {
     }
 }
 
-fn class_name(ast: &Ast, class: Id<ClassDeclaration>) -> Result<String> {
+pub(crate) fn class_name(ast: &Ast, class: Id<ClassDeclaration>) -> Result<String> {
     let part = ast[class].name_part;
     let part = ast
         .cast::<dartr_ast::NameWithTypeParameters>(part)
@@ -913,7 +973,11 @@ fn class_name(ast: &Ast, class: Id<ClassDeclaration>) -> Result<String> {
 }
 
 /// `_assertValidFieldUsage`.
-fn check_field_usage(ast: &Ast, member: dartr_ast::NodeId, uses_extends: bool) -> Result<()> {
+pub(crate) fn check_field_usage(
+    ast: &Ast,
+    member: dartr_ast::NodeId,
+    uses_extends: bool,
+) -> Result<()> {
     if let Some(field) = ast.cast::<FieldDeclaration>(member) {
         let f = &ast[field];
         if f.static_keyword.is_some() {
@@ -953,7 +1017,7 @@ fn check_field_usage(ast: &Ast, member: dartr_ast::NodeId, uses_extends: bool) -
 }
 
 /// `ConstructorElement.unionValue`.
-fn union_value(name: &str, case: UnionCase) -> String {
+pub(crate) fn union_value(name: &str, case: UnionCase) -> String {
     let name = if name.is_empty() { "default" } else { name };
     let fix_case = |separator: char| {
         let mut out = String::new();

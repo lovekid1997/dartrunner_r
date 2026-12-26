@@ -9,6 +9,60 @@ fn freezed_2_5() {
 }
 
 #[test]
+fn freezed_3() {
+    compare("freezed_3", ".freezed.dart", &[drr_freezed::load], &[]);
+}
+
+#[test]
+fn code_that_freezed_3_refuses() {
+    let package = Path::new(env!("CARGO_TARGET_TMPDIR")).join("freezed_3_refused");
+    empty_copy("freezed_3", &package);
+    let cases = [
+        ("class C { C(this.a); final int a; }", "must use `with _$C`"),
+        (
+            "class C extends B with _$C { factory C(int a) = _C; }",
+            "must define a MyClass._() constructor",
+        ),
+        (
+            "class C with _$C { C(this.a); factory C.b(int a) = _C; final int a; }",
+            "a single non-factory constructor",
+        ),
+        (
+            "class C with _$C { C._(this.a); factory C(int b) = _C; final int a; }",
+            "a positional parameter named a",
+        ),
+        (
+            "class C with _$C { C._(); factory C(int b) = _C; int a = 1; }",
+            "mutable properties",
+        ),
+        (
+            "class C with _$C { factory C({int b}) = _C; }",
+            "neither required nor marked with @Default",
+        ),
+        (
+            "class C with _$C { C({required int b}) : a = b; final int a; }",
+            "the parameter `b` is not cloneable",
+        ),
+        (
+            "class C with _$C { factory C(int f()) = _C; }",
+            "are not supported",
+        ),
+    ];
+    for (i, (code, _)) in cases.iter().enumerate() {
+        let source = format!(
+            "import 'package:freezed_annotation/freezed_annotation.dart';\n\
+             part 'c{i}.freezed.dart';\nclass B {{}}\n@freezed\n{code}\n"
+        );
+        fs::write(package.join(format!("lib/c{i}.dart")), source).unwrap();
+    }
+    let results = generate(&package, &package, &[drr_freezed::load]);
+    for (i, (code, message)) in cases.iter().enumerate() {
+        let error = error_of(&results, &format!("lib/c{i}.freezed.dart"));
+        assert!(error.contains(message), "{code}\n{error}");
+    }
+}
+
+#[test]
 fn freezed_2_2() {
     compare("freezed_2_2", ".freezed.dart", &[drr_freezed::load], &[]);
 }

@@ -36,7 +36,7 @@ pub struct Config {
     pub union_key: String,
     pub union_value_case: Option<UnionCase>,
     pub fallback_union: Option<String>,
-    pub copy_with: bool,
+    pub copy_with: Option<bool>,
     pub equal: Option<bool>,
     pub to_string_override: Option<bool>,
     pub from_json: Option<bool>,
@@ -60,7 +60,7 @@ impl Config {
             union_key: "runtimeType".to_owned(),
             union_value_case: None,
             fallback_union: None,
-            copy_with: true,
+            copy_with: None,
             equal: None,
             to_string_override: None,
             from_json: None,
@@ -70,7 +70,7 @@ impl Config {
             make_collections_unmodifiable: true,
             add_implicit_final: true,
             generic_argument_factories: false,
-            format: true,
+            format: version < Version::V3_0_0,
         }
     }
 
@@ -105,7 +105,7 @@ impl Config {
                     });
                 }
                 "fallback_union" => c.fallback_union = Some(text()?.to_owned()),
-                "copy_with" => c.copy_with = flag()?,
+                "copy_with" => c.copy_with = Some(flag()?),
                 "equal" => c.equal = Some(flag()?),
                 "to_string_override" => c.to_string_override = Some(flag()?),
                 "from_json" => c.from_json = Some(flag()?),
@@ -134,7 +134,7 @@ impl Config {
             flag(name).with_context(|| format!("`{name}` is not a field of the annotation"))
         };
         let mut c = self.clone();
-        c.copy_with = flag("copyWith").unwrap_or(c.copy_with);
+        c.copy_with = flag("copyWith").or(c.copy_with);
         c.make_collections_unmodifiable =
             flag("makeCollectionsUnmodifiable").unwrap_or(c.make_collections_unmodifiable);
         c.equal = flag("equal").or(c.equal);

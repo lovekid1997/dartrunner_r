@@ -1,9 +1,9 @@
 # Third-party notices
 
-## freezed 2.2.0 to 2.5.7
+## freezed 2.2.0 to 3.2.5
 
-Ported in `crates/drr_freezed`; test inputs in `fixtures/freezed_2_2/lib/upstream`
-and `fixtures/freezed_2_5/lib/upstream`.
+Ported in `crates/drr_freezed`; test inputs in `fixtures/freezed_2_2/lib/upstream`,
+`fixtures/freezed_2_5/lib/upstream` and `fixtures/freezed_3/lib/upstream`.
 
 ```
 MIT License

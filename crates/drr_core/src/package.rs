@@ -393,6 +393,33 @@ impl Package {
         Sources::from_yaml(sources, SOURCE_FOLDERS, public, &|g| self.glob(g))
     }
 
+    /// An analyzer reads newer language versions as the newest that it knows.
+    /// The only difference that matters: before analyzer 13, `final` can be in
+    /// front of all parameters, also from language version 3.13.
+    pub(crate) fn limit_language_versions(&self) {
+        const NEWEST: u64 = 12;
+        if !self.is_older("analyzer", [13, 0, 0]) {
+            return;
+        }
+        let path = self.resolved_in.join(".dart_tool/package_config.json");
+        let text = fs::read_to_string(&path).unwrap_or_default();
+        let Ok(mut config) = serde_json::from_str::<serde_json::Value>(&text) else {
+            return;
+        };
+        let mut is_changed = false;
+        for package in config["packages"].as_array_mut().into_iter().flatten() {
+            let version = package["languageVersion"].as_str().unwrap_or_default();
+            let minor = version.strip_prefix("3.").and_then(|m| m.parse().ok());
+            if minor.is_some_and(|m: u64| m > NEWEST) {
+                package["languageVersion"] = format!("3.{NEWEST}").into();
+                is_changed = true;
+            }
+        }
+        if is_changed {
+            dartr_project::fs::set_overlay(&path.to_string_lossy(), Some(config.to_string()));
+        }
+    }
+
     /// The text of the `build.yaml` of the package [name] at [folder].
     fn build_text(&self, name: &str, folder: &Path) -> Option<String> {
         let own = self.overrides.get(name).cloned();

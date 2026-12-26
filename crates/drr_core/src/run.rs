@@ -570,6 +570,7 @@ impl Run<'_> {
         let progress = self.options.progress;
         progress(&Progress::Reading);
         let is_hidden = |path: &str| self.package.is_hidden(path);
+        self.package.limit_language_versions();
         let program = Program::read(
             &paths,
             self.options.sdk,
