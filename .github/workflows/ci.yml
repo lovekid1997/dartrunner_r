@@ -100,10 +100,11 @@ jobs:
           "$dart" run dartrunner_r check
           diff -r --strip-trailing-cr lib "$GITHUB_WORKSPACE/fixtures/json_6_14/lib"
 
-  # Slow, and only started by hand: whether the originals write other files on
-  # Windows than on macOS, where the files in fixtures/ come from.
+  # Slow, and only started by hand: whether drr writes the same files as the
+  # originals on Windows. The files in fixtures/ come from macOS.
   originals:
     if: github.event_name == 'workflow_dispatch'
+    needs: windows
     strategy:
       fail-fast: false
       matrix:
@@ -116,7 +117,13 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows_x64
+          path: program
       - run: tools/ci_setup.sh "$RUNNER_TEMP/sdks"
+      # The original picks one of two prefixes at random, and has a stack overflow.
+      - run: rm fixtures/freezed_2_5/lib/own/two_prefixes.* fixtures/riverpod_2_6/lib/itself.*
       - run: |
           run() {
             case $(grep -A1 '^sdks' "fixtures/$1/pubspec.lock" | tail -1) in
@@ -126,8 +133,17 @@ jobs:
             esac
             cd "fixtures/$1"
             "$RUNNER_TEMP/sdks/$version/dart-sdk/bin/dart" run build_runner build --delete-conflicting-outputs \
-              >"$RUNNER_TEMP/$1.txt" 2>&1 || { echo "FAILED $1"; tail -20 "$RUNNER_TEMP/$1.txt"; }
+              >"$RUNNER_TEMP/$1.txt" 2>&1 || { echo "FAILED $1"; tail -20 "$RUNNER_TEMP/$1.txt"; exit 1; }
           }
           export -f run
           ls -d fixtures/${{ matrix.generator }}_*/ | xargs -n1 basename | xargs -P 2 -I{} bash -c 'run {}'
+      # Without the present files, which drr reads for the order of injectable.
+      - run: |
+          git add -A fixtures
+          git diff --cached --stat -- fixtures
+          for folder in fixtures/${{ matrix.generator }}_*/; do
+            find "$folder" -name '*.freezed.dart' -o -name '*.g.dart' -o -name '*.mocks.dart' \
+              -o -name '*.config.dart' -o -name '*.module.dart' | grep -v dart_tool | tr '\n' '\0' | xargs -0 rm -f
+            program/drr.exe build "$folder" --sdk "$RUNNER_TEMP/sdks/3.5.4/dart-sdk" --no-cache | tail -1
+          done
       - run: git diff --exit-code -- fixtures
