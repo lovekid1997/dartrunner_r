@@ -1,5 +1,7 @@
 # dartrunner_r
 
+[![CI](https://github.com/lovekid1997/dartrunner_r/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/lovekid1997/dartrunner_r/actions/workflows/ci.yml?query=branch%3Amain)
+
 Generates the code of freezed, json_serializable, retrofit, riverpod, mockito,
 injectable and envied without `build_runner`. The generators are ported to Rust
 and write the same files as the originals.
