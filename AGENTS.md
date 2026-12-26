@@ -1,8 +1,8 @@
 # dartrunner_r: instructions for AI agents
 
 `dartrunner_r` generates the `.freezed.dart`, `.g.dart`, `.mocks.dart`,
-`.config.dart` and `.module.dart` files of a Dart or Flutter project. It replaces
-`dart run build_runner build` for the seven generators below and writes the same files, in seconds. It is a native program: nobody needs
+`.config.dart`, `.module.dart` and `.gen.dart` files of a Dart or Flutter project. It replaces
+`dart run build_runner build` for the generators below and writes the same files, in seconds. It is a native program: nobody needs
 Rust to use it.
 
 Part 1 is for work in a project that uses the package. Part 2 is for work on
@@ -48,6 +48,7 @@ Check all of these before you add it or replace `build_runner`:
    | riverpod_generator | 2.3.0 to 4.0.4, not 2.6.0 and 4.0.1 |
    | mockito | 5.3.2 to 5.6.4 |
    | injectable_generator | 2.2.0 to 3.0.2 |
+   | flutter_gen_runner | 5.11.0 to 5.15.1 |
 
    A few versions in these ranges are not supported. The program then stops and
    prints the full list. freezed 4, primary constructors and other versions that
@@ -138,6 +139,9 @@ file that cannot be read, or is not UTF-8, stops the run.
   same. A new file gets new random keys, so it is normal that it differs.
 - injectable: the order of services that the original does not sort follows the
   present `.config.dart` file. After you delete that file, the order can change.
+- flutter_gen: an older version is only a warning, and its files stay as they are.
+  Then run `fluttergen` or `build_runner` for them. After you add or remove an
+  asset, run `build`.
 - If a result looks wrong, run with `--no-cache` and compare. The cache is
   outside of the project: `~/Library/Caches/drr` on macOS, `~/.cache/drr` on
   Linux, `%LOCALAPPDATA%\drr` on Windows, or `DRR_CACHE`. It is safe to delete.

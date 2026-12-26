@@ -1,0 +1,64 @@
+name: flutter_gen_dot_fixtures
+description: Inputs and expected output of flutter_gen_runner 5.15.1.
+publish_to: none
+environment:
+  sdk: ">=3.10.0 <4.0.0"
+
+dependencies:
+  rive:
+    path: ../rive_stub
+
+dev_dependencies:
+  build_runner: 2.15.1
+  flutter_gen_runner: 5.15.1
+
+flutter_gen:
+  integrations:
+    flutter_svg: true
+    rive: true
+    lottie: true
+  assets:
+    outputs:
+      directory_path_enabled: true
+  colors:
+    inputs:
+      - assets/color/colors.xml
+      - assets/color/more.xml
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/images/
+    - assets/images/icons/fuchsia.svg
+    - assets/images/icons/dart@2x.png
+    - assets/images/icons/paint.vec
+    - path: assets/images/icons/compiled.svg
+      transformers:
+        - package: vector_graphics_compiler
+    - assets/json/
+    - assets/lottie/
+    - assets/rive/vehicles.riv
+    - assets/movies/
+    - assets/missing/
+    - path: assets/flavors/dev/
+      flavors: [dev, staging]
+    - path: assets/flavors/prod/icon.png
+      flavors: [production]
+    - pictures/
+    - pictures/inner.v2/
+    - root.png
+    - root.txt
+  deferred-components:
+    - name: later
+      assets:
+        - deferred/later.png
+  fonts:
+    - family: Raleway
+      fonts:
+        - asset: assets/fonts/Raleway-Regular.ttf
+    - family: Roboto Mono
+      fonts: []
+    - family: raleway-old
+      fonts: []
+    - family: Raleway
+      fonts: []

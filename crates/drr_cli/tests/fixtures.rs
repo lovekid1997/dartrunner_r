@@ -509,3 +509,63 @@ fn structure_of_the_package() {
     drr(&["build"], &package);
     assert!(!exists("lib/b.g.dart"));
 }
+
+/// A package with flutter_gen and one image, and no other generator.
+fn assets_package(name: &str) -> PathBuf {
+    let package = copy(name);
+    empty_copy("flutter_gen_camel", &package);
+    let write = |file: &str, text: &str| {
+        let path = package.join(file);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    };
+    write("images/one.png", "");
+    write(
+        "pubspec.yaml",
+        "name: my_app\nenvironment:\n  sdk: '>=3.0.0 <4.0.0'\n\
+         flutter:\n  assets:\n    - images/\n  fonts:\n    - family: Lato\n",
+    );
+    package
+}
+
+#[test]
+fn flutter_gen_without_other_generators() {
+    let package = assets_package("flutter_gen_alone");
+    let assets = package.join("lib/gen/assets.gen.dart");
+    let run = |arguments: &[&str]| drr(arguments, &package).status.success();
+    assert!(run(&["build", "--build-filter", "lib/gen/f*"]));
+    assert!(package.join("lib/gen/fonts.gen.dart").exists());
+    assert!(!assets.exists());
+    assert!(!run(&["check"]));
+    assert!(run(&["build"]));
+    assert!(run(&["check"]));
+    fs::write(package.join("images/two.png"), "").unwrap();
+    assert!(!run(&["check"]));
+    assert!(run(&["build"]));
+    let text = fs::read_to_string(&assets).unwrap();
+    assert!(text.contains("static const $ImagesGen images"), "{text}");
+    assert!(text.contains("AssetGenImage get two"), "{text}");
+
+    // What the original cannot write either.
+    fs::write(package.join("images/new.png"), "").unwrap();
+    let result = drr(&["build"], &package);
+    let errors = String::from_utf8_lossy(&result.stderr);
+    assert!(!result.status.success());
+    assert!(errors.contains("does not parse"), "{errors}");
+    assert_eq!(fs::read_to_string(&assets).unwrap(), text);
+}
+
+/// `drr` before 1.3.0 did nothing for flutter_gen, so this is no error.
+#[test]
+fn an_old_flutter_gen_is_a_warning() {
+    let package = assets_package("flutter_gen_old");
+    drr_testing::lock_version(&package, "flutter_gen_runner", "5.8.0");
+    let result = drr(&["build"], &package);
+    let errors = String::from_utf8_lossy(&result.stderr);
+    assert!(result.status.success(), "{errors}");
+    assert!(
+        errors.contains("flutter_gen_runner 5.8.0 is not"),
+        "{errors}"
+    );
+    assert!(!package.join("lib/gen").exists());
+}

@@ -17,6 +17,7 @@ pub struct Release {
     release: dartr_format::Release,
     language: Version,
     is_supported: bool,
+    width: usize,
 }
 
 impl Release {
@@ -26,6 +27,12 @@ impl Release {
         if self.release >= dartr_format::Release::V3_0_1 {
             self.language = Version::new(version.0, version.1);
         }
+        self
+    }
+
+    /// `DartFormatter(pageWidth: ...)`.
+    pub fn with_width(mut self, width: usize) -> Release {
+        self.width = width;
         self
     }
 
@@ -215,6 +222,7 @@ pub fn release(package: &Package) -> Release {
         release: found.map_or(newest, |f| f.1),
         language: SHORT_STYLE,
         is_supported: package.locked_version("dart_style") != Some("3.0.0"),
+        width: DartFormatter::DEFAULT_PAGE_WIDTH,
     }
 }
 
@@ -225,6 +233,7 @@ pub fn format(source: &str, release: Release) -> Result<String> {
     }
     let mut formatter = DartFormatter::new(release.language);
     formatter.release = release.release;
+    formatter.page_width = release.width;
     formatter.format(source, None).map_err(|e| match e {
         FormatError::Formatter(e) => {
             let first = e.errors.first();

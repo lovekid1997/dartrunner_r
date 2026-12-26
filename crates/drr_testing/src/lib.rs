@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 use drr_core::generator::Generator;
 use drr_core::package::{Package, from_os, real_path};
-use drr_core::run::{Options, run};
+use drr_core::run::{Options, Output, run};
 
 /// The `load` function of a generator crate.
 pub type Load = fn(&Package) -> Result<Option<Box<dyn Generator>>>;
@@ -149,15 +149,7 @@ fn differences(
     load: &[Load],
     line_breaks: LineBreaks<'_>,
 ) -> (usize, Vec<String>) {
-    let mut expected = Vec::new();
-    for folder in ["lib", "test", "tool", "example"] {
-        let folder = package.join(folder);
-        if folder.is_dir() {
-            collect(&folder, package, extension, &mut expected);
-        }
-    }
     let mut problems = Vec::new();
-    let mut seen = Vec::new();
     let results = generate(package, package, load);
     let complete = generate_with(package, package, load, true);
     for ((output, result), (_, complete)) in results.iter().zip(&complete) {
@@ -168,6 +160,43 @@ fn differences(
     if results.len() != complete.len() {
         problems.push("other outputs when all code is linked".to_owned());
     }
+    let (files, others) = compare_files(package, extension, results, line_breaks);
+    problems.extend(others);
+    (files, problems)
+}
+
+/// As [compare], for a generator that runs once for a package. Gives what is
+/// wrong.
+pub fn differences_of(
+    package: &Path,
+    extension: &str,
+    generate: fn(&Package) -> Result<Vec<Output>>,
+) -> Vec<String> {
+    let results = Package::load(package).and_then(|p| generate(&p));
+    match results {
+        Err(e) => vec![format!("{e:#}")],
+        Ok(results) => match compare_files(package, extension, results, &[]) {
+            (0, _) => vec!["no expected files".to_owned()],
+            (_, problems) => problems,
+        },
+    }
+}
+
+fn compare_files(
+    package: &Path,
+    extension: &str,
+    results: Vec<Output>,
+    line_breaks: LineBreaks<'_>,
+) -> (usize, Vec<String>) {
+    let mut expected = Vec::new();
+    for folder in ["lib", "test", "tool", "example"] {
+        let folder = package.join(folder);
+        if folder.is_dir() {
+            collect(&folder, package, extension, &mut expected);
+        }
+    }
+    let mut problems = Vec::new();
+    let mut seen = Vec::new();
     for (output, result) in results {
         if !has_extension(&output, extension) {
             continue;

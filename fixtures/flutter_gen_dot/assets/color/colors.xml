@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <color name="milk_tea">#F5CB84</color>
+  <color name="cinnamon" type="material">#955E1C</color>
+  <color name="yellow_ocher" type="material material-accent">#DF9527</color>
+  <color name="grey-accent" type="material-accent">#808080</color>
+  <color name="black30">#4D000000</color>
+  <color name="lower">#abcdef</color>
+  <group><color name="nested">#00F&#48;0<!-- x -->0</color></group>
+  <color name="crimson_red" type="material material-accent">#CF2A2A</color>
+  <color name="deepBlue" type="material material-accent">#0A1B9E</color>
+  <color name="green" type="material material-accent">#1BC05A</color>
+  <color name="white" type="material material-accent">#FFFFFF</color>
+  <color name="black" type="material material-accent">#000000</color>
+</resources>

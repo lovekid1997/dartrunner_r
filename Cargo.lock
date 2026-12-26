@@ -3,6 +3,12 @@
 version = 4
 
 [[package]]
+name = "adler2"
+version = "2.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
+
+[[package]]
 name = "aho-corasick"
 version = "1.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -442,13 +448,14 @@ dependencies = [
 
 [[package]]
 name = "drr_cli"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "anstyle-query",
  "anyhow",
  "clap",
  "drr_core",
  "drr_envied",
+ "drr_flutter_gen",
  "drr_freezed",
  "drr_injectable",
  "drr_json",
@@ -462,7 +469,7 @@ dependencies = [
 
 [[package]]
 name = "drr_core"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "anyhow",
  "dartr_ast",
@@ -485,7 +492,7 @@ dependencies = [
 
 [[package]]
 name = "drr_envied"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "anyhow",
  "dartr_element",
@@ -500,8 +507,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "drr_flutter_gen"
+version = "1.3.0"
+dependencies = [
+ "anyhow",
+ "dartr_project",
+ "drr_core",
+ "drr_testing",
+ "miniz_oxide",
+ "roxmltree",
+ "serde_json",
+ "serde_yaml_ng",
+]
+
+[[package]]
 name = "drr_freezed"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "anyhow",
  "dartr_ast",
@@ -519,7 +540,7 @@ dependencies = [
 
 [[package]]
 name = "drr_injectable"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "anyhow",
  "dartr_element",
@@ -538,7 +559,7 @@ dependencies = [
 
 [[package]]
 name = "drr_json"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "anyhow",
  "dartr_ast",
@@ -558,7 +579,7 @@ dependencies = [
 
 [[package]]
 name = "drr_mockito"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "anyhow",
  "dartr_ast",
@@ -577,7 +598,7 @@ dependencies = [
 
 [[package]]
 name = "drr_retrofit"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "anyhow",
  "dartr_ast",
@@ -592,7 +613,7 @@ dependencies = [
 
 [[package]]
 name = "drr_riverpod"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "anyhow",
  "dartr_ast",
@@ -612,7 +633,7 @@ dependencies = [
 
 [[package]]
 name = "drr_testing"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "anyhow",
  "drr_core",
@@ -760,6 +781,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 
 [[package]]
+name = "miniz_oxide"
+version = "0.8.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1fa76a2c86f704bdb222d66965fb3d63269ce38518b83cb0575fca855ebb6316"
+dependencies = [
+ "adler2",
+]
+
+[[package]]
 name = "once_cell_polyfill"
 version = "1.70.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -893,6 +923,12 @@ checksum = "32eef8b209c3c1c15dbad02c1f30f9539f00dc7253e0cbcdaae442a50a09d7c1"
 dependencies = [
  "memchr",
 ]
+
+[[package]]
+name = "roxmltree"
+version = "0.20.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6c20b6793b5c2fa6553b250154b78d6d0db37e72700ae35fad9387a46f487c97"
 
 [[package]]
 name = "rustc-hash"

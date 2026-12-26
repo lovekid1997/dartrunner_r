@@ -1,0 +1,25 @@
+name: flutter_gen_snake_fixtures
+description: Inputs and expected output of flutter_gen_runner 5.15.1.
+publish_to: none
+environment:
+  sdk: ">=3.10.0 <4.0.0"
+
+dev_dependencies:
+  build_runner: 2.15.1
+  flutter_gen_runner: 5.15.1
+
+flutter_gen:
+  output: lib/not_used/
+  line_length: 60
+
+flutter:
+  assets:
+    - assets/
+    - assets/images/
+    - assets/images/logo.png
+    - assets/rive/
+    - assets/lottie/
+    - icons/
+  fonts:
+    - family: Open Sans
+    - family: Lato

@@ -12,6 +12,7 @@ path = "src/main.rs"
 [dependencies]
 drr_core.workspace = true
 drr_envied.workspace = true
+drr_flutter_gen.workspace = true
 drr_freezed.workspace = true
 drr_json.workspace = true
 drr_retrofit.workspace = true

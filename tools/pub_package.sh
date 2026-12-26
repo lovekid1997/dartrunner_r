@@ -54,7 +54,7 @@ mkdir -p pub/example
   printf '# Example\n\n'
   printf 'Add the package, then write the generated files:\n\n'
   printf '```sh\ndart pub add --dev dartrunner_r\ndart run dartrunner_r build\n```\n\n'
-  printf 'A `build.yaml` with options of all seven generators:\n\n```yaml\n'
+  printf 'A `build.yaml` with options of all generators:\n\n```yaml\n'
   cat example/build.yaml
   printf '```\n'
 } >pub/example/README.md

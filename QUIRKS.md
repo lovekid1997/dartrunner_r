@@ -154,6 +154,18 @@ for with an internal error.
   required**: when a class gets a method from two supertypes with other types, such
   as `Future f([int? a])` and `Future<void> f([int? a])`.
 
+## flutter_gen_runner
+
+- **An SVG file with an error**, such as a wrong path, gets no size with
+  `parse_metadata`: the original compiles the whole file. `drr` only reads the
+  first element, and writes the size.
+- **`page_width` of `analysis_options.yaml`** has no effect from 5.14 on, unless
+  `sources` in `build.yaml` has that file.
+- **A name that is a keyword** only gets its extension when another asset has a
+  name conflict. Otherwise the original fails, and so does `drr`.
+- **On Windows, `\` is between folders when the original sorts the assets**, so the
+  order can be another one than on other systems. `drr` does the same.
+
 ## injectable_generator
 
 - **Spaces disappear from strings**: `@Named('my name')` is registered as
