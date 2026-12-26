@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# For CI: gets the Dart SDKs that the lock files in fixtures/ need, and runs
+# `pub get` in each fixture.
+# Usage: tools/ci_setup.sh <folder for the SDKs>
+set -euo pipefail
+sdks=$1
+mkdir -p "$sdks"
+sdks=$(cd "$sdks" && pwd)
+cd "$(dirname "$0")/.."
+case "$(uname -s)" in
+  Darwin) system=macos ;;
+  Linux) system=linux ;;
+  *) system=windows ;;
+esac
+case "$(uname -m)" in
+  arm64 | aarch64) cpu=arm64 ;;
+  *) cpu=x64 ;;
+esac
+get_sdk() {
+  [ -d "$sdks/$1/dart-sdk" ] && return
+  mkdir -p "$sdks/$1"
+  curl -fsSL --retry 3 -o "$sdks/$1/sdk.zip" \
+    "https://storage.googleapis.com/dart-archive/channels/stable/release/$1/sdk/dartsdk-$system-$cpu-release.zip"
+  unzip -q "$sdks/$1/sdk.zip" -d "$sdks/$1"
+  rm "$sdks/$1/sdk.zip"
+}
+for version in 2.18.5 3.5.4 3.10.9; do get_sdk $version & done
+for job in $(jobs -p); do wait "$job"; done
+for lock in fixtures/*/pubspec.lock; do
+  folder=$(dirname "$lock")
+  need=$(grep -A1 '^sdks' "$lock" | tail -1 | sed 's/.*">=\([0-9]*\.[0-9]*\).*/\1/')
+  case $need in
+    2.*) version=2.18.5 ;;
+    3.[0-5]) version=3.5.4 ;;
+    *) version=3.10.9 ;;
+  esac
+  (cd "$folder" && "$sdks/$version/dart-sdk/bin/dart" pub get >/dev/null) || {
+    echo "pub get failed: $folder" >&2
+    exit 1
+  }
+done
+git diff --exit-code --stat -- fixtures

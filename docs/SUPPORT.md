@@ -174,11 +174,12 @@ can write to one `.g.dart` file, and `drr` runs them together. Of the options of
 `include_part_name` are supported, and `build_extensions` (another folder for
 the output) is refused with an error.
 
-A dependency can have another builder that writes to `.g.dart` files. Then
+A dependency, or the `build.yaml` of the package itself, can have another builder
+that writes to `.g.dart` files. Then
 `drr` refuses to write a `.g.dart` file when
 
 - the library has a top level annotation from a package that is not known to be
-  harmless,
+  harmless, or from the package itself when it has such a builder,
 - the library uses a name such as `_$Store` that `drr` does not generate (mobx and
   built_value work without annotations), or
 - the present file has a section of another generator.
@@ -271,7 +272,8 @@ with C++" workload of the Visual Studio Build Tools.
 
 `pub/` is a small Dart package that contains the programs for macOS on Apple
 silicon and for Linux. `tools/pub_package.sh` builds the programs without the
-paths of the machine and completes the package. It needs Docker. Then, in `pub/`:
+paths of the machine and completes the package. The Linux programs come
+from the CI run of the commit, or from Docker. Then, in `pub/`:
 
 ```sh
 dart pub publish --dry-run
