@@ -7,7 +7,7 @@ and write the same files as the originals. The program is `drr`.
 
 The outputs were compared with those of the originals on more than 300 open
 source packages. Still run `check` once before you replace `build_runner`.
-Tested on **macOS on Apple silicon** and **Linux** (arm64 and x64).
+Tested on **macOS on Apple silicon**, **Windows** (x64) and **Linux** (arm64 and x64).
 
 ## Benchmark
 
