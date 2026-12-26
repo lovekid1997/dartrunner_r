@@ -13,9 +13,9 @@ use dartr_typesystem::{TypeExt, lookup, member};
 use drr_core::constants::{Constants, Value, class_of};
 use drr_core::element::exported;
 use drr_core::package::decode_uri;
+use drr_core::revive::revive;
 
 use crate::Version::{self, *};
-use crate::revive::revive;
 use crate::targets::{Target, name_of};
 
 /// The URIs of all types that a mock can use.
@@ -262,7 +262,7 @@ impl<'c, 'a> Uris<'c, 'a> {
             self.elements.insert(function.raw());
         } else if class_of(ctx, value).is_some() {
             // An error is only one when the value is written.
-            if let Ok(revived) = revive(self.constants, value) {
+            if let Ok(revived) = revive(self.constants, value, false) {
                 for (_, argument) in &revived.arguments {
                     self.add_types_of(ctx, argument);
                 }

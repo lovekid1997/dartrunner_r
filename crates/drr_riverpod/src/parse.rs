@@ -638,7 +638,7 @@ fn check_functions(
 }
 
 /// `computeProviderHash`.
-fn hash(ast: &Ast, node: impl Into<NodeId>, old_for: bool) -> String {
+pub fn hash(ast: &Ast, node: impl Into<NodeId>, old_for: bool) -> String {
     let digest = Sha1::digest(to_source_of(ast, node, old_for).as_bytes());
     digest.iter().map(|b| format!("{b:02x}")).collect()
 }

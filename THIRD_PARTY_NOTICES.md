@@ -267,9 +267,10 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ```
 
-## riverpod_generator 2.3.0 to 2.6.3, riverpod_analyzer_utils
+## riverpod_generator 2.3.0 to 4.0.4, riverpod_analyzer_utils, analyzer_buffer
 
-Ported in `crates/drr_riverpod`; test inputs in `fixtures/riverpod_2_6/lib/upstream`.
+Ported in `crates/drr_riverpod`; test inputs in `fixtures/riverpod_2_6/lib/upstream`
+and `fixtures/riverpod_4/lib/upstream`.
 
 ```
 MIT License

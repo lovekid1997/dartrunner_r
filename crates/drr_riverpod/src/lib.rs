@@ -7,6 +7,7 @@
 
 mod parse;
 mod templates;
+mod v3;
 
 use anyhow::{Result, bail};
 use drr_core::generator::{Generator, Input, Kind};
@@ -24,6 +25,12 @@ pub enum Version {
     V2_4_0,
     V2_4_4,
     V2_6_1,
+    V3_0_0,
+    /// With analyzer_buffer 0.1.
+    V4_0_0,
+    /// With analyzer_buffer 0.3.
+    V4_0_2,
+    V4_0_4,
 }
 
 use Version::*;
@@ -47,6 +54,16 @@ pub const VERSIONS: &[(&str, Version)] = &[
     ("2.6.1", V2_6_1),
     ("2.6.2", V2_6_1),
     ("2.6.3", V2_6_1),
+    ("2.6.4", V2_6_1),
+    ("2.6.5", V2_6_1),
+    ("3.0.0", V3_0_0),
+    ("3.0.1", V3_0_0),
+    ("3.0.2", V3_0_0),
+    ("3.0.3", V3_0_0),
+    ("4.0.0+1", V4_0_0),
+    ("4.0.2", V4_0_2),
+    ("4.0.3", V4_0_2),
+    ("4.0.4", V4_0_4),
 ];
 
 /// What the locked packages do.
@@ -59,6 +76,11 @@ pub struct Behavior {
     has_invalid_type: bool,
     /// Before analyzer 6.5.0, which writes `for (var(a, b) in c)`.
     old_for: bool,
+    /// Before analyzer 10.2: see `v3::buffer::Code`.
+    in_order_of_call: bool,
+    /// Before analyzer 12: also the comments before a parameter that has a doc
+    /// comment.
+    reads_all_comments: bool,
 }
 
 /// `BuildYamlOptions`.
@@ -68,6 +90,8 @@ pub struct Options {
     family_prefix: Option<String>,
     suffix: Option<String>,
     family_suffix: Option<String>,
+    /// Since version 3.
+    strip_pattern: Option<String>,
 }
 
 impl Options {
@@ -79,6 +103,7 @@ impl Options {
                 Some("provider_family_name_prefix") => &mut out.family_prefix,
                 Some("provider_name_suffix") => &mut out.suffix,
                 Some("provider_family_name_suffix") => &mut out.family_suffix,
+                Some("provider_name_strip_pattern") => &mut out.strip_pattern,
                 _ => continue,
             };
             match value {
@@ -108,6 +133,31 @@ impl Options {
             titled(name)
         };
         format!("{prefix}{name}{suffix}")
+    }
+}
+
+impl Options {
+    /// `providerName`. The defaults of a family are not those of other
+    /// providers any more.
+    fn provider_name_v3(&self, name: &str, is_family: bool) -> Result<String> {
+        let (prefix, suffix) = if is_family {
+            (&self.family_prefix, &self.family_suffix)
+        } else {
+            (&self.prefix, &self.suffix)
+        };
+        let prefix = prefix.as_deref().unwrap_or_default();
+        let suffix = suffix.as_deref().unwrap_or("Provider");
+        let pattern = self.strip_pattern.as_deref().unwrap_or("Notifier$");
+        let pattern = regex::Regex::new(pattern).map_err(|e| {
+            anyhow::anyhow!("build.yaml: `provider_name_strip_pattern` is not supported: {e}")
+        })?;
+        let name = pattern.replace_all(name, "");
+        let name = if prefix.is_empty() {
+            lower_first(&name)
+        } else {
+            titled(&name)
+        };
+        Ok(format!("{prefix}{name}{suffix}"))
     }
 }
 
@@ -151,6 +201,8 @@ pub fn load(package: &Package) -> Result<Option<Box<dyn Generator>>> {
         build_returns_future_or: !package.is_older("riverpod_analyzer_utils", [0, 4, 3]),
         has_invalid_type: !package.is_older("analyzer", [5, 13, 0]),
         old_for: package.is_older("analyzer", [6, 5, 0]),
+        in_order_of_call: package.is_older("analyzer", [10, 2, 0]),
+        reads_all_comments: package.is_older("analyzer", [12, 0, 0]),
     };
     Ok(Some(Box::new(Riverpod {
         builder,
@@ -179,6 +231,9 @@ impl Generator for Riverpod {
     }
 
     fn generate(&self, input: &Input<'_, '_>) -> Result<Option<String>> {
+        if self.behavior.version >= V3_0_0 {
+            return input.with_constants(|c| v3::generate(c, input, &self.options, self.behavior));
+        }
         let providers =
             input.with_constants(|c| parse::providers(c, input.library, self.behavior))?;
         let mut out = String::new();

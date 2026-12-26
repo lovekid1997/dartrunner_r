@@ -599,10 +599,12 @@ dependencies = [
  "dartr_element",
  "dartr_link",
  "dartr_resolver",
+ "dartr_syntax",
  "dartr_typesystem",
  "drr_core",
  "drr_json",
  "drr_testing",
+ "regex",
  "serde_yaml_ng",
  "sha1",
 ]

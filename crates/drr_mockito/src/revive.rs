@@ -1,127 +1,15 @@
-//! Constants as code: `reviveInstance` of source_gen and
-//! `_expressionFromDartObject` of `lib/src/builder.dart`.
+//! Constants as code: `_expressionFromDartObject` of `lib/src/builder.dart`.
 
-use anyhow::{Context, Result, bail};
-use dartr_element::{Ctx, EId, ElementId, InterfaceElement, Tag};
-use dartr_link::dump;
-use dartr_typesystem::{TypeSystem, member};
+use anyhow::{Result, bail};
+use dartr_element::{ElementId, Tag};
 use drr_core::constants::{Constants, Source, Value, class_of};
 use drr_core::element::display;
 use drr_core::emit;
+use drr_core::revive::revive;
 
 use crate::code::{call, reference, sequence};
-use crate::targets::{is_private, name_of};
+use crate::targets::name_of;
 use crate::uris::Uris;
-
-/// `Revivable`.
-pub struct Revived {
-    /// The class of a constructor call. `None`: [accessor] is the whole code.
-    pub class: Option<EId<InterfaceElement>>,
-    pub accessor: String,
-    /// With the name of a named argument.
-    pub arguments: Vec<(Option<String>, Value)>,
-}
-
-impl Revived {
-    fn is_private(&self, ctx: &Ctx<'_>) -> bool {
-        is_private(&self.accessor)
-            || self
-                .class
-                .is_some_and(|c| is_private(name_of(ctx, c.raw())))
-    }
-
-    fn accessor(accessor: String) -> Revived {
-        Revived {
-            class: None,
-            accessor,
-            arguments: Vec::new(),
-        }
-    }
-}
-
-/// `reviveInstance`.
-pub fn revive(c: &Constants<'_>, value: &Value) -> Result<Revived> {
-    let ctx = c.ctx();
-    if let Some(function) = value.to_function_value() {
-        let function = function.raw();
-        let name = name_of(&ctx, function);
-        let class = ctx.element_data(function).and_then(|d| d.enclosing);
-        return Ok(Revived::accessor(match (function.tag(), class) {
-            (Tag::Method, Some(class)) => format!("{}.{name}", name_of(&ctx, class)),
-            _ => name.to_owned(),
-        }));
-    }
-    let class = class_of(&ctx, value);
-    let class = class.with_context(|| format!("cannot write a {}", display(&ctx, value.ty)))?;
-    let types = TypeSystem::new(ctx);
-    let is_same = |e: ElementId| {
-        let is_value =
-            dump::is_const(&ctx, e) && c.value_of(e).is_some_and(|v| v.dart_eq(value, &types));
-        is_value.then(|| name_of(&ctx, e))
-    };
-    let mut fields = ctx.interface(class).fields.iter();
-    let public = fields.find_map(|f| is_same(f.raw()).filter(|n| !is_private(n)));
-    if let Some(field) = public {
-        let name = name_of(&ctx, class.raw());
-        return Ok(Revived::accessor(format!("{name}.{field}")));
-    }
-
-    let mut all: Vec<Revived> = Vec::new();
-    let library = ctx.element_data(class.raw()).and_then(|d| d.library);
-    let library = library.context("a constant without a library")?;
-    let data = ctx.get(library);
-    let unit = |e| dump::fragment_library_fragment(&ctx, dump::first_fragment(&ctx, e));
-    let main = unit_of_library(&ctx, library);
-    for &other in data.classes.iter().filter(|c| unit(c.raw()) == main) {
-        for field in &ctx.interface(other.upcast()).fields {
-            if let Some(field) = is_same(field.raw()) {
-                let name = name_of(&ctx, other.raw());
-                all.push(Revived::accessor(format!("{name}.{field}")));
-                if !is_private(name) {
-                    return Ok(all.pop().expect("a constant"));
-                }
-            }
-        }
-    }
-    if let Some(invocation) = value.constructor_invocation() {
-        let constructor = member::base_element(&ctx, invocation.constructor);
-        let class = ctx.element_data(constructor).and_then(|d| d.enclosing);
-        let class = class.and_then(|c| c.cast::<InterfaceElement>());
-        let positional = invocation.positional_arguments.iter();
-        let named = invocation.named_arguments.iter();
-        let revived = Revived {
-            class: Some(class.context("a constructor without a class")?),
-            accessor: match name_of(&ctx, constructor) {
-                "new" => String::new(),
-                name => name.to_owned(),
-            },
-            arguments: (positional.map(|v| (None, v.clone())))
-                .chain(named.map(|(n, v)| (Some(n.to_string()), v.clone())))
-                .collect(),
-        };
-        if !revived.is_private(&ctx) {
-            return Ok(revived);
-        }
-        all.push(revived);
-    }
-    let mut variables = data.top_level_variables.iter();
-    let variable = variables
-        .by_ref()
-        .filter(|v| unit(v.raw()) == main)
-        .find_map(|v| is_same(v.raw()).filter(|n| !is_private(n)));
-    if let Some(name) = variable {
-        return Ok(Revived::accessor(name.to_owned()));
-    }
-    let first = all.into_iter().next();
-    first.with_context(|| format!("cannot write a {}", display(&ctx, value.ty)))
-}
-
-fn unit_of_library(
-    ctx: &Ctx<'_>,
-    library: EId<dartr_element::LibraryElement>,
-) -> Option<dartr_element::FId<dartr_element::LibraryFragment>> {
-    Some(ctx.get(library).first_fragment())
-}
 
 /// `_expressionFromDartObject`. [parameter]: the class of the type of the
 /// parameter with this default value. [is_nested]: after a `const`.
@@ -180,7 +68,7 @@ pub fn expression(
         bail!("default value is a Type: {}", display(&ctx, ty));
     }
 
-    let revived = revive(c, value)?;
+    let revived = revive(c, value, false)?;
     if revived.is_private(&ctx) {
         bail!("default value has a private type: {}", revived.accessor);
     }

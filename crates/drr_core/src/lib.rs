@@ -12,6 +12,7 @@ pub mod index;
 pub mod order;
 pub mod output;
 pub mod package;
+pub mod revive;
 pub mod run;
 pub mod session;
 pub mod sort;

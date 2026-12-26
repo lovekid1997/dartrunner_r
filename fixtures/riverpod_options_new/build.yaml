@@ -1,0 +1,8 @@
+targets:
+  $default:
+    builders:
+      riverpod_generator:
+        options:
+          provider_name_prefix: "my"
+          provider_family_name_suffix: "Family"
+          provider_name_strip_pattern: "^Fetch|(Controller|Notifier)$"
