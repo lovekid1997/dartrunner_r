@@ -1,0 +1,11 @@
+targets:
+  $default:
+    builders:
+      mockito|mockBuilder:
+        generate_for:
+          - test/**.dart
+          - tool/*.dart
+        options:
+          build_extensions:
+            '^test/{{}}.dart': 'test/mocks/{{}}.mocks.dart'
+            '^tool/{{name}}.dart': 'tool/{{name}}.mocks.dart'

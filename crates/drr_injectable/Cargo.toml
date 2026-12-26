@@ -1,0 +1,22 @@
+[package]
+name = "drr_injectable"
+description = "Port of injectable_generator."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+drr_core.workspace = true
+dartr_element.workspace = true
+dartr_link.workspace = true
+dartr_resolver.workspace = true
+dartr_typesystem.workspace = true
+anyhow.workspace = true
+regex.workspace = true
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+serde_yaml_ng.workspace = true
+
+[dev-dependencies]
+drr_riverpod.workspace = true
+drr_testing.workspace = true

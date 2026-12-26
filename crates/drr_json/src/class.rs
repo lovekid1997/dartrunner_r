@@ -5,13 +5,12 @@
 use std::cell::RefCell;
 
 use anyhow::{Context, Result, bail};
-use dartr_ast::{ParameterKind, to_source::to_source};
-use dartr_element::{
-    ConstructorElement, Ctx, EId, ElementId, FormalParameterElement, InterfaceElement, TypeId,
-};
-use dartr_link::{dump, outline};
+use dartr_ast::ParameterKind;
+use dartr_element::{ConstructorElement, Ctx, EId, ElementId, InterfaceElement, TypeId};
+use dartr_link::dump;
 use dartr_typesystem::{TypeExt, lookup};
 use drr_core::constants::{Constants, Value, peek, peek_string};
+use drr_core::element::default_value_code;
 
 use crate::config::{ClassConfig, Options, flags};
 use crate::fields::{Field, Key};
@@ -70,26 +69,6 @@ fn constructor_by_name(
     })
 }
 
-/// `ParameterElement.defaultValueCode`.
-fn default_code(ctx: &Ctx<'_>, parameter: EId<FormalParameterElement>) -> Result<Option<String>> {
-    let Some(initializer) = dump::constant_initializer2(ctx, parameter.raw()) else {
-        if parameter.raw().tag() == dartr_element::Tag::SuperFormalParameter
-            && !ctx.get(parameter).kind.is_required()
-            && let Some(inherited) = outline::super_constructor_parameter(ctx, parameter)
-        {
-            return default_code(ctx, inherited);
-        }
-        return Ok(None);
-    };
-    let ast = ctx
-        .store(initializer.fragment.store())
-        .const_ast
-        .try_get()
-        .context("a default value has no syntax tree")?
-        .ast();
-    Ok(Some(to_source(ast, initializer.expression.0)))
-}
-
 pub struct Parameter {
     pub name: String,
     pub ty: TypeId,
@@ -134,7 +113,7 @@ impl<'c> Class<'c, '_> {
         let mut param_defaults = Vec::new();
         if let Some(found) = constructor_by_name(ctx, element, &constructor) {
             for &parameter in &ctx.get(found).formal_params {
-                if let Some(code) = default_code(ctx, parameter)? {
+                if let Some(code) = default_value_code(ctx, parameter)? {
                     let name = types.name(parameter.raw()).to_owned();
                     param_defaults.push((name, code));
                 }

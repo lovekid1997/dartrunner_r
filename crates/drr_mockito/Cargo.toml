@@ -1,0 +1,23 @@
+[package]
+name = "drr_mockito"
+description = "Port of the generator of mockito."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+drr_core.workspace = true
+dartr_ast.workspace = true
+dartr_constant.workspace = true
+dartr_element.workspace = true
+dartr_link.workspace = true
+dartr_resolver.workspace = true
+dartr_typesystem.workspace = true
+anyhow.workspace = true
+regex.workspace = true
+serde_yaml_ng.workspace = true
+
+[dev-dependencies]
+drr_freezed.workspace = true
+drr_json.workspace = true
+drr_testing.workspace = true

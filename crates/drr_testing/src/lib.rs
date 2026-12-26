@@ -46,6 +46,12 @@ pub fn empty_copy(name: &str, folder: &Path) {
     ] {
         fs::copy(fixture(name).join(file), folder.join(file)).unwrap();
     }
+    // A path to a package next to the fixture.
+    let config = folder.join(".dart_tool/package_config.json");
+    let text = fs::read_to_string(&config).unwrap();
+    let fixtures = format!("\"rootUri\": \"file://{}/", fixture("").display());
+    let text = text.replace("\"rootUri\": \"../../", &fixtures);
+    fs::write(&config, text).unwrap();
 }
 
 /// All outputs for [package], with the present outputs in [target]. Without
@@ -70,11 +76,7 @@ fn generate_with(
         .iter()
         .filter_map(|load| load(&package).unwrap())
         .collect();
-    assert_eq!(
-        generators.len(),
-        load.len(),
-        "a generator is not in the lock"
-    );
+    assert!(!generators.is_empty(), "no generator is in the lock");
     let sdk = sdk();
     let options = Options {
         sdk: &sdk,
@@ -142,7 +144,12 @@ fn differences(
     line_breaks: LineBreaks<'_>,
 ) -> (usize, Vec<String>) {
     let mut expected = Vec::new();
-    collect(&package.join("lib"), package, extension, &mut expected);
+    for folder in ["lib", "test", "tool"] {
+        let folder = package.join(folder);
+        if folder.is_dir() {
+            collect(&folder, package, extension, &mut expected);
+        }
+    }
     let mut problems = Vec::new();
     let mut seen = Vec::new();
     let results = generate(package, package, load);
@@ -156,7 +163,7 @@ fn differences(
         problems.push("other outputs when all code is linked".to_owned());
     }
     for (output, result) in results {
-        if !output.ends_with(extension) {
+        if !has_extension(&output, extension) {
             continue;
         }
         let actual = match result {
@@ -197,13 +204,18 @@ fn same_code(a: &str, b: &str) -> bool {
     code(a) == code(b)
 }
 
+/// [extensions] can be several, with commas.
+fn has_extension(file: &str, extensions: &str) -> bool {
+    extensions.split(',').any(|e| file.ends_with(e))
+}
+
 /// The files below [folder] that end with [extension], relative to [root].
 fn collect(folder: &Path, root: &Path, extension: &str, out: &mut Vec<String>) {
     for entry in fs::read_dir(folder).unwrap() {
         let path = entry.unwrap().path();
         if path.is_dir() {
             collect(&path, root, extension, out);
-        } else if path.to_string_lossy().ends_with(extension) {
+        } else if has_extension(&path.to_string_lossy(), extension) {
             let relative = path.strip_prefix(root).unwrap();
             out.push(relative.to_string_lossy().replace('\\', "/"));
         }

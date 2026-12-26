@@ -471,12 +471,57 @@ fn an_output_that_is_not_needed() {
     assert!(!run("check") && output.exists());
     assert!(run("build") && !output.exists());
     assert!(run("check"));
+    // Without the directive.
+    test.write("a.dart", &source("@JsonSerializable()"));
+    assert!(run("build") && output.exists());
+    let source = source("@JsonSerializable()").replace("part 'a.g.dart';", "");
+    test.write("a.dart", &source);
+    assert!(!run("check") && run("build") && !output.exists());
     // Code of a generator that is not ported, or of a person.
     for text in [
-        "// GENERATED CODE - DO NOT MODIFY BY HAND\n// OtherGenerator\n",
+        "// GENERATED CODE - DO NOT MODIFY BY HAND\n\n// *****\n// Other\n// *****\n\n\
+         // *****\n// JsonSerializableGenerator\n// *****\n",
         "part of 'a.dart';\n",
     ] {
         fs::write(&output, text).unwrap();
         assert!(run("build") && output.exists());
     }
+}
+
+/// Without the annotations, all files would seem to be old.
+#[test]
+fn a_missing_package() {
+    let test = Test::empty("missing_package", "json_options");
+    test.write(
+        "a.dart",
+        "import 'package:json_annotation/json_annotation.dart';\npart 'a.g.dart';\n\
+         @JsonSerializable()\nclass A { A(this.x); final int x; }\n",
+    );
+    let run = || {
+        Command::new(env!("CARGO_BIN_EXE_drr"))
+            .arg("build")
+            .arg(&test.package)
+            .arg("--sdk")
+            .arg(drr_testing::sdk())
+            .env("DRR_CACHE", test.package.join("cache"))
+            .output()
+            .unwrap()
+    };
+    let output = test.package.join("lib/a.g.dart");
+    assert!(run().status.success() && output.exists());
+    let config = test.package.join(".dart_tool/package_config.json");
+    let text = fs::read_to_string(&config).unwrap();
+    for wrong in [
+        text.replace("/json_annotation-", "/nothing-"),
+        text.replace("\"json_annotation\"", "\"other\""),
+    ] {
+        fs::write(&config, wrong).unwrap();
+        let result = run();
+        let error = String::from_utf8_lossy(&result.stderr).into_owned();
+        assert!(!result.status.success() && output.exists());
+        assert!(error.contains("dart pub get"), "{error}");
+    }
+    // The files of a run that was killed would be here.
+    let mut files = fs::read_dir(test.package.join("lib")).unwrap();
+    assert!(files.all(|f| !f.unwrap().file_name().to_string_lossy().starts_with('.')));
 }

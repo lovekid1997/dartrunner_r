@@ -1,12 +1,14 @@
 //! Runs generators for a package, in the order of `build_runner`.
 
 use std::cell::Cell;
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Context, Result, anyhow, bail, ensure};
+use dartr_ast::{Ast, Block, GenericTypeAlias, NamedType, NodeId};
 use dartr_driver::cache_store::Hash128;
 use dartr_element::Ctx;
 use dartr_link::dump;
@@ -16,15 +18,33 @@ use rayon::prelude::*;
 use regex::Regex;
 
 use crate::cache::{Cache, Saved};
-use crate::element::{annotation_class, part_of, top_level_elements};
-use crate::generator::{Generator, Input, Kind, SHARED_EXTENSION};
-use crate::graph::Rules;
-use crate::index::{folder_state, has_part_directive};
+use crate::constants::Constants;
+use crate::element::{
+    annotation_class, check_annotations, has_unresolved_annotation, part_of, top_level_elements,
+};
+use crate::generator::{Collection, Generator, Input, Kind, SHARED_EXTENSION};
+use crate::graph::{Reach, Rules};
+use crate::index::{declared_names, folder_state, has_part_directive, is_part_file};
 use crate::output::{Combining, combine};
-use crate::package::{BuilderConfig, Package, Toolchain};
+use crate::package::{BuilderConfig, Package};
 use crate::session::{Library, Program, hide_part, show_part};
 
 pub const FREEZED_EXTENSION: &str = ".freezed.dart";
+
+thread_local! {
+    static IS_GENERATING: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Prints no message for a panic in a generator: it becomes the error of one
+/// output.
+pub fn hide_reported_panics() {
+    let print = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        if !IS_GENERATING.get() {
+            print(info);
+        }
+    }));
+}
 
 /// The path of an output (relative to the package) and its content, or
 /// `None` when no generator applies.
@@ -77,14 +97,46 @@ struct Job {
     generators: Vec<usize>,
 }
 
-/// The path and the content of a file on disk.
-type OnDisk = (String, String);
+/// The generated files that a generator sees. `build_runner` shows the outputs
+/// of earlier builders only.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct View {
+    freezed: bool,
+    /// The `.g.dart` files.
+    shared: bool,
+}
+
+/// A generator, the output and the content.
+type Generated = (usize, String, Part);
+/// What the libraries of the files depend on.
+type Reaches = Vec<(String, Reach)>;
+
+/// Results from before the `.g.dart` files are there, for generators that see
+/// them.
+#[derive(Default)]
+struct Early {
+    results: HashMap<(usize, String), Part>,
+    /// By library.
+    reaches: HashMap<String, Reach>,
+}
+
+/// What [Run::jobs] finds.
+#[derive(Default)]
+struct Found {
+    jobs: Vec<Job>,
+    /// The present generated parts, by extension: the path (relative to the
+    /// package) and the content.
+    on_disk: Vec<(&'static str, String, String)>,
+    /// Present outputs of libraries that have no annotation.
+    old: Vec<String>,
+}
 
 struct Run<'r> {
     package: &'r Package,
     generators: &'r [Box<dyn Generator>],
     options: &'r Options<'r>,
-    toolchain: Toolchain,
+    /// For each generator.
+    views: Vec<View>,
     combining: Combining,
     /// The builder that writes the `.g.dart` files from the shared parts.
     combining_builder: BuilderConfig,
@@ -103,12 +155,13 @@ pub fn run(
     let has_shared = generators
         .iter()
         .any(|g| matches!(g.kind(), Kind::Shared(_)));
+    package.check_dependencies()?;
     let combining_builder = package.builder_config("source_gen", "combining_builder")?;
     let run = Run {
         package,
         generators,
         options,
-        toolchain: package.toolchain(package.freezed_runs_first()?),
+        views: views(package, generators)?,
         combining: if has_shared {
             Combining::from_yaml(&combining_builder.options)?
         } else {
@@ -135,6 +188,27 @@ pub fn run(
         cache.save();
     }
     outputs
+}
+
+/// What each of [generators] sees in the order of `build_runner`.
+fn views(package: &Package, generators: &[Box<dyn Generator>]) -> Result<Vec<View>> {
+    if generators.is_empty() {
+        return Ok(Vec::new());
+    }
+    let order = package.builder_order()?;
+    let position = |key: &str| order.iter().position(|k| k == key);
+    let freezed = position("freezed:freezed");
+    let combining = position("source_gen:combining_builder");
+    let view = |g: &dyn Generator| {
+        let key = &g.builder().key;
+        let own = position(key).with_context(|| format!("no builder {key}: run `dart pub get`"))?;
+        let is_before = |other: Option<usize>| other.is_some_and(|p| p < own);
+        Ok(View {
+            freezed: is_before(freezed),
+            shared: is_before(combining),
+        })
+    };
+    generators.iter().map(|g| view(g.as_ref())).collect()
 }
 
 impl Run<'_> {
@@ -166,71 +240,123 @@ impl Run<'_> {
     }
 
     fn generate(&self, cache: &mut Cache) -> Result<Vec<Output>> {
-        let (jobs, freezed_on_disk) = self.jobs()?;
-        let is_late = |g: usize| {
-            matches!(self.generators[g].kind(), Kind::Shared(_))
-                && self.generators[g].sees_freezed(self.toolchain)
-        };
-        let selected = |job: &Job, g: usize| {
-            (self.options.is_selected)(&output_path(
-                &job.file,
-                self.generators[g].kind().extension(),
-            ))
-        };
-        let of = |keep: &dyn Fn(&Job, usize) -> bool| -> Vec<Job> {
-            let mut out = Vec::new();
-            for job in &jobs {
-                let generators: Vec<usize> = job
-                    .generators
-                    .iter()
-                    .copied()
-                    .filter(|&g| keep(job, g))
-                    .collect();
-                if !generators.is_empty() {
-                    out.push(Job {
-                        file: job.file.clone(),
-                        generators,
-                    });
-                }
+        let found = self.jobs()?;
+        let is_selected =
+            |job: &Job, g: usize| (self.options.is_selected)(&self.generators[g].output(&job.file));
+        let is_shared = |g: usize| matches!(self.generators[g].kind(), Kind::Shared(_));
+        let is_freezed = |g: usize| self.generators[g].kind() == Kind::File(FREEZED_EXTENSION);
+        // A generator that collects needs all libraries for one output.
+        let collects: Vec<bool> = (0..self.generators.len())
+            .map(|g| {
+                let generator = &self.generators[g];
+                let of_g = found.jobs.iter().filter(|j| j.generators.contains(&g));
+                let mut outputs = of_g.flat_map(|j| generator.outputs(&j.file));
+                generator.collects() && outputs.any(|o| (self.options.is_selected)(&o))
+            })
+            .collect();
+        // Later generators need all outputs that they see, selected or not.
+        let mut needs = View::default();
+        for job in &found.jobs {
+            for &g in job
+                .generators
+                .iter()
+                .filter(|&&g| collects[g] || is_selected(job, g))
+            {
+                needs.freezed |= self.views[g].freezed;
+                needs.shared |= self.views[g].shared;
             }
-            out
+        }
+        for g in (0..self.generators.len()).filter(|&g| needs.shared && is_shared(g)) {
+            needs.freezed |= self.views[g].freezed;
+        }
+        let must_run = |job: &Job, g: usize| {
+            is_selected(job, g)
+                || collects[g]
+                || needs.freezed && is_freezed(g)
+                || needs.shared && is_shared(g)
         };
-        let late = of(&|job, g| is_late(g) && selected(job, g));
-        // The late generators need all freezed classes, selected or not.
-        let early = of(&|job, g| {
-            let is_freezed = self.generators[g].kind() == Kind::File(FREEZED_EXTENSION);
-            !is_late(g) && (selected(job, g) || is_freezed && !late.is_empty())
-        });
+        let steps = [(false, false), (true, false), (false, true), (true, true)];
+        let steps = steps.map(|(freezed, shared)| View { freezed, shared });
+        let of_step = |view: View| -> Vec<Job> {
+            // `.g.dart` files rarely change an output. So first run without
+            // them, together with others, and again only if they do.
+            let has_company = !view.shared
+                && (found.jobs.iter().flat_map(|j| &j.generators)).any(|&g| self.views[g] == view);
+            let runs = |job: &Job, g: usize| {
+                let own = self.views[g];
+                // To collect, all libraries must be in one program.
+                let is_early = has_company
+                    && own.shared
+                    && own.freezed == view.freezed
+                    && !self.generators[g].collects();
+                (own == view || is_early) && must_run(job, g)
+            };
+            let of_job = |job: &Job| {
+                let generators = job.generators.iter().copied();
+                let generators: Vec<usize> = generators.filter(|&g| runs(job, g)).collect();
+                let file = job.file.clone();
+                (!generators.is_empty()).then_some(Job { file, generators })
+            };
+            found.jobs.iter().filter_map(of_job).collect()
+        };
 
         let mut files: Vec<Output> = Vec::new();
-        let mut shared: BTreeMap<String, Vec<(&str, Part)>> = BTreeMap::new();
-        for (i, jobs) in [early, late].iter().enumerate() {
+        let mut parts: BTreeMap<String, Vec<(&str, Part)>> = BTreeMap::new();
+        let mut shared: Vec<Output> = Vec::new();
+        let mut shown = View::default();
+        let mut early = Early::default();
+        let mut program = None;
+        for view in steps {
+            let mut jobs = of_step(view);
             if jobs.is_empty() {
                 continue;
             }
-            if i == 1 {
-                for (path, content) in &freezed_on_disk {
-                    show_part(path, content.clone());
-                }
-                for (output, result) in &files {
-                    if let Ok(Some(content)) = result {
-                        show_part(&self.absolute(output), content.clone());
-                    }
-                }
+            if view.freezed && !shown.freezed {
+                shown.freezed = true;
+                self.show(FREEZED_EXTENSION, &found, &files);
             }
-            for (output, kind, part) in self.phase(jobs, cache)? {
-                match kind {
-                    Kind::File(_) => files.push((output, part.map(|p| p.map(|p| p.0)))),
-                    Kind::Shared(id) => shared.entry(output).or_default().push((id, part)),
+            if view.shared && !shown.shared {
+                shown.shared = true;
+                shared = self.combine_all(std::mem::take(&mut parts));
+                self.show(SHARED_EXTENSION, &found, &shared);
+            }
+            let mut results = Vec::new();
+            if view.shared {
+                self.reuse(&mut jobs, &mut early, &shared, &found, cache, &mut results);
+            }
+            if !jobs.is_empty() {
+                let (new, reaches) = self.phase(&jobs, view, cache, &mut program)?;
+                results.extend(new);
+                early.reaches.extend(reaches);
+            }
+            for (g, generator) in self.generators.iter().enumerate() {
+                if !collects[g] || self.views[g] != view {
+                    continue;
+                }
+                let is_own = |r: &mut Generated| r.0 == g;
+                let own: HashMap<String, Part> =
+                    results.extract_if(.., is_own).map(|r| (r.1, r.2)).collect();
+                files.extend(self.collect(generator.as_ref(), own, &found, &program, cache));
+            }
+            for (g, output, part) in results {
+                if self.views[g] != view {
+                    early.results.insert((g, output), part);
+                    continue;
+                }
+                match self.generators[g].kind() {
+                    Kind::File(_) | Kind::Library(_) => {
+                        files.push((output, part.map(|p| p.map(|p| p.0))));
+                    }
+                    Kind::Shared(id) => parts.entry(output).or_default().push((id, part)),
                 }
             }
         }
-        files.retain(|(output, _)| (self.options.is_selected)(output));
-        // Saved results came first.
-        files.sort_by(|a, b| a.0.cmp(&b.0));
+        if !shown.shared {
+            shared = self.combine_all(parts);
+        }
+        files.extend(found.old.into_iter().map(|output| (output, Ok(None))));
         let shared: Vec<Output> = (shared.into_iter())
-            .map(|(output, parts)| {
-                let (output, result) = self.combine(output, parts);
+            .map(|(output, result)| {
                 let result = result.and_then(|content| {
                     if let Some(content) = &content {
                         self.refuse_lost_part(&output, content, &files)?;
@@ -241,7 +367,124 @@ impl Run<'_> {
             })
             .collect();
         files.extend(shared);
+        files.retain(|(output, _)| (self.options.is_selected)(output));
+        // Saved results came first.
+        let is_shared = |output: &str| output.ends_with(SHARED_EXTENSION);
+        files.sort_by(|a, b| (is_shared(&a.0), &a.0).cmp(&(is_shared(&b.0), &b.0)));
         Ok(files)
+    }
+
+    /// The outputs of a generator that needs the texts of all libraries: [own],
+    /// by output.
+    fn collect(
+        &self,
+        generator: &dyn Generator,
+        mut own: HashMap<String, Part>,
+        found: &Found,
+        program: &Option<Program>,
+        cache: &Cache,
+    ) -> Vec<Output> {
+        let Some(program) = program else {
+            return Vec::new();
+        };
+        let text = |job: &Job| {
+            let part = own.remove(&generator.output(&job.file))?;
+            Some((job.file.clone(), part.map(|p| p.map(|p| p.0))))
+        };
+        let texts: Vec<_> = found.jobs.iter().filter_map(text).collect();
+        let files: Vec<String> = texts.iter().map(|t| t.0.clone()).collect();
+        let exporters = |file: &str| program.exporters(&self.absolute(file), &cache.index);
+        let existing =
+            |output: &str| std::fs::read_to_string(self.options.target.join(output)).ok();
+        let collected = generator.collect(&Collection {
+            texts,
+            existing: &existing,
+            exporters: &exporters,
+        });
+        for warning in &collected.warnings {
+            (self.options.progress)(&Progress::Warning(warning));
+        }
+        let mut outputs = collected.outputs;
+        for output in files.iter().flat_map(|f| generator.outputs(f)) {
+            if !outputs.iter().any(|o| o.0 == output) && Path::new(&self.absolute(&output)).exists()
+            {
+                outputs.push((output, Ok(None)));
+            }
+        }
+        outputs
+    }
+
+    /// Moves the results from [early] that the shown `.g.dart` files cannot
+    /// change, from [jobs] to [results].
+    fn reuse(
+        &self,
+        jobs: &mut Vec<Job>,
+        early: &mut Early,
+        shared: &[Output],
+        found: &Found,
+        cache: &mut Cache,
+        results: &mut Vec<Generated>,
+    ) {
+        if early.results.is_empty() {
+            return;
+        }
+        let new = (shared.iter()).filter_map(|(file, result)| {
+            let content = result.as_ref().ok()?.as_ref()?;
+            Some((file, content))
+        });
+        let present = found.on_disk.iter().map(|(_, file, text)| (file, text));
+        let shown: Vec<(&String, &String)> = new.chain(present).collect();
+        let code: Vec<(Vec<String>, bool)> =
+            shown.par_iter().map(|f| declared_names(f.1)).collect();
+        let names: BTreeSet<&String> = code.iter().flat_map(|c| &c.0).collect();
+        let names: Vec<u32> = names.into_iter().map(|n| cache.index.name(n)).collect();
+        let with_constants = shown.iter().zip(&code).filter(|(_, c)| c.1);
+        let files: Vec<String> = with_constants.map(|(f, _)| self.absolute(f.0)).collect();
+        let is_affected = |job: &Job| {
+            (early.reaches.get(&job.file)).is_none_or(|reach| {
+                names.iter().any(|&n| reach.has_name(n)) || files.iter().any(|f| reach.has_file(f))
+            })
+        };
+        let affected: Vec<bool> = jobs.par_iter().map(is_affected).collect();
+        let mut affected = affected.into_iter();
+        jobs.retain_mut(|job| {
+            if affected.next() == Some(true) {
+                return true;
+            }
+            job.generators.retain(|&g| {
+                let output = self.generators[g].output(&job.file);
+                // An error can come from a missing name.
+                match early.results.remove(&(g, output.clone())) {
+                    Some(Ok(part)) => results.push((g, output, Ok(part))),
+                    _ => return true,
+                }
+                false
+            });
+            !job.generators.is_empty()
+        });
+    }
+
+    /// Shows the generated parts with [extension] to the next generators:
+    /// [outputs], and the files on disk that other builders wrote.
+    fn show(&self, extension: &str, found: &Found, outputs: &[Output]) {
+        for (_, file, text) in found.on_disk.iter().filter(|f| f.0 == extension) {
+            // Without an output here, only code of others is current.
+            let is_ours = extension == SHARED_EXTENSION && is_generated(file, text);
+            let has_failed = || outputs.iter().any(|o| o.0 == *file && o.1.is_err());
+            if !is_ours || has_failed() {
+                show_part(&self.absolute(file), text.clone());
+            }
+        }
+        for (output, result) in outputs {
+            if let Ok(Some(content)) = result {
+                show_part(&self.absolute(output), content.clone());
+            }
+        }
+    }
+
+    fn combine_all(&self, parts: BTreeMap<String, Vec<(&str, Part)>>) -> Vec<Output> {
+        let combine = |(output, parts)| self.combine(output, parts);
+        parts.into_iter().map(combine).collect()
     }
 
     fn combine(&self, output: String, mut parts: Vec<(&str, Part)>) -> Output {
@@ -272,18 +515,33 @@ impl Run<'_> {
     }
 
     /// Runs the generators of [jobs] that have no saved result.
-    fn phase(&self, jobs: &[Job], cache: &mut Cache) -> Result<Vec<(String, Kind, Part)>> {
+    /// Also gives what each library reaches. [previous]: the program of the
+    /// phase before, then of this one.
+    fn phase(
+        &self,
+        jobs: &[Job],
+        view: View,
+        cache: &mut Cache,
+        previous: &mut Option<Program>,
+    ) -> Result<(Vec<Generated>, Reaches)> {
         let paths: Vec<String> = jobs.iter().map(|j| self.absolute(&j.file)).collect();
         let progress = self.options.progress;
         progress(&Progress::Reading);
-        let program = Program::read(&paths, self.options.sdk, &mut cache.index)?;
+        let program = Program::read(&paths, self.options.sdk, &mut cache.index, previous.take())?;
         let cache = &*cache;
-        let name = |job: &Job, g: usize| {
-            let generator = &self.generators[g];
-            let sees_freezed = generator.sees_freezed(self.toolchain);
-            format!("{} {:?} {sees_freezed}", job.file, generator.kind())
+        let name = |job: &Job, g: usize, view: View| {
+            let View { freezed, shared } = view;
+            let kind = self.generators[g].kind();
+            format!("{} {kind:?} {freezed} {shared}", job.file)
         };
-        type Results = Vec<(String, Kind, Part)>;
+        let get = |job: &Job, g: usize, key: &Hash128| {
+            let shared = false;
+            cache.get(&name(job, g, view), key).or_else(|| {
+                // The key says that the program is the same without them.
+                let is_same = view.shared.then(|| name(job, g, View { shared, ..view }));
+                cache.get(&is_same?, key)
+            })
+        };
         // For each job, its key and the saved results, or the generators that
         // must run.
         let is_hidden = |path: &str| {
@@ -300,28 +558,36 @@ impl Run<'_> {
             doc_errors: !self.package.is_older("analyzer", [6, 3, 0]),
             is_hidden: self.package.has_sources().then_some(&is_hidden),
         };
-        let problems = program.problems(&paths, &rules);
-        let programs = program.keys(&paths).into_iter().zip(problems);
-        let saved: Vec<(Hash128, Results, Vec<usize>)> = (jobs.iter().zip(programs))
+        let mut problems = program.problems(&paths, &rules);
+        if self.package.is_older("analyzer", [6, 0, 0]) {
+            let problem = |path: &String| {
+                let text = std::fs::read_to_string(path).unwrap_or_default();
+                let is_new = EXTENSION_TYPE.is_match(&text);
+                is_new.then(|| "extension types need analyzer 6 or later".to_owned())
+            };
+            let new: Vec<_> = paths.par_iter().map(problem).collect();
+            for (problem, new) in problems.iter_mut().zip(new) {
+                *problem = problem.take().or(new);
+            }
+        }
+        let (keys, reaches): (Vec<Hash128>, Vec<Reach>) = program.keys(&paths).into_iter().unzip();
+        let reaches = jobs.iter().map(|j| j.file.clone()).zip(reaches).collect();
+        let programs = keys.into_iter().zip(problems);
+        let saved: Vec<(Hash128, Vec<Generated>, Vec<usize>)> = (jobs.iter().zip(programs))
             .map(|(job, (key, problem))| {
                 let mut results = Vec::new();
                 let mut missing = Vec::new();
                 for &g in &job.generators {
-                    let kind = self.generators[g].kind();
+                    let output = self.generators[g].output(&job.file);
                     if let Some(problem) = &problem {
-                        let output = output_path(&job.file, kind.extension());
-                        results.push((output, kind, Err(anyhow!("{problem}"))));
+                        results.push((g, output, Err(anyhow!("{problem}"))));
                         continue;
                     }
-                    match cache.get(&name(job, g), &key) {
+                    match get(job, g, &key) {
                         None => missing.push(g),
                         Some(saved) => {
                             let part = part_of_saved(saved);
-                            results.push((
-                                output_path(&job.file, kind.extension()),
-                                kind,
-                                Ok(part),
-                            ));
+                            results.push((g, output, Ok(part)));
                         }
                     }
                 }
@@ -350,11 +616,11 @@ impl Run<'_> {
                     ctx,
                     library.element,
                     file_name(&library.path),
-                    self.toolchain.part_of_name,
+                    self.package.part_of_name(),
                 );
                 let run = |&g: &usize| {
                     let generator = &self.generators[g];
-                    let output = output_path(&job.file, generator.kind().extension());
+                    let output = generator.output(&job.file);
                     let existing = std::fs::read_to_string(self.options.target.join(&output)).ok();
                     let reads_more = Cell::new(false);
                     let input = Input {
@@ -363,14 +629,57 @@ impl Run<'_> {
                         session: &session,
                         part_of: &part_of,
                         root: &self.package.root,
+                        package: &self.package.name,
                         existing: existing.as_deref(),
                         reads_more: &reads_more,
                     };
-                    let part = generator.generate(&input).and_then(|content| {
+                    // One library must not stop the others.
+                    let generate = AssertUnwindSafe(|| {
+                        let result = generator.generate(&input)?;
+                        // freezed copies the code of a type.
+                        if result.is_some() && !output.ends_with(FREEZED_EXTENSION) {
+                            let mut units = library.units.iter();
+                            let is_wrong = units.any(|u| has_nullable_null(&u.ast, u.unit.into()));
+                            ensure!(!is_wrong, "the type `Null?` is not supported: use `Null`");
+                        }
+                        Ok(result)
+                    });
+                    IS_GENERATING.set(true);
+                    let result = std::panic::catch_unwind(generate);
+                    IS_GENERATING.set(false);
+                    let content = result.unwrap_or_else(|panic| {
+                        let text = (panic.downcast_ref::<String>().map(String::as_str))
+                            .or_else(|| panic.downcast_ref::<&str>().copied());
+                        let text = text.unwrap_or("internal error");
+                        if text.contains("LocalArena") {
+                            return Err(anyhow!(
+                                "a function type with parameters is not supported as a type \
+                                 argument in an annotation"
+                            ));
+                        }
+                        Err(anyhow!("something in this code is not supported ({text})"))
+                    });
+                    let part = content.and_then(|content| {
                         let Some(content) = content else {
                             return Ok(None);
                         };
-                        if matches!(generator.kind(), Kind::Shared(_)) {
+                        if let Kind::Shared(id) = generator.kind() {
+                            // riverpod has its own checks. json_serializable
+                            // looks for three annotations.
+                            let own = match id {
+                                "envied" => Some(&["Envied"][..]),
+                                "retrofit" => Some(&["RestApi"][..]),
+                                "json_serializable" => Some(&[][..]),
+                                _ => None,
+                            };
+                            if let Some(own) = own {
+                                let check =
+                                    |c: &Constants<'_>| check_annotations(c, library.element, own);
+                                input.with_constants(check)?;
+                            }
+                            if has_unresolved_annotation(ctx, library.element) {
+                                bail!("cannot resolve an annotation of the library");
+                            }
                             self.refuse_foreign(ctx, library)?;
                         }
                         let header = Header {
@@ -383,9 +692,9 @@ impl Run<'_> {
                         && !reads_more.get()
                         && is_current[index]
                     {
-                        cache.put(name(job, g), *key, saved_part(part.as_ref()));
+                        cache.put(name(job, g, view), *key, saved_part(part.as_ref()));
                     }
-                    (output, generator.kind(), part)
+                    (g, output, part)
                 };
                 let results = generators.iter().map(run).collect::<Vec<_>>();
                 progress(&Progress::Library {
@@ -397,7 +706,9 @@ impl Run<'_> {
             progress(&Progress::Generated { libraries });
         }
         let saved = saved.into_iter().flat_map(|s| s.1);
-        Ok(saved.chain(results.into_iter().flatten()).collect())
+        let results = saved.chain(results.into_iter().flatten()).collect();
+        *previous = Some(program);
+        Ok((results, reaches))
     }
 
     /// Fails when a generator that is not ported may also have a part in the
@@ -495,16 +806,9 @@ impl Run<'_> {
         self.package.root.join(file).to_string_lossy().into_owned()
     }
 
-    /// The libraries with a part for one of the generators. Hides the parts
-    /// that exist: nothing is generated yet. Without a freezed generator,
-    /// also returns its files on disk.
-    fn jobs(&self) -> Result<(Vec<Job>, Vec<OnDisk>)> {
-        let freezed_runs = self
-            .generators
-            .iter()
-            .any(|g| g.kind() == Kind::File(FREEZED_EXTENSION));
-        let mut jobs = Vec::new();
-        let mut freezed_on_disk = Vec::new();
+    /// Finds the libraries to generate for, and hides the present outputs.
+    fn jobs(&self) -> Result<Found> {
+        let mut found = Found::default();
         let extensions = [FREEZED_EXTENSION, SHARED_EXTENSION];
         let mut files = self.package.dart_files()?;
         files.retain(|f| !extensions.iter().any(|e| f.ends_with(e)));
@@ -516,33 +820,73 @@ impl Run<'_> {
         };
         let files: Vec<(String, String, String)> =
             files.into_par_iter().map(read).collect::<Result<_>>()?;
+        let texts: Vec<&str> = files.iter().map(|f| f.2.as_str()).collect();
+        self.generators.iter().for_each(|g| g.see_all(&texts));
         for (file, path, text) in files {
             for extension in extensions {
                 let part = output_path(&path, extension);
-                if extension == FREEZED_EXTENSION
-                    && !freezed_runs
-                    && let Ok(content) = std::fs::read_to_string(&part)
-                {
-                    freezed_on_disk.push((part.clone(), content));
+                let runs = |g: &dyn Generator| g.kind() == Kind::File(extension);
+                let builder = if extension == SHARED_EXTENSION {
+                    Some(&self.combining_builder)
+                } else {
+                    (self.generators.iter())
+                        .find(|g| runs(g.as_ref()))
+                        .map(|g| g.builder())
+                };
+                if builder.is_some_and(|b| !b.matches(&file)) {
+                    // Not an output of this build, so always there.
+                    continue;
                 }
-                if has_part_directive(&text, file_name(&part)) || Path::new(&part).exists() {
+                let content = std::fs::read_to_string(&part).ok();
+                if content.is_some() || has_part_directive(&text, file_name(&part)) {
                     hide_part(&part, file_name(&file));
                 }
+                if let Some(content) = content
+                    && (extension == SHARED_EXTENSION || builder.is_none())
+                {
+                    let part = output_path(&file, extension);
+                    found.on_disk.push((extension, part, content));
+                }
             }
-            let is_input = |g: &dyn Generator| {
-                let output = output_path(&file, g.kind().extension());
+            let mut is_input = |g: &dyn Generator| {
+                if !g.has_output(&file) {
+                    return false;
+                }
+                let output = g.output(&file);
                 let is_combined = matches!(g.kind(), Kind::Shared(_));
                 if !g.builder().matches(&file)
                     || is_combined && !self.combining_builder.matches(&file)
                 {
                     return false;
                 }
+                if matches!(g.kind(), Kind::Library(_)) {
+                    let is_input =
+                        self.names_annotation(&path, &text, &|t| g.may_have_output(&file, t));
+                    for output in g.outputs(&file) {
+                        let present = self.absolute(&output);
+                        if is_input {
+                            // Not there yet when the generator runs.
+                            show_part(&present, String::new());
+                        } else if Path::new(&present).exists() {
+                            found.old.push(output);
+                        }
+                    }
+                    return is_input;
+                }
                 let has_part = has_part_directive(&text, file_name(&output));
                 if !has_part
                     && (self.options.is_selected)(&output)
                     && has_annotation(&text, g.annotations())
                 {
-                    self.without_part.lock().unwrap().insert(output);
+                    self.without_part.lock().unwrap().insert(output.clone());
+                }
+                // Without the directive, there is no output any more.
+                if !has_part
+                    && !found.old.contains(&output)
+                    && Path::new(&self.absolute(&output)).exists()
+                    && !is_part(&text)
+                {
+                    found.old.push(output);
                 }
                 has_part
             };
@@ -550,10 +894,23 @@ impl Run<'_> {
                 .filter(|&g| is_input(self.generators[g].as_ref()))
                 .collect();
             if !generators.is_empty() {
-                jobs.push(Job { file, generators });
+                found.jobs.push(Job { file, generators });
             }
         }
-        Ok((jobs, freezed_on_disk))
+        Ok(found)
+    }
+
+    /// Whether [has_name] is true for the library at [path] or one of its parts.
+    fn names_annotation(&self, path: &str, text: &str, has_name: &dyn Fn(&str) -> bool) -> bool {
+        let folder = Path::new(path).parent().unwrap_or(Path::new(""));
+        let in_part = |part: regex::Captures<'_>| {
+            let is_generated = [SHARED_EXTENSION, FREEZED_EXTENSION]
+                .iter()
+                .any(|e| part[1].ends_with(e));
+            !is_generated
+                && std::fs::read_to_string(folder.join(&part[1])).is_ok_and(|t| has_name(&t))
+        };
+        (has_name(text) || PART.captures_iter(text).any(in_part)) && !is_part(text)
     }
 }
 
@@ -578,23 +935,69 @@ const SECTIONS: &[&str] = &[
     "JsonLiteralGenerator",
     "JsonSerializableGenerator",
     "RetrofitGenerator",
+    "RiverpodGenerator",
 ];
 
 /// Whether the generators here wrote all of [text], a file at [output] on disk.
 pub fn is_generated(output: &str, text: &str) -> bool {
+    if output.ends_with(".mocks.dart") {
+        return text.starts_with("// Mocks generated by Mockito ");
+    }
+    if output.ends_with(".module.dart") {
+        return text.starts_with("//@GeneratedMicroModule;");
+    }
+    if output.ends_with(".config.dart") {
+        return text.contains("\n// InjectableConfigGenerator\n");
+    }
     if !text.contains("// GENERATED CODE - DO NOT MODIFY BY HAND") {
         return false;
     }
     if output.ends_with(FREEZED_EXTENSION) {
         return text.contains("// FreezedGenerator");
     }
-    let sections = text.lines().filter_map(|l| l.strip_prefix("// "));
-    let mut sections = sections.filter(|l| l.ends_with("Generator")).peekable();
+    // The name of a section is between two lines of `*`.
+    let lines: Vec<&str> = text.lines().collect();
+    let is_line = |l: &str| l.starts_with("// ****");
+    let sections = lines.windows(3).filter(|l| is_line(l[0]) && is_line(l[2]));
+    let mut sections = sections.filter_map(|l| l[1].strip_prefix("// ")).peekable();
     sections.peek().is_some() && sections.all(|s| SECTIONS.contains(&s))
 }
 
 static PART: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"(?m)^\s*part\s+['"]([^'"]+)['"]"#).unwrap());
+static PART_OF: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^\s*part\s+of\s").unwrap());
+/// Whether the file is a part of a library. Such a line can also be in a string
+/// or a comment.
+fn is_part(text: &str) -> bool {
+    PART_OF.is_match(text) && is_part_file(text)
+}
+
+/// Whether a type below [node] is written as `Null?`. The analyzer of drr takes
+/// it for `Null`, the original does not.
+fn has_nullable_null(ast: &Ast, node: NodeId) -> bool {
+    let is_null = |ty: &NamedType| ast.tokens.lexeme(ty.name) == "Null";
+    if let Some(ty) = ast.cast::<NamedType>(node)
+        && ast[ty].question.is_some()
+        && is_null(&ast[ty])
+    {
+        return true;
+    }
+    if let Some(alias) = ast.cast::<GenericTypeAlias>(node)
+        && let Some(ty) = ast.cast::<NamedType>(ast[alias].type_)
+        && is_null(&ast[ty])
+    {
+        return true;
+    }
+    // Not the code of functions.
+    !ast.is::<Block>(node)
+        && ast
+            .children(node)
+            .into_iter()
+            .any(|c| has_nullable_null(ast, c))
+}
+
+static EXTENSION_TYPE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^extension\s+type\s+(?:const\s+)?\w+\s*[<(.]").unwrap());
 static PRIVATE_NAME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b_\$\w+").unwrap());
 static COMMENT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"//.*|(?s:/\*.*?\*/)").unwrap());
 
@@ -608,6 +1011,7 @@ const NO_SHARED_PART: &[&str] = &[
     "json_annotation",
     "meta",
     "retrofit",
+    "riverpod_annotation",
 ];
 
 /// What the combined file needs from the library.

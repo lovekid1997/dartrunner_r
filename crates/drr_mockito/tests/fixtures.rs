@@ -1,0 +1,82 @@
+use std::fs;
+use std::path::Path;
+
+use drr_testing::{Load, compare, empty_copy, error_of, generate};
+
+const LOAD: &[Load] = &[drr_freezed::load, drr_json::load, drr_mockito::load];
+
+#[test]
+fn mockito_5_4() {
+    compare("mockito_5_4", ".mocks.dart", LOAD, &[]);
+}
+
+/// The names of outputs, and which files are inputs.
+#[test]
+fn mockito_options() {
+    compare("mockito_options", ".mocks.dart", LOAD, &[]);
+}
+
+/// What the original refuses, and where a wrong mock would be the result.
+#[test]
+fn wrong_code() {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("wrong_code");
+    empty_copy("mockito_5_4", &folder);
+    fs::create_dir_all(folder.join("test")).unwrap();
+    let cases = [
+        ("@GenerateMocks([E])", "enum"),
+        ("@GenerateMocks([int])", "non-subtypable"),
+        ("@GenerateMocks([S])", "sealed"),
+        ("@GenerateMocks([F])", "final"),
+        ("@GenerateMocks([_P])", "private type"),
+        ("@GenerateMocks([dynamic])", "dynamic"),
+        ("@GenerateMocks([Nope])", "unknown type"),
+        ("@GenerateMocks([Call])", "non-class"),
+        ("@GenerateMocks([A, A])", "same name"),
+        ("@GenerateNiceMocks([MockSpec<Taken>()])", "conflicts"),
+        (
+            "@GenerateNiceMocks([MockSpec<Hidden>()])",
+            "private return type",
+        ),
+        ("@GenerateNiceMocks([spec])", "inline them"),
+        (
+            "@GenerateNiceMocks([MockSpec<G>()]) class U {} mixin M implements G {}",
+            "a mixin",
+        ),
+        ("@GenerateNiceMocks([MockSpec()])", "type argument"),
+        (
+            "@GenerateNiceMocks([MockSpec<G<Nope>>()])",
+            "undefined type",
+        ),
+        ("@GenerateNiceMocks([MockSpec<Quoted>()])", "single quote"),
+        ("@GenerateNiceMocks([MockSpec<Private>()])", "private type"),
+        (
+            "typedef B<X extends List<int>> = A;\n@GenerateNiceMocks([MockSpec<B>()])",
+            "where `List` is from",
+        ),
+        (
+            "typedef B = A;\n@GenerateNiceMocks([MockSpec<A>(), MockSpec<B>(as: #B2)])",
+            "where `B` is from",
+        ),
+        (
+            "class N { List<Null?> f() => []; }\n@GenerateNiceMocks([MockSpec<N>()])",
+            "Null?",
+        ),
+    ];
+    for (i, (annotation, _)) in cases.iter().enumerate() {
+        let code = format!(
+            "import 'package:mockito/annotations.dart';\n\
+             enum E {{ a }}\nsealed class S {{}}\nfinal class F {{}}\nclass _P {{ const _P(); }}\n\
+             class A {{}}\nclass G<T> {{}}\ntypedef Call = void Function();\n\
+             class Taken {{}}\nclass MockTaken {{}}\nclass Hidden {{ _P get() => throw ''; }}\n\
+             class Quoted {{ int f([String s = \"it's\"]) => 0; }}\n\
+             class Private {{ int f([Object o = const _P()]) => 0; }}\n\
+             const spec = MockSpec<A>();\n{annotation}\nvoid main() {{}}\n"
+        );
+        fs::write(folder.join(format!("test/t{i}.dart")), code).unwrap();
+    }
+    let results = generate(&folder, &folder, LOAD);
+    for (i, (annotation, message)) in cases.iter().enumerate() {
+        let error = error_of(&results, &format!("test/t{i}.mocks.dart"));
+        assert!(error.contains(message), "{annotation}: {error}");
+    }
+}

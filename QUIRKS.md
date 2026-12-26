@@ -19,7 +19,8 @@ must stay the same.
   no effect.** freezed only reads them from the annotation.
 - **Extension types with analyzer 5.** It does not know the syntax. When a
   library imports an extension type that `implements int`, the original can take
-  every `int` of the library for `dynamic`. `drr` does not copy this.
+  every `int` of the library for `dynamic`. `drr` does not copy this. A
+  property with an extension type as its type is the same in both.
 - **A type with two import prefixes** gets a random one of them, different in
   each run. `drr` takes the first import.
 
@@ -106,6 +107,51 @@ Only in some versions:
 - A cascade with one section is written as a method call
   (`StyleFix.singleCascadeStatements`).
 
+## riverpod_generator
+
+- **The hash is that of `toSource()`**, not of the text. The analyzer leaves out
+  `covariant` for fields, writes other modifiers in a fixed order, and has no
+  `?` after `this.f()`.
+- **Before 2.4.4, `dependencies` ignores the name options of families**: with
+  `provider_family_name_suffix`, it names a provider that does not exist.
+- **2.3.0 to 2.3.3 write types, later versions write code**: an alias is only
+  resolved in the old ones.
+- **A default value such as `.5` can become `0.5`.** That depends on whether the
+  analyzer reads the library from a summary, and so changes between builds.
+  `drr` always writes the code.
+- **A provider with itself in `dependencies`** is a stack overflow in the original
+  in some builds and fine in others. `drr` writes the code.
+
+## mockito
+
+- **The order of the members** is that of the analyzer: methods first, then
+  the accessors of fields, then other accessors, then those of supertypes.
+- **The parameter of a setter that a field implies** is `_name`.
+- **A default value is evaluated and written again**, so `const Duration()` can
+  become `Duration.zero`, and a string with `'` is an error.
+- **An import comes from the first library with the type** that a mocked class,
+  its supertypes or its type arguments import, not from the test.
+- **5.4.1 writes `// @dart=2.19`** in every file.
+- **Before 5.4.1, a type that is unknown is written as `InvalidType`** from
+  analyzer 5.13.
+
+Differences: records need mockito 5.4.2 (older versions write them without
+their imports), and `drr` accepts some classes that 5.3.2, 5.4.1 and 5.4.2 fail
+for with an internal error.
+
+## injectable_generator
+
+- **Spaces disappear from strings**: `@Named('my name')` is registered as
+  `myname`, as the first builder removes all white space from its output. For the
+  same reason, a string with `//` is an error.
+- **A type is imported from the first library that exports it**, breadth-first
+  from the library with the service: not always from where it is declared.
+- **From 2.6.2, the prefix of an import is a hash of its URI**, with the hash of
+  strings of the Dart VM. From 2.6.1, the order of services also comes from such
+  hashes.
+- **An argument of a record type stays an absolute import** with
+  `preferRelativeImports`.
+
 # Known differences
 
 `drr` reports an error in these cases, where freezed may continue:
@@ -124,6 +170,9 @@ original adds `newRequestOptions` also to classes of later libraries, in an
 order that changes between builds. `drr` only does so for later classes of the
 same file. `drr` does not write the name of a public constant in `@Extra`: it
 reports an error.
+
+The type `Null?` is an error, except for freezed, and so is a typedef for
+`Null`. A mocked class of another file that uses this type gets `Null`.
 
 `drr` skips the folders `.symlinks` and `.plugin_symlinks`, where the Flutter
 tool links the plugins of an app. `build_runner` follows the links of

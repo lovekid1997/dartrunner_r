@@ -3,7 +3,32 @@
 One program supports several versions of a generator: it reads the version
 from `pubspec.lock`. Each release is a git tag.
 
-## Unreleased
+## 0.4.0
+
+New: **riverpod_generator** 2.3.0 to 2.6.3, **mockito** 5.3.2 to 5.4.4 and
+**injectable_generator** 2.2.0 to 2.6.2. That is `.g.dart`, `.mocks.dart`,
+`.config.dart` and `.module.dart`. They are new: run `check` against the files of
+`build_runner` before you replace it. The search for differences goes on.
+
+For all generators:
+
+- The type `Null?` is an error, except for freezed. retrofit_generator got `Null`
+  for it.
+- The `defaults` in the `build.yaml` of a generator are used.
+- An internal error in one library is an error of its output and does not stop
+  the run.
+- Text that only looks like `part of`, in a string or comment, does not make a
+  file a part.
+- Extension types are an error with analyzer 5, as in the original.
+- A package that is missing on disk is an error, so that `build` does not take
+  the generated files for old ones.
+- `build` also deletes the old output of a file without the `part` directive.
+- An annotation without a value on any declaration is an error, as in source_gen.
+- A run that is killed leaves no temporary files in `lib/`.
+
+The builders now run in the exact order of `build_runner`, from the `build.yaml`
+of all packages. Without json_serializable, freezed runs after the builders of
+`.g.dart` files, and so sees their classes.
 
 Fixes for `build.yaml`, all compared with `build_runner`:
 

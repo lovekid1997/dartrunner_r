@@ -26,7 +26,12 @@ pub type Name = u32;
 const OPERATORS: &str = "operator";
 
 /// Names that generators look for in the imports of a library.
-const LOOKED_UP: &[&str] = &[OPERATORS, "DiagnosticableTreeMixin", "JsonSerializable"];
+const LOOKED_UP: &[&str] = &[
+    OPERATORS,
+    "AsyncValue",
+    "DiagnosticableTreeMixin",
+    "JsonSerializable",
+];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DirectiveKind {
@@ -46,6 +51,10 @@ pub struct Directive {
     pub has_prefix: bool,
     /// The URI, then those of the configurations (`if (dart.library.io)`).
     pub uris: Vec<Name>,
+    /// The identifiers in its annotations.
+    pub uses: Vec<Name>,
+    /// Of `show` (true) and `hide`, each with its names.
+    pub combinators: Vec<(bool, Vec<Name>)>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -180,6 +189,14 @@ pub(crate) fn has_part_directive(text: &str, part: &str) -> bool {
     })
 }
 
+pub(crate) fn is_part_file(text: &str) -> bool {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let unit = parse_file(text, "/library.dart", (3, 5), &[]);
+    let ast = &unit.ast;
+    let mut directives = ast.list(ast.get(unit.unit).directives).iter();
+    directives.any(|d| ast.is::<PartOfDirective>(*d))
+}
+
 /// The state of all files in [folder] and its folders.
 pub(crate) fn folder_state(folder: &Path, now: SystemTime) -> std::io::Result<Vec<u8>> {
     let mut entries: Vec<_> = std::fs::read_dir(folder)?.collect::<Result<_, _>>()?;
@@ -213,6 +230,10 @@ impl Index {
         self.strings.push(text.to_owned());
         self.ids.insert(text.to_owned(), id);
         id
+    }
+
+    pub(crate) fn known(&self, text: &str) -> Option<Name> {
+        self.ids.get(text).copied()
     }
 
     /// The names that every library may use.
@@ -258,7 +279,11 @@ impl Index {
 }
 
 fn rename(file: &mut File, id: &dyn Fn(Name) -> Name) {
-    let lists = (file.directives.iter_mut().map(|d| &mut d.uris)).chain(
+    let lists = (file.directives.iter_mut().flat_map(|d| {
+        let combinators = d.combinators.iter_mut().map(|c| &mut c.1);
+        [&mut d.uris, &mut d.uses].into_iter().chain(combinators)
+    }))
+    .chain(
         file.declarations
             .iter_mut()
             .flat_map(|d| [&mut d.names, &mut d.uses]),
@@ -288,14 +313,14 @@ impl Names {
 }
 
 fn scan(text: &str, path: &str, config: &FileConfig) -> Scanned {
+    let version = config.package_language_version;
+    scan_with(text, |t| parse_file(t, path, version, &config.experiments))
+}
+
+fn scan_with(text: &str, parse: impl Fn(&str) -> ParsedUnit) -> Scanned {
     // As [Graph::slices] does, so that the ranges fit.
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-    let parsed = parse_file(
-        text,
-        path,
-        config.package_language_version,
-        &config.experiments,
-    );
+    let parsed = parse(text);
     let offsets = Offsets::new(text);
     let ast = &parsed.ast;
     let mut names = Names {
@@ -344,6 +369,16 @@ fn scan(text: &str, path: &str, config: &FileConfig) -> Scanned {
         },
         names: names.all,
     }
+}
+
+/// The names that the generated code [text] declares, and whether it has
+/// constants.
+pub fn declared_names(text: &str) -> (Vec<String>, bool) {
+    let scanned = scan_with(text, |t| parse_file(t, "/generated.dart", (3, 6), &[]));
+    let declarations = &scanned.file.declarations;
+    let names = declarations.iter().flat_map(|d| &d.names);
+    let names = names.map(|&n| scanned.names[n as usize].clone()).collect();
+    (names, declarations.iter().any(|d| d.has_constants))
 }
 
 /// Byte offsets for the UTF-16 offsets of the parser.
@@ -397,7 +432,29 @@ fn directive(ast: &Ast, node: NodeId, offsets: &Offsets, names: &mut Names) -> D
         DirectiveKind::Other
     };
     let import = ast.cast::<ImportDirective>(node);
+    let mut combinators = Vec::new();
+    for child in ast.children(node) {
+        let (is_show, shown) = if let Some(c) = ast.cast::<ShowCombinator>(child) {
+            (true, ast.get(c).shown_names)
+        } else if let Some(c) = ast.cast::<HideCombinator>(child) {
+            (false, ast.get(c).hidden_names)
+        } else {
+            continue;
+        };
+        let shown = ast.list(shown).iter();
+        let shown = shown.map(|&n| names.id(ast.tokens.lexeme(ast.get(n).token)));
+        combinators.push((is_show, shown.collect()));
+    }
+    let mut scan = Uses::new(ast, offsets, names);
+    for child in ast.children(node) {
+        if ast.is::<Annotation>(child) {
+            scan.visit(child, true);
+        }
+    }
+    let uses = scan.uses;
     Directive {
+        uses,
+        combinators,
         has_prefix: import.is_some_and(|d| ast.get(d).prefix.is_some()),
         kind,
         range: offsets.range(ast, node),
@@ -453,15 +510,7 @@ fn declaration(
         own.push(OPERATORS);
     }
     let names_ = own.into_iter().map(|n| names.id(n)).collect();
-    let mut scan = Uses {
-        ast,
-        offsets,
-        names,
-        uses: Vec::new(),
-        has_const_constructor: false,
-        has_constants: false,
-        bodies: Vec::new(),
-    };
+    let mut scan = Uses::new(ast, offsets, names);
     scan.visit(node, false);
     let Uses {
         mut uses,
@@ -506,7 +555,19 @@ struct Uses<'a> {
     bodies: Vec<(u32, u32)>,
 }
 
-impl Uses<'_> {
+impl<'a> Uses<'a> {
+    fn new(ast: &'a Ast, offsets: &'a Offsets, names: &'a mut Names) -> Uses<'a> {
+        Uses {
+            ast,
+            offsets,
+            names,
+            uses: Vec::new(),
+            has_const_constructor: false,
+            has_constants: false,
+            bodies: Vec::new(),
+        }
+    }
+
     /// [in_value]: inside of the value of a variable or a constant. The type
     /// can come from a function body there.
     fn visit(&mut self, node: NodeId, in_value: bool) {
@@ -518,8 +579,15 @@ impl Uses<'_> {
             self.bodies.push(self.offsets.range(ast, node));
             return;
         }
+        // Only constants depend on what a factory redirects to. It is often a
+        // generated class.
+        let mut target = None;
         if let Some(c) = ast.cast::<ConstructorDeclaration>(node) {
-            self.has_const_constructor |= ast.get(c).const_keyword.is_some();
+            let c = ast.get(c);
+            self.has_const_constructor |= c.const_keyword.is_some();
+            if c.const_keyword.is_none() {
+                target = c.redirected_constructor.map(NodeId::from);
+            }
         } else if let Some(v) = ast.cast::<VariableDeclarationList>(node) {
             self.has_constants |= dartr_link::ast_util::variable_list_is_const(ast, v);
         } else if ast.is::<ClassTypeAlias>(node) {
@@ -534,6 +602,7 @@ impl Uses<'_> {
         let declared = declared_name(ast, node);
         for child in ast.child_entities(node) {
             match child {
+                Entity::Node(child) if Some(child) == target => {}
                 Entity::Node(child) => self.visit(child, in_value),
                 Entity::Token(token) => {
                     let name = ast.tokens.lexeme(token);
@@ -628,6 +697,12 @@ impl Index {
                 files.write_u32(d.range.0);
                 files.write_u32(d.range.1);
                 list(&mut files, &d.uris);
+                list(&mut files, &d.uses);
+                files.write_u32(d.combinators.len() as u32);
+                for (is_show, names) in &d.combinators {
+                    files.write_bool(*is_show);
+                    list(&mut files, names);
+                }
             }
             files.write_u32(entry.file.declarations.len() as u32);
             for d in &entry.file.declarations {
@@ -682,6 +757,10 @@ fn decode(bytes: &[u8]) -> Option<Index> {
                 has_prefix: input.read_bool()?,
                 range: (input.read_u32()?, input.read_u32()?),
                 uris: input.read_u32_vec()?,
+                uses: input.read_u32_vec()?,
+                combinators: (0..input.read_u32()?)
+                    .map(|_| Some((input.read_bool()?, input.read_u32_vec()?)))
+                    .collect::<Option<_>>()?,
             });
         }
         for _ in 0..input.read_u32()? {
@@ -788,8 +867,13 @@ mod tests {
     }
 
     #[test]
+    fn targets_of_factories_do_not_count() {
+        assert_eq!(one("class A { factory A(B b) = C.d; }").1, "A B");
+    }
+
+    #[test]
     fn every_identifier_counts() {
-        assert_eq!(one("class A { factory A() = B.c; }").1, "A B c");
+        assert_eq!(one("class A { const factory A() = B.c; }").1, "A B c");
         assert_eq!(one("class A { p.B? b; }").1, "B p");
         assert_eq!(
             one("class A<T extends B> { A(this.c, {super.d, E? e}); }").1,

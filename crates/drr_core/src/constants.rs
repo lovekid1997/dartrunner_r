@@ -13,14 +13,14 @@ use dartr_ast::{
 use dartr_constant::{Constant, DartObjectImpl, DeclaredVariables, InstanceState};
 use dartr_element::{
     ConstructorElement, Ctx, EId, ElemRef, ElementId, FId, InterfaceElement, LibraryElement,
-    LibraryFragment, TypeProvider, WorldSnapshot,
+    LibraryFragment, TypeId, TypeKind, TypeProvider, WorldSnapshot,
 };
 use dartr_resolver::constant::evaluation::{
     ConstantEvaluationEngine, ExternalUnits, NodeRef, UnitHandle,
 };
 use dartr_resolver::library_analyzer::{ExternalUnitCache, ResolvedUnit};
 use dartr_resolver::options::AnalysisOptions;
-use dartr_typesystem::TypeExt;
+use dartr_typesystem::{TypeExt, TypeSystem};
 
 use crate::element::{all_supertypes, interface_of, is_named};
 
@@ -92,6 +92,32 @@ impl<'a> Constants<'a> {
         nodes.into_iter().map(source).collect()
     }
 
+    /// `computeConstantValue()` of a variable or of the default value of a
+    /// parameter.
+    pub fn value_of(&self, element: ElementId) -> Option<Value> {
+        self.engine.compute_constant_value_of(element)
+    }
+
+    /// The code of that value.
+    pub fn source_of(&self, element: ElementId) -> Option<Source<'a>> {
+        let node = self.engine.constant_initializer(element)?;
+        let unit = self.engine.unit(node.unit);
+        let node = node.node;
+        Some(Source { unit, node }.at(node))
+    }
+
+    /// The values and the code of the annotations at [nodes] in the first unit
+    /// that the engine was made with.
+    pub(crate) fn annotations_at(&self, nodes: &[NodeId]) -> Vec<(Option<Value>, Source<'a>)> {
+        let unit = 0;
+        let annotation = |&node: &NodeId| {
+            let value = (self.engine).compute_annotation_constant_value(NodeRef { unit, node });
+            let unit = self.engine.unit(unit);
+            (value, Source { unit, node })
+        };
+        nodes.iter().map(annotation).collect()
+    }
+
     fn value(&self, node: NodeRef, element: ElementId) -> Result<Value> {
         self.engine
             .compute_annotation_constant_value(node)
@@ -112,6 +138,14 @@ pub struct Source<'a> {
 }
 
 impl Source<'_> {
+    pub fn ast(&self) -> &Ast {
+        &self.unit.ast
+    }
+
+    pub fn node(&self) -> NodeId {
+        self.node
+    }
+
     fn at(&self, node: NodeId) -> Self {
         let mut node = node;
         while let Some(p) = self.unit.ast.cast::<ParenthesizedExpression>(node) {
@@ -145,11 +179,28 @@ impl Source<'_> {
     /// The values of a map literal. `None` for other code, and when the literal
     /// has something else than entries.
     pub fn map_values(&self) -> Option<Vec<Self>> {
+        let entries = self.map_entries()?.into_iter();
+        Some(entries.map(|(_, value)| value).collect())
+    }
+
+    /// The keys and values of a map literal. `None` as for [Source::map_values].
+    pub fn map_entries(&self) -> Option<Vec<(Self, Self)>> {
+        let ast = &self.unit.ast;
+        let literal = ast.cast::<SetOrMapLiteral>(self.node)?;
+        let entry = |e: &Id<_>| {
+            let entry = &ast[ast.cast::<MapLiteralEntry>(*e)?];
+            Some((self.at(entry.key.raw()), self.at(entry.value.raw())))
+        };
+        ast.list(ast[literal].elements).iter().map(entry).collect()
+    }
+
+    /// The elements of a set literal. `None` as for [Source::map_values].
+    pub fn set_values(&self) -> Option<Vec<Self>> {
         let ast = &self.unit.ast;
         let literal = ast.cast::<SetOrMapLiteral>(self.node)?;
         let elements = ast.list(ast[literal].elements).iter();
         elements
-            .map(|e| Some(self.at(ast[ast.cast::<MapLiteralEntry>(*e)?].value.raw())))
+            .map(|e| ast.cast::<Expression>(*e).map(|e| self.at(e.raw())))
             .collect()
     }
 
@@ -217,7 +268,11 @@ impl<'w> Units<'w> {
                     let parameters = &ctx.get(c).formal_params;
                     let is_named = |p: ElementId| ctx.element_name(p) == Some(name.as_str());
                     parameters.iter().map(|p| p.raw()).find(|&p| is_named(p))
-                })?;
+                });
+            // The original ignores an argument that does not exist.
+            let Some(parameter) = parameter else {
+                continue;
+            };
             unit.tables
                 .param_element
                 .insert(value, ElemRef::Base(parameter));
@@ -289,6 +344,29 @@ impl ExternalUnits for Units<'_> {
     fn set_constructor_evaluated(&self, constructor: ElementId) {
         self.cache.set_constructor_evaluated(constructor);
     }
+}
+
+/// `toTypeValue()` of analyzer 5 and 6: the arguments of a generic class without
+/// type arguments are `dynamic`, not the bounds. dartr does not keep whether
+/// there were arguments, so those that equal the bounds count as none.
+pub fn type_value(ctx: &Ctx<'_>, value: &Value) -> Option<TypeId> {
+    let ty = value.to_type_value()?;
+    let TypeKind::Interface {
+        element,
+        nullability,
+        alias: None,
+        ..
+    } = *ctx.ty(ty)
+    else {
+        return Some(ty);
+    };
+    let arguments = ctx.type_arguments(ty).len();
+    let raw = TypeSystem::new(*ctx).instantiate_interface_to_bounds(element, nullability);
+    if arguments == 0 || raw != ty {
+        return Some(ty);
+    }
+    let arguments = vec![TypeId::DYNAMIC; arguments];
+    Some(ctx.instantiate_interface(element, &arguments, nullability))
 }
 
 /// The class of [value].

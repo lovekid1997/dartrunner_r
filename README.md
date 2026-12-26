@@ -13,6 +13,9 @@ it. Tested on **macOS on Apple silicon** and
 | retrofit_generator | 4.2.0 to 9.1.5 |
 | envied_generator | 0.3.0+1 to 1.1.1 |
 | json_serializable | 6.5.4 to 6.9.0 |
+| riverpod_generator | 2.3.0 to 2.6.3 |
+| mockito | 5.3.2 to 5.4.4 |
+| injectable_generator | 2.2.0 to 2.6.2 |
 
 Not every version number in a range was released or is ported.
 [docs/SUPPORT.md](docs/SUPPORT.md) has the exact lists. Newer generators, such
@@ -27,7 +30,8 @@ each message means, and what to check first.
 
 ## Benchmark
 
-Two generated sample packages that use all four generators, on an Apple M1 Pro
+Two generated sample packages that use freezed, retrofit, envied and
+json_serializable, on an Apple M1 Pro
 with 16 GB RAM and Dart 3.5.4. Median of 3 runs.
 
 | | build_runner 2.4 | drr 0.3.1 | |
@@ -80,7 +84,7 @@ Run `dart pub get` or `flutter pub get` first.
 The output:
 
 ```
-drr 0.3.4 · my_app
+drr 0.4.0 · my_app
 freezed 2.5.2 · json_serializable 6.8.0
 
   ✓ Read       145 files        12 ms
@@ -102,12 +106,12 @@ prints the files and the last line. Colors are off without a terminal and with
 With the pub.dev package `dartrunner_r`:
 
 1. Remove `build_runner` from `dev_dependencies` and add `dartrunner_r`.
-2. Keep `freezed`, `retrofit_generator`, `envied_generator` and
-   `json_serializable`. Their locked versions select the output.
+2. Keep the packages of the generators, such as `freezed`. Their locked versions
+   select the output.
 3. Run `dart run dartrunner_r build`.
 
 Keep `build_runner` if the project also needs other generators, such as
-mockito, riverpod or injectable.
+auto_route_generator or drift_dev.
 
 Run `drr check` before and after you remove `build_runner`: the files must be
 the same. If only `.g.dart` files of retrofit_generator differ after it, see
@@ -143,8 +147,8 @@ Error messages name the field but never show a value.
 1. `drr_core` reads `pubspec.lock` and `build.yaml`, and links the libraries
    with [dartr](https://github.com/orestesgaolin/dartr), a Rust port of the
    Dart analyzer. Only declarations are linked, not function bodies.
-2. `drr_freezed`, `drr_retrofit`, `drr_envied` and `drr_json` read the
-   annotated classes and write the code.
+2. One crate for each generator, such as `drr_freezed`, reads the annotated
+   classes and writes the code.
 3. The result is formatted in the style of dart_style 2.
 
 dartr describes itself as an experiment. It is pinned to one commit.
@@ -170,7 +174,7 @@ cd fixtures/freezed_2_5   # or another fixture
 DRR_FIXTURE_VAR='from the system' dart run build_runner build --delete-conflicting-outputs
 ```
 
-[example/stress](example/stress) is a large package that uses every generator,
+[example/stress](example/stress) is a large package that uses four generators,
 with a benchmark against `build_runner`.
 
 ## Releases

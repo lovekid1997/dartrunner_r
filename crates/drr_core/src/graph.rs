@@ -16,9 +16,48 @@ use dartr_driver::uri::Uri;
 use dartr_project::fs as project_fs;
 use rayon::prelude::*;
 
-use crate::index::{DirectiveKind, File, Index, Name};
+use crate::generator::SHARED_EXTENSION;
+use crate::index::{Directive, DirectiveKind, File, Index, Name};
 
 type Declaration = (usize, usize);
+
+/// Which libraries export an element, for one library.
+pub struct Exporters<'g> {
+    graph: &'g Graph,
+    index: &'g Index,
+    places: Vec<Option<usize>>,
+}
+
+impl<'g> Exporters<'g> {
+    pub(crate) fn new(graph: &'g Graph, index: &'g Index, path: &str) -> Exporters<'g> {
+        Exporters {
+            graph,
+            index,
+            places: graph.order(path),
+        }
+    }
+
+    /// The URIs of the libraries that export the element [name] of [declaring]
+    /// (paths, or URIs of the SDK), in the order of `Resolver.libraries`.
+    /// Libraries of the SDK are not in the result.
+    pub fn of(&self, declaring: &[&str], name: &str) -> Vec<&'g str> {
+        let nodes = &self.graph.nodes;
+        let Some(name) = self.index.known(name) else {
+            return Vec::new();
+        };
+        let node = |&d: &&str| match self.graph.by_path.get(d) {
+            Some(&n) => Some(n),
+            None => nodes.iter().position(|n| n.file.is_none() && n.uri == *d),
+        };
+        let declaring = declaring.iter().filter_map(node).collect();
+        let mut out: Vec<(usize, &str)> = (self.graph.exporting(declaring, name).into_iter())
+            .filter(|&n| nodes[n].file.is_some())
+            .filter_map(|n| Some((self.places[n]?, nodes[n].uri.as_str())))
+            .collect();
+        out.sort_unstable();
+        out.into_iter().map(|(_, uri)| uri).collect()
+    }
+}
 
 /// Adds spaces in place of [text]: what follows keeps its offset, which the
 /// parser counts in UTF-16.
@@ -37,6 +76,7 @@ fn changed<T>(path: &str) -> Result<T> {
 
 struct Node {
     path: String,
+    uri: String,
     /// `None` for a library of the SDK. These are always complete.
     file: Option<Arc<File>>,
     /// The targets of the URIs of each directive.
@@ -55,6 +95,8 @@ pub struct Graph {
     /// The declarations with a name.
     by_name: Vec<Vec<Declaration>>,
     looked_up: Vec<Name>,
+    /// The `.g.dart` files.
+    shared: Vec<usize>,
     exports: Hash128,
 }
 
@@ -71,6 +113,29 @@ struct Closure {
     /// The files of the libraries.
     own: Vec<usize>,
     declarations: Vec<Declaration>,
+    /// For each name, whether something in the result uses it.
+    seen: Vec<bool>,
+    /// For each file, whether all of its constants are in the result.
+    with_constants: Vec<bool>,
+}
+
+/// What a library reaches, to know if a new file can change its output.
+pub struct Reach {
+    /// The names that it uses, as bits.
+    names: Vec<u64>,
+    /// The `.g.dart` files with all of their constants.
+    files: Vec<String>,
+}
+
+impl Reach {
+    pub fn has_name(&self, name: Name) -> bool {
+        let word = self.names.get(name as usize / 64);
+        word.is_some_and(|w| w >> (name % 64) & 1 == 1)
+    }
+
+    pub fn has_file(&self, path: &str) -> bool {
+        self.files.iter().any(|f| f == path)
+    }
 }
 
 impl Graph {
@@ -83,6 +148,7 @@ impl Graph {
             by_path: HashMap::new(),
             by_name: Vec::new(),
             looked_up,
+            shared: Vec::new(),
             exports: [0; 16],
         };
         let mut ids: Vec<FileId> = Vec::new();
@@ -116,6 +182,7 @@ impl Graph {
 
     fn node(&mut self, id: FileId, fs: &FileSystemState, ids: &mut Vec<FileId>) -> usize {
         let path = fs.file(id).path.to_string();
+        let uri = fs.file(id).uri.to_string();
         if let Some(&n) = self.by_path.get(&path) {
             return n;
         }
@@ -123,6 +190,7 @@ impl Graph {
         self.by_path.insert(path.clone(), self.nodes.len());
         self.nodes.push(Node {
             path,
+            uri,
             file: None,
             targets: Vec::new(),
             part_of: Vec::new(),
@@ -170,6 +238,8 @@ impl Graph {
 
     fn finish(&mut self, index: &Index) {
         self.by_name = vec![Vec::new(); index.strings.len()];
+        let is_shared = |n: &usize| self.nodes[*n].path.ends_with(SHARED_EXTENSION);
+        self.shared = (0..self.nodes.len()).filter(is_shared).collect();
         let mut exporting = Vec::new();
         for (n, node) in self.nodes.iter().enumerate() {
             let Some(file) = &node.file else {
@@ -255,11 +325,10 @@ impl Graph {
         let mut names = self.looked_up.clone();
         for &n in &own {
             let file = self.nodes[n].file.as_ref();
-            names.extend(
-                file.iter()
-                    .flat_map(|f| &f.declarations)
-                    .flat_map(|d| &d.uses),
-            );
+            let declarations = file.iter().flat_map(|f| &f.declarations);
+            names.extend(declarations.flat_map(|d| &d.uses));
+            let directives = file.iter().flat_map(|f| &f.directives);
+            names.extend(directives.flat_map(|d| &d.uses));
         }
         let mut seen = vec![false; self.by_name.len()];
         let mut kept: Vec<Vec<bool>> = vec![Vec::new(); self.nodes.len()];
@@ -304,12 +373,17 @@ impl Graph {
             }
         }
         declarations.sort_unstable();
-        Closure { own, declarations }
+        Closure {
+            own,
+            declarations,
+            seen,
+            with_constants,
+        }
     }
 
     /// Changes when anything changes that the code of the library at [path]
-    /// can depend on.
-    pub fn key(&self, path: &str) -> Hash128 {
+    /// can depend on. Also gives what it reaches.
+    pub fn key(&self, path: &str) -> (Hash128, Reach) {
         let closure = self.closure(&[path]);
         let mut out = ByteWriter::new();
         out.write_hash128(&self.exports);
@@ -342,7 +416,15 @@ impl Graph {
                 out.write_hash128(&file.declarations[d].hash);
             }
         }
-        content_hash_bytes(out.as_slice())
+        let word = |bits: &[bool]| {
+            let bits = bits.iter().enumerate();
+            bits.fold(0, |word, (i, &bit)| word | u64::from(bit) << i)
+        };
+        let names = closure.seen.chunks(64).map(word).collect();
+        let with_constants = &closure.with_constants;
+        let constants = (self.shared.iter().copied()).filter(|&n| with_constants[n]);
+        let files = constants.map(|n| self.nodes[n].path.clone()).collect();
+        (content_hash_bytes(out.as_slice()), Reach { names, files })
     }
 
     pub fn file_count(&self) -> usize {
@@ -391,6 +473,76 @@ impl Graph {
             }
         }
         None
+    }
+
+    /// The place of each library in `Resolver.libraries` of build_resolvers for
+    /// the library at [path]: breadth-first, for each one its imports and then
+    /// its exports.
+    fn order(&self, path: &str) -> Vec<Option<usize>> {
+        let mut places = vec![None; self.nodes.len()];
+        let mut found = vec![self.by_path[path]];
+        places[found[0]] = Some(0);
+        let mut next = 0;
+        while next < found.len() {
+            let node = &self.nodes[found[next]];
+            next += 1;
+            let directives = node.file.iter().flat_map(|f| &f.directives);
+            for kind in [DirectiveKind::Import, DirectiveKind::Export] {
+                let directives = directives.clone().zip(&node.targets);
+                // Without `-D`, the first URI counts.
+                let targets = directives.filter_map(|(d, targets)| {
+                    (d.kind == kind).then(|| targets.first().copied()).flatten()
+                });
+                for target in targets {
+                    if places[target].is_none() {
+                        places[target] = Some(found.len());
+                        found.push(target);
+                    }
+                }
+            }
+        }
+        places
+    }
+
+    /// The libraries whose export namespace has [name] from one of [declaring].
+    fn exporting(&self, declaring: Vec<usize>, name: Name) -> Vec<usize> {
+        let mut out = declaring;
+        let mut next = 0;
+        while next < out.len() {
+            let n = out[next];
+            next += 1;
+            for &by in &self.nodes[n].exported_by {
+                if out.contains(&by) {
+                    continue;
+                }
+                let file = self.nodes[by].file.as_ref().expect("a file");
+                let shows = |(directive, targets): (&Directive, &Vec<usize>)| {
+                    directive.kind == DirectiveKind::Export
+                        && targets.first() == Some(&n)
+                        && (directive.combinators.iter())
+                            .all(|(s, names)| *s == names.contains(&name))
+                };
+                // Its own declaration hides an exported one.
+                let declares = |&n: &usize| {
+                    let file = self.nodes[n].file.iter();
+                    { file }.any(|f| {
+                        f.declarations
+                            .iter()
+                            .any(|d| d.names.first() == Some(&name))
+                    })
+                };
+                if file
+                    .directives
+                    .iter()
+                    .zip(&self.nodes[by].targets)
+                    .any(shows)
+                    && !self.library(by).iter().any(declares)
+                {
+                    out.push(by);
+                }
+            }
+        }
+        out
     }
 
     /// Whether the files of the library still are as they were indexed.

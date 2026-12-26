@@ -17,7 +17,7 @@ use drr_core::constants::Constants;
 use drr_core::element::annotated_classes;
 use drr_core::generator::{Generator, Input, Kind};
 use drr_core::output;
-use drr_core::package::{BuilderConfig, Package, Toolchain};
+use drr_core::package::{BuilderConfig, Package};
 use serde_yaml_ng::{Mapping, Value};
 
 /// The behaviors of `package:retrofit_generator`, each named after the first
@@ -160,7 +160,10 @@ impl Config {
                 }
                 // The generator reads this option but does not use it.
                 Some("auto_cast_response") => {}
-                _ => bail!("build.yaml: unknown option of retrofit_generator: {key:?}"),
+                _ => bail!(
+                    "build.yaml: unknown option of retrofit_generator: `{}`",
+                    drr_core::package::option_name(key)
+                ),
             }
         }
         Ok(config)
@@ -201,10 +204,6 @@ impl Generator for Retrofit {
 
     fn annotations(&self) -> &'static [&'static str] {
         &["RestApi("]
-    }
-
-    fn sees_freezed(&self, toolchain: Toolchain) -> bool {
-        toolchain.freezed_runs_first
     }
 
     fn generate(&self, input: &Input<'_, '_>) -> Result<Option<String>> {

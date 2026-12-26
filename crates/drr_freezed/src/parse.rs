@@ -3,6 +3,7 @@
 //! `lib/src/ast.dart` and `parseTypeSource` of
 //! `lib/src/templates/concrete_template.dart`.
 
+use std::collections::HashSet;
 use std::sync::{Arc, LazyLock};
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -13,8 +14,8 @@ use dartr_ast::{
 };
 use dartr_ast_builder::ParsedUnit;
 use dartr_element::{
-    ClassElement, Ctx, EId, ElementId, FormalParameterElement, InterfaceElement, LibraryElement,
-    TypeId, TypeKind, type_parameter_display_string,
+    ClassElement, Ctx, DirectiveUri, EId, ElementId, FormalParameterElement, InterfaceElement,
+    LibraryElement, TypeId, TypeKind, type_parameter_display_string,
 };
 use dartr_link::dump;
 use dartr_resolver::element_metadata::{AnnotationRef, element_annotations, flags};
@@ -106,6 +107,9 @@ impl<'c, 'a, 'e> Parser<'c, 'a, 'e> {
         let has_class = !self.ctx.get(library).classes.is_empty();
         if self.defaults.version >= Version::V2_5_0 && !has_class {
             return Ok(());
+        }
+        if self.defaults.version < Version::V2_4_4 {
+            check_annotations(self.constants, library, &["Freezed"])?;
         }
         for element in top_level_elements(self.ctx, library) {
             let is_class = element.cast::<ClassElement>().is_some()
@@ -620,7 +624,14 @@ impl<'c, 'a, 'e> Parser<'c, 'a, 'e> {
         } else {
             (&OLD_SIMPLE, &OLD_GENERIC)
         };
-        let text = self.with_dynamic(display(ctx, ty));
+        let mut text = self.with_dynamic(display(ctx, ty));
+        if !self.defaults.knows_extension_types
+            && text.contains("InvalidType")
+            && self.names_extension_type(before)
+        {
+            // Older analyzers read something else, of type `dynamic`.
+            text = text.replace("InvalidType", "dynamic");
+        }
         let looks_invalid = version >= Version::V2_3_5 && text.contains("InvalidType");
         if text.contains("dynamic") || looks_invalid {
             if is_dynamic(ctx, ty) {
@@ -631,6 +642,47 @@ impl<'c, 'a, 'e> Parser<'c, 'a, 'e> {
             }
         }
         Some(self.type_string(ty))
+    }
+
+    /// Whether an import has an extension type that the last line of [before]
+    /// names. The code of the import is needed: without the language version,
+    /// it is a syntax error.
+    fn names_extension_type(&self, before: &str) -> bool {
+        static DECLARED: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new(r"(?m)^\s*extension\s+type\s+(?:const\s+)?([\w$]+)").expect("valid regex")
+        });
+        let ctx = self.ctx;
+        let library_of = |uri: &DirectiveUri| match uri {
+            DirectiveUri::Library { library, .. } => Some(*library),
+            _ => None,
+        };
+        let fragment =
+            |library: EId<LibraryElement>| ctx.fragment(ctx.get(library).first_fragment());
+        let line = before.trim_end().lines().last().unwrap_or_default();
+        let is_word = |c: char| c.is_alphanumeric() || c == '_' || c == '$';
+        let words: Vec<&str> = line.split(|c| !is_word(c)).collect();
+        self.constants.reads_more();
+        let imports = &fragment(self.library.element).library_imports;
+        let mut todo: Vec<_> = (imports.iter())
+            .filter_map(|i| library_of(&i.directive.uri))
+            .collect();
+        let mut seen = HashSet::new();
+        while let Some(library) = todo.pop() {
+            if !seen.insert(library) || dump::library_uri(ctx, library).starts_with("dart:") {
+                continue;
+            }
+            let fragment = fragment(library);
+            let code = std::fs::read_to_string(&*fragment.source.path).unwrap_or_default();
+            if DECLARED
+                .captures_iter(&code)
+                .any(|c| words.contains(&c.get(1).map_or("", |n| n.as_str())))
+            {
+                return true;
+            }
+            let exports = fragment.library_exports.iter();
+            todo.extend(exports.filter_map(|e| library_of(&e.directive.uri)));
+        }
+        false
     }
 
     fn type_string(&self, ty: TypeId) -> String {

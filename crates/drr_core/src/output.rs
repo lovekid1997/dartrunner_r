@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use anyhow::{Context, Result, anyhow, bail};
 use dartr_format::{DartFormatter, FormatError, Version};
@@ -80,7 +81,8 @@ impl Combining {
                 }
                 (Some("include_part_name" | "preamble" | "ignore_for_file"), Value::Null) => {}
                 _ => bail!(
-                    "build.yaml: this option of source_gen:combining_builder is not supported: {key:?}"
+                    "build.yaml: this option of source_gen:combining_builder is not supported: `{}`",
+                    crate::package::option_name(key)
                 ),
             }
         }
@@ -155,6 +157,11 @@ fn line_at(source: &str, offset: usize) -> Option<String> {
     None
 }
 
+fn next_id() -> usize {
+    static LAST: AtomicUsize = AtomicUsize::new(0);
+    LAST.fetch_add(1, Ordering::Relaxed)
+}
+
 /// Writes [content] unless the file already has it. Readers never see a
 /// partial file. Returns whether the file changed.
 pub fn write_if_changed(path: &Path, content: &str) -> Result<bool> {
@@ -167,9 +174,22 @@ pub fn write_if_changed(path: &Path, content: &str) -> Result<bool> {
         .file_name()
         .context("output has no name")?
         .to_string_lossy();
-    let temporary = folder.join(format!(".{name}.{}.tmp", std::process::id()));
-    fs::write(&temporary, content)
-        .and_then(|()| fs::rename(&temporary, path))
-        .with_context(|| format!("cannot write {}", path.display()))?;
+    // Whole or not at all, and without a file in `lib/` when the run is killed.
+    let tools = folder.ancestors().map(|f| f.join(".dart_tool"));
+    let tools = tools.into_iter().find(|f| f.is_dir());
+    let temporary = format!(".{name}.{}.{}.tmp", std::process::id(), next_id());
+    let write = |folder: &Path| {
+        let temporary = folder.join(&temporary);
+        let result = fs::write(&temporary, content).and_then(|()| fs::rename(&temporary, path));
+        if result.is_err() {
+            let _ = fs::remove_file(&temporary);
+        }
+        result
+    };
+    // `.dart_tool` can be on another disk.
+    let is_done = tools.is_some_and(|f| write(&f).is_ok());
+    if !is_done {
+        write(folder).with_context(|| format!("cannot write {}", path.display()))?;
+    }
     Ok(true)
 }

@@ -1,5 +1,6 @@
 //! Behavior of the Dart core libraries that the generator depends on.
 
+use drr_core::emit::double;
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -56,7 +57,7 @@ pub fn parse_double(text: &str) -> Option<String> {
         text if text.ends_with("Infinity") => return Some(number),
         _ => trim(text).parse().ok()?,
     };
-    Some(double_to_string(value))
+    Some(double(value))
 }
 
 /// `num.tryParse(text)?.toString()`.
@@ -79,28 +80,7 @@ pub fn parse_num(text: &str) -> Option<String> {
     if !DOUBLE.is_match(text) {
         return None;
     }
-    text.parse().ok().map(double_to_string)
-}
-
-/// `double.toString`.
-pub fn double_to_string(value: f64) -> String {
-    if value.is_nan() {
-        return "NaN".to_owned();
-    }
-    let sign = if value.is_sign_negative() { "-" } else { "" };
-    let value = value.abs();
-    if value.is_infinite() {
-        return format!("{sign}Infinity");
-    }
-    if value != 0.0 && !(1e-6..1e21).contains(&value) {
-        let text = format!("{value:e}");
-        let (digits, exponent) = text.split_once('e').unwrap_or((&text, "0"));
-        let plus = if exponent.starts_with('-') { "" } else { "+" };
-        return format!("{sign}{digits}e{plus}{exponent}");
-    }
-    let text = format!("{value}");
-    let zero = if text.contains('.') { "" } else { ".0" };
-    format!("{sign}{text}{zero}")
+    text.parse().ok().map(double)
 }
 
 /// Whether `Uri.tryParse` certainly accepts [text]. `false` means that this

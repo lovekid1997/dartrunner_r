@@ -142,6 +142,17 @@ configuration of the package changed during the run.
 
 The index of names is reused for a file only when A3 says that it is unchanged.
 
+## Generators that need the whole package
+
+The config file of injectable depends on the services of all libraries. `drr`
+saves one result for each library, with the rules above: its services, and for
+each type the element and not the import. The config file itself is made anew in
+each run, from these results.
+
+An import is the first library in the order of the whole program that exports
+the element. A slice does not have that order, so it comes from the directives
+of all files, which the index always has.
+
 ## Mistakes that were found
 
 Earlier versions of this proof were wrong in six places. They missed that an

@@ -7,14 +7,18 @@ use anyhow::Result;
 use dartr_element::Ctx;
 
 use crate::constants::Constants;
-use crate::package::{BuilderConfig, Toolchain};
+use crate::graph::Exporters;
+use crate::package::BuilderConfig;
+use crate::run::Output;
 use crate::session::{Library, Session};
 
 /// What a builder writes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
-    /// A whole file with this extension (`PartBuilder`).
+    /// A whole file with this extension, which is a part (`PartBuilder`).
     File(&'static str),
+    /// A file with this extension that is a library.
+    Library(&'static str),
     /// A section of the `.g.dart` file with this part id
     /// (`SharedPartBuilder`). Sections are ordered by id.
     Shared(&'static str),
@@ -26,7 +30,7 @@ pub const SHARED_EXTENSION: &str = ".g.dart";
 impl Kind {
     pub fn extension(self) -> &'static str {
         match self {
-            Kind::File(extension) => extension,
+            Kind::File(extension) | Kind::Library(extension) => extension,
             Kind::Shared(_) => SHARED_EXTENSION,
         }
     }
@@ -41,6 +45,8 @@ pub struct Input<'i, 'c> {
     pub part_of: &'i str,
     /// The package folder.
     pub root: &'i Path,
+    /// The name of the package.
+    pub package: &'i str,
     /// The present content of the output.
     pub existing: Option<&'i str>,
     pub(crate) reads_more: &'i Cell<bool>,
@@ -72,17 +78,66 @@ impl Input<'_, '_> {
     }
 }
 
+/// What [Generator::generate] gave for each library, by path relative to the
+/// package.
+pub struct Collection<'c> {
+    pub texts: Vec<(String, Result<Option<String>>)>,
+    /// Which libraries export an element, for one of these libraries.
+    /// The present content of an output.
+    pub existing: &'c dyn Fn(&str) -> Option<String>,
+    pub exporters: &'c dyn Fn(&str) -> Exporters<'c>,
+}
+
+#[derive(Default)]
+pub struct Collected {
+    pub outputs: Vec<Output>,
+    pub warnings: Vec<String>,
+}
+
 pub trait Generator: Sync {
     fn builder(&self) -> &BuilderConfig;
 
     fn kind(&self) -> Kind;
 
-    /// The usual annotations on classes, only to find files without a `part`
-    /// directive.
+    /// The usual annotations on classes, to find files without a `part`
+    /// directive. For [Kind::Library], a file must have one of these texts.
     fn annotations(&self) -> &'static [&'static str];
 
-    /// Whether the generator runs after freezed, and so sees its output.
-    fn sees_freezed(&self, toolchain: Toolchain) -> bool;
+    /// Whether the library at [file] can have an output.
+    fn has_output(&self, _file: &str) -> bool {
+        true
+    }
+
+    /// The path of the output for the library at [file], both relative to the
+    /// package.
+    fn output(&self, file: &str) -> String {
+        let base = file.strip_suffix(".dart").unwrap_or(file);
+        format!("{base}{}", self.kind().extension())
+    }
+
+    /// Gets the text of all Dart files of the package, before
+    /// [may_have_output](Generator::may_have_output).
+    fn see_all(&self, _texts: &[&str]) {}
+
+    /// For [Kind::Library]: whether a file with this [text] can be an input.
+    fn may_have_output(&self, _file: &str, text: &str) -> bool {
+        self.annotations().iter().any(|a| text.contains(a))
+    }
+
+    /// All outputs that a build of the library at [file] could write.
+    fn outputs(&self, file: &str) -> Vec<String> {
+        vec![self.output(file)]
+    }
+
+    /// Whether [generate](Generator::generate) only gives a text for
+    /// [collect](Generator::collect), which needs those of all libraries.
+    fn collects(&self) -> bool {
+        false
+    }
+
+    fn collect(&self, _collection: &Collection<'_>) -> Collected {
+        Collected::default()
+    }
 
     /// The content of the file or of the shared part, `None` when [input]
     /// has nothing to generate for.

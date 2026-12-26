@@ -24,7 +24,7 @@ use dartr_typesystem::TypeExt;
 use drr_core::constants::{Constants, peek, peek_string};
 use drr_core::generator::{Generator, Input, Kind};
 use drr_core::output;
-use drr_core::package::{BuilderConfig, Package, Toolchain};
+use drr_core::package::{BuilderConfig, Package};
 
 use crate::config::ClassConfig;
 
@@ -86,10 +86,6 @@ impl Generator for JsonSerializable {
 
     fn annotations(&self) -> &'static [&'static str] {
         &["JsonSerializable("]
-    }
-
-    fn sees_freezed(&self, _: Toolchain) -> bool {
-        true
     }
 
     fn generate(&self, input: &Input<'_, '_>) -> Result<Option<String>> {

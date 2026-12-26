@@ -1,13 +1,17 @@
 //! Questions about elements and types that several generators ask.
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
+use dartr_ast::to_source::to_source;
 use dartr_element::{
-    Ctx, DisplayOptions, EId, ElementId, InterfaceElement, LibraryElement, MixinElement,
-    Nullability, PropertyAccessorElement, Tag, TypeId, TypeKind, type_display_string_with,
+    Ctx, DisplayOptions, EId, ElementId, FormalParameterElement, InterfaceElement, LibraryElement,
+    MixinElement, Nullability, PropertyAccessorElement, Tag, TypeId, TypeKind,
+    type_display_string_with,
 };
-use dartr_link::dump;
-use dartr_resolver::element_metadata::{AnnotationRef, element_annotations};
+use dartr_link::{dump, outline};
+use dartr_resolver::element_metadata::{AnnotationRef, annotation_element, element_annotations};
 use dartr_typesystem::TypeExt;
+
+use crate::constants::Constants;
 
 /// `getDisplayString(withNullability: true)`.
 pub fn display(ctx: &Ctx<'_>, ty: TypeId) -> String {
@@ -71,6 +75,25 @@ pub fn all_supertypes(ctx: &Ctx<'_>, class: EId<InterfaceElement>) -> Vec<EId<In
         }
     }
     out
+}
+
+/// `accessors` of analyzer 5 and 6: those of fields first, then the declared
+/// ones.
+pub fn accessors(ctx: &Ctx<'_>, class: EId<InterfaceElement>) -> Vec<ElementId> {
+    let data = ctx.interface(class);
+    let (mut implicit, mut declared): (Vec<_>, Vec<_>) = (data.getters.iter().map(|e| e.raw()))
+        .chain(data.setters.iter().map(|e| e.raw()))
+        .partition(|&e| dump::is_origin_variable(ctx, e));
+    let field = |accessor: ElementId| {
+        let name = ctx.element_name(accessor);
+        let mut fields = data.fields.iter();
+        fields.position(|f| ctx.element_name(f.raw()) == name)
+    };
+    // Both are stable: a getter stays before its setter.
+    implicit.sort_by_key(|&e| (field(e), e.tag() == Tag::Setter));
+    declared.sort_by_key(|&e| dump::fragment_offset(ctx, dump::first_fragment(ctx, e)));
+    implicit.append(&mut declared);
+    implicit
 }
 
 pub fn is_dart_core(ctx: &Ctx<'_>, class: EId<InterfaceElement>, name: &str) -> bool {
@@ -144,6 +167,64 @@ pub fn annotated_classes(
     Ok(out)
 }
 
+/// `library.exportNamespace.get(name)`.
+pub fn exported(ctx: &Ctx<'_>, library: EId<LibraryElement>, name: &str) -> Option<ElementId> {
+    let namespace = ctx.get(library).export_namespace.try_get()?;
+    namespace.defined_names.get(&ctx.name(name)).copied()
+}
+
+/// Whether an annotation of something that is not in [top_level_elements] has no
+/// element: of the library, an accessor or a directive. source_gen then fails
+/// for the library.
+pub fn has_unresolved_annotation(ctx: &Ctx<'_>, library: EId<LibraryElement>) -> bool {
+    let data = ctx.get(library);
+    let elements = std::iter::once(library.raw())
+        .chain(data.getters.iter().map(|e| e.raw()))
+        .chain(data.setters.iter().map(|e| e.raw()));
+    let is_unresolved = |e| (element_annotations(ctx, e, None).iter()).any(|a| a.element.is_none());
+    if { elements }.any(is_unresolved) {
+        return true;
+    }
+    let Some(ast) = ctx.store(library.store()).const_ast.try_get() else {
+        return false;
+    };
+    let ast = ast.ast();
+    let fragment = ctx.fragment(data.first_fragment());
+    let imports = fragment.library_imports.iter().map(|d| &d.directive);
+    let exports = fragment.library_exports.iter().map(|d| &d.directive);
+    let annotations = imports.chain(exports).flat_map(|d| &d.metadata.annotations);
+    { annotations }.any(|a| {
+        (ast.cast::<dartr_ast::Annotation>(a.annotation_ast.0))
+            .is_some_and(|node| annotation_element(ctx, ast, node, a.library_fragment).is_none())
+    })
+}
+
+/// Whether an annotation of a declaration of [library] has no value.
+/// `TypeChecker.firstAnnotationOf` then fails, for the whole library. It stops
+/// at the annotation that it looks for: at one of a class in [own].
+pub fn check_annotations(
+    constants: &Constants<'_>,
+    library: EId<LibraryElement>,
+    own: &[&str],
+) -> Result<()> {
+    let ctx = constants.ctx();
+    for element in top_level_elements(&ctx, library) {
+        let annotations = element_annotations(&ctx, element, None);
+        for (i, annotation) in annotations.iter().enumerate() {
+            let class = annotation_class(&ctx, annotation);
+            let class = class.and_then(|c| ctx.element_name(c.raw()));
+            if class.is_some_and(|c| own.contains(&c)) {
+                break;
+            }
+            if annotation.element.is_none() || constants.annotation(element, i).is_err() {
+                let name = ctx.element_name(element).unwrap_or_default();
+                bail!("cannot resolve an annotation of `{name}`");
+            }
+        }
+    }
+    Ok(())
+}
+
 /// The declarations of [library]: classes first, each kind in source order.
 pub fn top_level_elements(ctx: &Ctx<'_>, library: EId<LibraryElement>) -> Vec<ElementId> {
     let data = ctx.get(library);
@@ -156,4 +237,27 @@ pub fn top_level_elements(ctx: &Ctx<'_>, library: EId<LibraryElement>) -> Vec<El
         .chain(data.top_level_functions.iter().map(|e| e.raw()))
         .chain(data.top_level_variables.iter().map(|e| e.raw()))
         .collect()
+}
+
+/// `ParameterElement.defaultValueCode`.
+pub fn default_value_code(
+    ctx: &Ctx<'_>,
+    parameter: EId<FormalParameterElement>,
+) -> Result<Option<String>> {
+    let Some(initializer) = dump::constant_initializer2(ctx, parameter.raw()) else {
+        if parameter.raw().tag() == Tag::SuperFormalParameter
+            && !ctx.get(parameter).kind.is_required()
+            && let Some(inherited) = outline::super_constructor_parameter(ctx, parameter)
+        {
+            return default_value_code(ctx, inherited);
+        }
+        return Ok(None);
+    };
+    let ast = ctx
+        .store(initializer.fragment.store())
+        .const_ast
+        .try_get()
+        .context("a default value has no syntax tree")?
+        .ast();
+    Ok(Some(to_source(ast, initializer.expression.0)))
 }

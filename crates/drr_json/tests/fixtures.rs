@@ -249,3 +249,30 @@ fn records_are_new_in_6_7() {
         ],
     );
 }
+
+/// source_gen fails when a declaration has an annotation without a value.
+#[test]
+fn unresolved_annotations() {
+    let folder = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("unresolved");
+    drr_testing::empty_copy("json_6_9", &folder);
+    let others = [
+        ("@nope\nclass Other {}", true),
+        ("@nope\nvoid f() {}", true),
+        ("@Deprecated(nope)\nint x = 1;", false),
+        ("@Deprecated(1)\nint x = 1;", true),
+        ("@nope\nint get x => 1;", true),
+        ("class Other { @nope void f() {} }", false),
+        ("@Deprecated('')\nclass Other {}", false),
+    ];
+    for (i, (other, _)) in others.iter().enumerate() {
+        let code = format!(
+            "import 'package:json_annotation/json_annotation.dart';\npart 't{i}.g.dart';\n\
+             @JsonSerializable()\nclass A {{ A(this.x); final int x; }}\n{other}\n"
+        );
+        std::fs::write(folder.join(format!("lib/t{i}.dart")), code).unwrap();
+    }
+    let results = drr_testing::generate(&folder, &folder, &[drr_json::load]);
+    for ((name, result), (other, is_refused)) in results.iter().zip(others) {
+        assert_eq!(result.is_err(), is_refused, "{name}: {other}");
+    }
+}

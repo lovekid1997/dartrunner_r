@@ -8,11 +8,10 @@ use dartr_link::dump;
 use dartr_typesystem::TypeExt;
 use drr_core::constants::{Value, peek, peek_string};
 use drr_core::element::{display, has_question, interface_of, is_dart_core};
+use drr_core::emit::double;
 use drr_core::emit::{raw_string, string};
 
-use crate::dart::{
-    constant_case, double_to_string, is_date_time, is_uri, parse_double, parse_int, parse_num,
-};
+use crate::dart::{constant_case, is_date_time, is_uri, parse_double, parse_int, parse_num};
 use crate::keys::Keys;
 use crate::{Env, EnvVal, Envied, Version, flag, seed};
 
@@ -84,7 +83,7 @@ fn default_value(annotation: &Value) -> Result<Option<String>> {
     } else if let Some(v) = value.to_int_value() {
         v.to_string()
     } else if let Some(v) = value.to_double_value() {
-        double_to_string(v)
+        double(v)
     } else {
         bail!("`defaultValue` must be a string, a number or a boolean");
     };

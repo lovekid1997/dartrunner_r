@@ -14,9 +14,14 @@ else is not supported, even if it seems to work.
 | `retrofit_generator` | 4.2.0, 5.0.0, 5.0.0+1, 6.0.0, 6.0.0+1, 6.0.0+2, 6.0.0+3, 7.0.0, 7.0.1, 7.0.1+1, 7.0.2, 7.0.3, 7.0.5, 7.0.6, 7.0.7, 7.0.8, 8.0.0, 8.0.1, 8.0.2, 8.0.3, 8.0.4, 8.0.5, 8.0.6, 8.1.0, 8.1.1, 8.1.2, 8.2.0, 8.2.1, 9.0.0, 9.1.0, 9.1.1, 9.1.2, 9.1.3, 9.1.4, 9.1.5 |
 | `envied_generator` | 0.3.0+1, 0.3.0+2, 0.3.0+3, 0.5.0, 0.5.1, 0.5.2, 0.5.3, 0.5.4, 0.5.4+1, 1.0.0, 1.0.1, 1.1.0, 1.1.1 |
 | `json_serializable` | 6.5.4, 6.6.0, 6.6.1, 6.6.2, 6.7.0, 6.7.1, 6.8.0, 6.9.0 |
+| `riverpod_generator` | 2.3.0, 2.3.1, 2.3.2, 2.3.3, 2.3.5, 2.3.6, 2.3.7, 2.3.8, 2.3.9, 2.3.10, 2.3.11, 2.4.0, 2.4.2, 2.4.3, 2.4.4, 2.6.1, 2.6.2, 2.6.3 |
+| `mockito` | 5.3.2, 5.4.0, 5.4.1, 5.4.2, 5.4.3, 5.4.4 |
+| `injectable_generator` | 2.2.0, 2.3.0, 2.4.0, 2.4.1, 2.4.2, 2.5.0, 2.5.1, 2.6.0, 2.6.1, 2.6.2 |
 
 Newer versions are not supported yet: freezed 3 and 4, retrofit_generator 9.2
-and later, json_serializable 6.9.1 and later, envied_generator 1.2 and later.
+and later, json_serializable 6.9.1 and later, envied_generator 1.2 and later,
+riverpod_generator 3, mockito 5.4.5 and later, injectable_generator 2.7 and
+later. riverpod_generator 2.6.0 needs Dart 3.6 and is not supported.
 `envied_generator` 0.3.0 never writes a `.g.dart` file and is not supported.
 
 ### Dart versions of the tests
@@ -31,6 +36,7 @@ and later, json_serializable 6.9.1 and later, envied_generator 1.2 and later.
 | envied_generator | all others | 3.5 |
 | json_serializable | 6.5.4 to 6.6.1 | 2.18 and 3.5 |
 | json_serializable | 6.6.2 to 6.9.0 | 3.5 |
+| riverpod_generator, mockito, injectable_generator | all | 3.5 |
 
 A range means the versions of the first table that are in it. Some fixture
 files use features that a version does not have. They are left out for that
@@ -39,7 +45,8 @@ version.
 **Line breaks.** With Dart 2.18 and freezed 2.2.0 to 2.3.3, one fixture file
 (`lib/upstream/json.freezed.dart`) may differ from the original in line breaks
 only. `drr` always formats like dart_style 2.3.2 to 2.3.x. With an older dart_style, a
-long annotation of a parameter can have other line breaks. The code is the
+long annotation of a parameter can have other line breaks, and with 2.2.x also a
+parameter with a function type, as in mocks. The code is the
 same, but `drr check` reports a difference.
 
 The lists of versions and Dart versions for the tests are in
@@ -96,10 +103,51 @@ Refused with an error, among others:
 All options of `@Envied` and `@EnviedField` are supported. A `Uri` value in an
 unusual form is an error.
 
+### riverpod_generator
+
+`@riverpod` and `@Riverpod` on functions and classes, with families,
+`dependencies`, generic providers from 2.4.0, and the names in `build.yaml`.
+
+Refused with an error, among others: what the original refuses, and `@riverpod`
+on a function inside of a function.
+
+### mockito
+
+`@GenerateMocks`, `@GenerateNiceMocks` and `customMocks`, also on imports and
+exports, with all options of `MockSpec` and with `build_extensions`.
+
+Refused with an error, among others:
+
+- What the original refuses, such as a private type in a method.
+- A library without null safety.
+- A type argument in the annotation with a function type that has parameters:
+  `MockSpec<A<void Function(int)>>()`. Mock a class that extends `A<...>`, or use
+  a typedef.
+- A default value that is an object with more than one named argument, when the
+  object is not created in the list of parameters.
+- Records before mockito 5.4.2, and `mixingIn` before 5.4.0.
+
+### injectable_generator
+
+All annotations of injectable, also own subclasses and constants of them,
+modules, scopes, micro packages, and `auto_register`. One library can have one
+`@InjectableInit`.
+
+An error in one library is an error of each config file that needs it. The
+original writes the config file without that library.
+
+**The order of registrations.** The original only sorts services with other
+constructor parameters. Others, such as all services without parameters, come in
+the order in which `build_runner` found the files. That depends on the file
+system, and on earlier builds. `drr` keeps the order of the present config file
+when there is one, and otherwise takes that of the file system. The same goes for
+the micro package module that the package has for itself. Before 2.6.1, the
+original also uses random numbers from 24 services on.
+
 ## Shared .g.dart files
 
-json_serializable, retrofit_generator and envied_generator can write to one
-`.g.dart` file, and `drr` runs them together. Of the options of
+json_serializable, retrofit_generator, riverpod_generator and envied_generator
+can write to one `.g.dart` file, and `drr` runs them together. Of the options of
 `source_gen:combining_builder`, `ignore_for_file`, `preamble` and
 `include_part_name` are supported, and `build_extensions` (another folder for
 the output) is refused with an error.

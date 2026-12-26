@@ -1,8 +1,8 @@
 # dartrunner_r: instructions for AI agents
 
-`dartrunner_r` generates the `.freezed.dart` and `.g.dart` files of a Dart or
-Flutter project. It replaces `dart run build_runner build` for four generators
-and writes the same files, in seconds. It is a native program: nobody needs
+`dartrunner_r` generates the `.freezed.dart`, `.g.dart`, `.mocks.dart`,
+`.config.dart` and `.module.dart` files of a Dart or Flutter project. It replaces
+`dart run build_runner build` for the seven generators below and writes the same files, in seconds. It is a native program: nobody needs
 Rust to use it.
 
 Part 1 is for work in a project that uses the package. Part 2 is for work on
@@ -43,12 +43,14 @@ Check all of these before you add it or replace `build_runner`:
    | retrofit_generator | 4.2.0 to 9.1.5 |
    | json_serializable | 6.5.4 to 6.9.0 |
    | envied_generator | 0.3.0+1 to 1.1.1 |
+   | riverpod_generator | 2.3.0 to 2.6.3, not 2.6.0 |
+   | mockito | 5.3.2 to 5.4.4 |
+   | injectable_generator | 2.2.0 to 2.6.2 |
 
    A few versions in these ranges are not supported. The program then stops and
    prints the full list. freezed 3 is not supported.
-3. **Other generators:** mockito, riverpod_generator, injectable_generator,
-   auto_route_generator, hive_generator, drift and all others still need
-   `build_runner`. Keep it for them.
+3. **Other generators:** auto_route_generator, hive_generator, drift_dev,
+   go_router_builder and all others still need `build_runner`. Keep it for them.
 
 pub does not check any of this: `pub get` also succeeds in a project that the
 program then refuses.
@@ -62,9 +64,8 @@ program then refuses.
 4. Remove `build_runner` from `pubspec.yaml` only if no other generator, test
    mock or script needs it. Then run `check` again.
 
-Keep `freezed`, `retrofit_generator`, `json_serializable` and
-`envied_generator` in `pubspec.yaml`. They no longer run, but their locked
-versions select the output.
+Keep the generators, such as `freezed` and `mockito`, in `pubspec.yaml`. They no
+longer run, but their locked versions select the output.
 
 In a Dockerfile, after `flutter pub get`:
 
@@ -126,10 +127,13 @@ A file that fails does not stop the others: they are still written.
 - `dartrunner_r` has no options in `pubspec.yaml`. Remove
   `freezed_before_retrofit` if you find it.
 - `build` deletes the old output of a file that has no annotation any more. Files
-  without a source are not deleted. After you delete or rename a Dart
-  file, delete its `.g.dart` and `.freezed.dart` files too.
+  without a source are not deleted, and neither are files of a builder that
+  `build.yaml` now excludes. After you delete or rename a Dart file, or exclude
+  it, delete its `.g.dart` and `.freezed.dart` files too.
 - envied files with `obfuscate: true` keep their keys while the values are the
   same. A new file gets new random keys, so it is normal that it differs.
+- injectable: the order of services that the original does not sort follows the
+  present `.config.dart` file. After you delete that file, the order can change.
 - If a result looks wrong, run with `--no-cache` and compare. The cache is
   outside of the project: `~/Library/Caches/drr` on macOS, `~/.cache/drr` on
   Linux, or `DRR_CACHE`. It is safe to delete.
@@ -141,9 +145,10 @@ package:
 
 ```md
 ## Code generation
-- Generate `.freezed.dart` and `.g.dart` files with `dart run dartrunner_r build`,
-  not with `build_runner`. Run it after a change to a class with `@freezed`,
-  `@JsonSerializable`, `@RestApi` or `@Envied`.
+- Generate `.freezed.dart`, `.g.dart`, `.mocks.dart` and `.config.dart` files with
+  `dart run dartrunner_r build`, not with `build_runner`. Run it after a change to
+  code with `@freezed`, `@JsonSerializable`, `@RestApi`, `@riverpod`,
+  `@GenerateMocks`, `@injectable` or `@Envied`.
 - `dart run dartrunner_r check` compares and writes nothing.
 - Never edit generated files. Never pass `--delete-conflicting-outputs`.
 ```

@@ -8,7 +8,11 @@ use drr_testing::{empty_copy, fixture, sdk};
 
 fn drr(arguments: &[&str], package: &Path) -> Output {
     let mut drr = Command::new(env!("CARGO_BIN_EXE_drr"));
-    drr.env("DRR_CACHE", concat!(env!("CARGO_TARGET_TMPDIR"), "/cache"));
+    // Not the results of an earlier run of the tests: they change the log.
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR"));
+    let is_copy = package.starts_with(folder);
+    let cache = if is_copy { package } else { folder };
+    drr.env("DRR_CACHE", cache.join("cache"));
     drr.args(arguments)
         .arg(package)
         .args(["--sdk".as_ref(), sdk().as_os_str()]);
@@ -237,7 +241,12 @@ fn without_build_runner_the_order_is_the_current_one() {
     empty_copy("retrofit_7_0", &package);
     let lock = package.join("pubspec.lock");
     let text = fs::read_to_string(&lock).unwrap();
-    let without = text.replace("  build_runner:\n", "  not_build_runner:\n");
+    let without = {
+        let (start, rest) = text.split_once("  build_runner:\n").unwrap();
+        let next = rest.lines().take_while(|l| l.starts_with("    "));
+        let length: usize = next.map(|l| l.len() + 1).sum();
+        format!("{start}{}", &rest[length..])
+    };
     let older = |package: &str, version: &str, text: &str| {
         let (start, rest) = text.split_once(&format!("\n  {package}:\n")).unwrap();
         let (entry, end) = rest.split_once("version: \"").unwrap();

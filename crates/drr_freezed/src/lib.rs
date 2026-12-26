@@ -16,7 +16,7 @@ use anyhow::Result;
 use drr_core::constants::Constants;
 use drr_core::generator::{Generator, Input, Kind};
 use drr_core::output;
-use drr_core::package::{BuilderConfig, Package, Toolchain};
+use drr_core::package::{BuilderConfig, Package};
 use drr_core::run::FREEZED_EXTENSION;
 
 pub use config::Config;
@@ -34,6 +34,7 @@ pub enum Version {
     V2_3_4,
     V2_3_5,
     V2_4_3,
+    V2_4_4,
     V2_4_6,
     V2_4_7,
     V2_4_8,
@@ -57,8 +58,8 @@ pub const VERSIONS: &[(&str, Version)] = &[
     ("2.4.1", Version::V2_3_5),
     ("2.4.2", Version::V2_3_5),
     ("2.4.3", Version::V2_4_3),
-    ("2.4.4", Version::V2_4_3),
-    ("2.4.5", Version::V2_4_3),
+    ("2.4.4", Version::V2_4_4),
+    ("2.4.5", Version::V2_4_4),
     ("2.4.6", Version::V2_4_6),
     ("2.4.7", Version::V2_4_7),
     ("2.4.8", Version::V2_4_8),
@@ -86,6 +87,7 @@ pub fn load(package: &Package) -> Result<Option<Box<dyn Generator>>> {
     let builder = package.builder_config("freezed", "freezed")?;
     let mut config = Config::from_yaml(&builder.options, version)?;
     config.invalid_is_dynamic = package.is_older("analyzer", [5, 13, 0]);
+    config.knows_extension_types = !package.is_older("analyzer", [6, 0, 0]);
     Ok(Some(Box::new(Freezed { builder, config })))
 }
 
@@ -105,10 +107,6 @@ impl Generator for Freezed {
 
     fn annotations(&self) -> &'static [&'static str] {
         &["freezed", "unfreezed", "Freezed("]
-    }
-
-    fn sees_freezed(&self, _: Toolchain) -> bool {
-        false
     }
 
     fn generate(&self, input: &Input<'_, '_>) -> Result<Option<String>> {

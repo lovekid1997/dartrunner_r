@@ -1,14 +1,17 @@
 //! The root package: `pubspec.yaml`, `pubspec.lock`, `build.yaml` and the
 //! Dart SDK of the resolved packages.
 
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use anyhow::{Context, Result, bail};
 use regex::Regex;
 use serde_yaml_ng::{Mapping, Value};
 
 use crate::glob;
+use crate::order::{self, Algorithm};
 
 /// The folders of `defaultRootPackageSources` that can hold Dart code.
 const SOURCE_FOLDERS: &[&str] = &[
@@ -29,6 +32,7 @@ const PORTED_SHARED: &[&str] = &[
     "envied_generator",
     "json_serializable",
     "retrofit_generator",
+    "riverpod_generator",
 ];
 
 pub struct Package {
@@ -39,6 +43,7 @@ pub struct Package {
     /// The texts of these three files.
     pub(crate) texts: [String; 3],
     sources: Option<Sources>,
+    build_files: OnceLock<Vec<(String, String, Value)>>,
 }
 
 /// `sources` of the target in `build.yaml`.
@@ -81,28 +86,20 @@ fn target_of(build: &Value) -> Result<Value> {
     Ok(targets.values().next().cloned().unwrap_or_default())
 }
 
-/// Behavior that depends on the versions of the build packages.
-#[derive(Clone, Copy, Debug)]
-pub struct Toolchain {
-    /// `part of` uses the name of a library that has one.
-    pub part_of_name: bool,
-    /// The builder order: freezed runs before retrofit_generator, which then
-    /// sees the code that freezed generates.
-    pub freezed_runs_first: bool,
-}
-
 /// The configuration of one builder for the root package.
 #[derive(Debug)]
 pub struct BuilderConfig {
+    /// `package:builder`.
+    pub key: String,
     pub enabled: bool,
     pub options: Mapping,
     generate_for: InputSet,
 }
 
-/// `InputMatcher`: a filter for files, relative to the package, with `/`.
 /// Compiles a glob, see [Package::glob].
 type Glob<'g> = &'g dyn Fn(&str) -> Result<Regex>;
 
+/// `InputMatcher`: a filter for files, relative to the package, with `/`.
 #[derive(Clone, Debug, Default)]
 struct InputSet {
     /// Empty: all files.
@@ -165,32 +162,17 @@ fn path_of_uri(folder: &Path, uri: &str) -> PathBuf {
     folder.join(String::from_utf8_lossy(&path).as_ref())
 }
 
-/// Whether [edges] lead from [start] to [end].
-fn reaches(edges: &[(String, String)], start: &str, end: &str) -> bool {
-    let mut reached = vec![start];
-    let mut next = 0;
-    while next < reached.len() {
-        for (from, to) in edges {
-            if from == reached[next] {
-                if to == end {
-                    return true;
-                }
-                if !reached.contains(&to.as_str()) {
-                    reached.push(to);
-                }
-            }
-        }
-        next += 1;
-    }
-    false
-}
-
 fn read_yaml(path: &Path) -> Result<(String, Value)> {
     let text =
         fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
     let value = serde_yaml_ng::from_str(text.strip_prefix('\u{feff}').unwrap_or(&text))
         .with_context(|| format!("invalid YAML in {}", path.display()))?;
     Ok((text, value))
+}
+
+/// The name of an option, for messages.
+pub fn option_name(key: &Value) -> &str {
+    key.as_str().unwrap_or("?")
 }
 
 impl Package {
@@ -214,6 +196,7 @@ impl Package {
             lock,
             texts: [pubspec_text, lock_text, build_text],
             sources: None,
+            build_files: OnceLock::new(),
             build,
             root,
         };
@@ -257,67 +240,69 @@ impl Package {
         core.split('.').map(number).collect::<Vec<_>>() < version.to_vec()
     }
 
-    /// The behavior of the locked `source_gen` and `build_runner`.
-    pub fn toolchain(&self, freezed_runs_first: bool) -> Toolchain {
-        Toolchain {
-            part_of_name: self.is_older("source_gen", [1, 3, 1]),
-            freezed_runs_first,
+    /// The keys (`package:builder`) of all builders, in the order of the locked
+    /// `build_runner`. Without one, the order is that of the current version.
+    pub fn builder_order(&self) -> Result<Vec<String>> {
+        let mut builders = Vec::new();
+        for (name, _, build) in self.build_files()? {
+            order::builders(name, false, build, &mut builders);
         }
+        order::builders(&self.name, true, &self.build, &mut builders);
+        order::add_global_options(&mut builders, &self.build, &self.name)?;
+        let algorithm = if !self.is_older("build_runner", [2, 4, 4]) {
+            Algorithm::Topological
+        } else if self.is_older("graphs", [2, 3, 0]) {
+            Algorithm::Recursive
+        } else {
+            Algorithm::Stack
+        };
+        order::sort(builders, algorithm)
     }
 
-    /// Whether freezed runs before retrofit_generator: when `runs_before` in
-    /// `build.yaml` says so, or as in the locked `build_runner`. Without one, the
-    /// order is that of the current `build_runner`.
-    pub fn freezed_runs_first(&self) -> Result<bool> {
-        let edges = self.runs_before()?;
-        if reaches(&edges, "freezed", "retrofit_generator") {
-            return Ok(true);
-        }
-        if reaches(&edges, "retrofit_generator", "freezed") {
-            return Ok(false);
-        }
-        // Before 2.4.4, the order came from the traversal in `graphs`: it was
-        // alphabetical until 2.3.0, then reversed. json_serializable must run
-        // after freezed, and so moves freezed to the front.
-        Ok(self.is_older("build_runner", [2, 4, 4])
-            && (self.is_older("graphs", [2, 3, 0])
-                || self.locked_version("json_serializable").is_some()))
+    /// Whether `part of` has the name of the library.
+    pub fn part_of_name(&self) -> bool {
+        self.is_older("source_gen", [1, 3, 1])
     }
 
-    /// The packages of builders, each with one that must run after it.
-    fn runs_before(&self) -> Result<Vec<(String, String)>> {
-        // From the `build.yaml` of freezed.
-        let mut edges = vec![("freezed".to_owned(), "json_serializable".to_owned())];
-        let package = |key: &str| key.split([':', '|']).next().unwrap_or(key).to_owned();
-        for (key, builder) in self.build["global_options"]
-            .as_mapping()
-            .into_iter()
-            .flatten()
-        {
-            let Some(after) = builder["runs_before"].as_sequence() else {
-                continue;
-            };
-            let key = package(key.as_str().unwrap_or_default());
-            for name in after {
-                let name = name
-                    .as_str()
-                    .context("build.yaml: `runs_before` needs names")?;
-                edges.push((key.clone(), package(name)));
+    /// Fails when a locked package is not there: then its annotations have no
+    /// meaning, and a library seems to have nothing to generate.
+    pub fn check_dependencies(&self) -> Result<()> {
+        let folder = self.root.join(".dart_tool");
+        let path = folder.join("package_config.json");
+        let text = fs::read_to_string(&path)
+            .with_context(|| format!("no {}: run `dart pub get`", path.display()))?;
+        let config: serde_json::Value = serde_json::from_str(&text)?;
+        let root = |package: &serde_json::Value| {
+            let name = package["name"].as_str()?.to_owned();
+            Some((name, path_of_uri(&folder, package["rootUri"].as_str()?)))
+        };
+        let packages = config["packages"].as_array().into_iter().flatten();
+        let roots: HashMap<String, PathBuf> = packages.filter_map(root).collect();
+        for (name, _) in self.lock["packages"].as_mapping().into_iter().flatten() {
+            let name = name.as_str().unwrap_or_default();
+            match roots.get(name) {
+                None => bail!(
+                    "{} has no package {name}: run `dart pub get`",
+                    path.display()
+                ),
+                Some(root) if !root.is_dir() => {
+                    bail!(
+                        "no folder {} of package {name}: run `dart pub get`",
+                        root.display()
+                    )
+                }
+                Some(_) => {}
             }
         }
-        if reaches(&edges, "freezed", "freezed") {
-            bail!("build.yaml: `runs_before` has a cycle");
-        }
-        // freezed generates a file of its own, but the ports expect this order.
-        if reaches(&edges, "json_serializable", "freezed") {
-            bail!("build.yaml: json_serializable before freezed is not supported");
-        }
-        Ok(edges)
+        Ok(())
     }
 
-    /// The builders of dependencies that write shared parts and that are not
-    /// ported.
-    pub fn foreign_shared_builders(&self) -> Result<Vec<String>> {
+    /// The name, the text and the content of the `build.yaml` of each
+    /// dependency that has builders.
+    fn build_files(&self) -> Result<&[(String, String, Value)]> {
+        if let Some(files) = self.build_files.get() {
+            return Ok(files);
+        }
         let folder = self.root.join(".dart_tool");
         let path = folder.join("package_config.json");
         let text = fs::read_to_string(&path)
@@ -329,18 +314,32 @@ impl Package {
             else {
                 continue;
             };
-            if PORTED_SHARED.contains(&name) || name == self.name {
+            let path = path_of_uri(&folder, uri).join("build.yaml");
+            if name == self.name {
                 continue;
             }
-            let root = path_of_uri(&folder, uri);
-            let Ok(text) = fs::read_to_string(root.join("build.yaml")) else {
+            let Ok(text) = fs::read_to_string(path) else {
                 continue;
             };
-            if !text.contains(".g.part") {
+            if !text.contains("builders:") {
                 continue;
             }
-            let build: Value = serde_yaml_ng::from_str(&text)
-                .with_context(|| format!("invalid build.yaml of package {name}"))?;
+            // The original goes on without the builders of a wrong file.
+            if let Ok(build) = serde_yaml_ng::from_str(&text) {
+                out.push((name.to_owned(), text, build));
+            }
+        }
+        Ok(self.build_files.get_or_init(|| out))
+    }
+
+    /// The builders of dependencies that write shared parts and that are not
+    /// ported.
+    pub fn foreign_shared_builders(&self) -> Result<Vec<String>> {
+        let mut out = Vec::new();
+        for (name, text, build) in self.build_files()? {
+            if PORTED_SHARED.contains(&name.as_str()) || !text.contains(".g.part") {
+                continue;
+            }
             for (key, builder) in build["builders"].as_mapping().into_iter().flatten() {
                 let writes_part = builder["build_extensions"]
                     .as_mapping()
@@ -377,6 +376,7 @@ impl Package {
     /// The `build.yaml` configuration of builder [name] of [package].
     pub fn builder_config(&self, package: &str, name: &str) -> Result<BuilderConfig> {
         let mut config = BuilderConfig {
+            key: format!("{package}:{name}"),
             enabled: true,
             options: Mapping::new(),
             generate_for: InputSet::default(),
@@ -409,8 +409,13 @@ impl Package {
                 }
             }
         }
+        // What the package of the builder sets for all packages.
+        let own = self.dependency(package).map(|f| f.join("build.yaml"));
+        let own = own.and_then(|f| fs::read_to_string(f).ok());
+        let own: Value = own.map_or(Ok(Value::Null), |text| serde_yaml_ng::from_str(&text))?;
+        let defaults = own["builders"][name]["defaults"].clone();
         // Global options override the options of the target.
-        for level in [&target, &global] {
+        for level in [&defaults, &target, &global] {
             // `release_options` are only for `build_runner build --release`.
             for key in ["options", "dev_options"] {
                 if let Some(options) = level[key].as_mapping() {
@@ -421,7 +426,11 @@ impl Package {
         if let Some(enabled) = target["enabled"].as_bool() {
             config.enabled = enabled;
         }
-        config.generate_for = InputSet::from_yaml(&target["generate_for"], &|g| self.glob(g))?;
+        let generate_for = match &target["generate_for"] {
+            Value::Null => &defaults["generate_for"],
+            own => own,
+        };
+        config.generate_for = InputSet::from_yaml(generate_for, &|g| self.glob(g))?;
         Ok(config)
     }
 
@@ -544,35 +553,16 @@ mod tests {
             build: Value::Null,
             texts: Default::default(),
             sources: None,
+            build_files: OnceLock::new(),
         }
     }
 
     #[test]
-    fn builder_order() {
-        let first = |v: &[(&str, &str)]| package(v).freezed_runs_first().unwrap();
-        let json = ("json_serializable", "6.5.4");
-        assert!(first(&[("build_runner", "2.3.3"), ("graphs", "2.2.0")]));
-        assert!(first(&[
-            ("build_runner", "2.3.3"),
-            ("graphs", "2.3.1"),
-            json
-        ]));
-        assert!(!first(&[("build_runner", "2.3.3"), ("graphs", "2.3.1")]));
-        assert!(!first(&[
-            ("build_runner", "2.4.9"),
-            ("graphs", "2.2.0"),
-            json
-        ]));
-        // Without `build_runner`.
-        assert!(!first(&[("graphs", "2.2.0"), json]));
-    }
-
-    #[test]
     fn part_of_name() {
-        let toolchain = |v: &[(&str, &str)]| package(v).toolchain(false);
-        assert!(toolchain(&[("source_gen", "1.2.6")]).part_of_name);
-        assert!(!toolchain(&[("source_gen", "1.3.1")]).part_of_name);
-        assert!(!toolchain(&[("source_gen", "1.10.0")]).part_of_name);
+        let part_of_name = |v: &[(&str, &str)]| package(v).part_of_name();
+        assert!(part_of_name(&[("source_gen", "1.2.6")]));
+        assert!(!part_of_name(&[("source_gen", "1.3.1")]));
+        assert!(!part_of_name(&[("source_gen", "1.10.0")]));
     }
 
     fn with_build(build: &str) -> Package {
@@ -580,26 +570,6 @@ mod tests {
         package.build = serde_yaml_ng::from_str(build).unwrap();
         package.sources = Sources::from_yaml(&package.build, &|g| package.glob(g)).unwrap();
         package
-    }
-
-    #[test]
-    fn runs_before() {
-        let first = |build: &str| with_build(build).freezed_runs_first();
-        let options = |key: &str, after: &str| {
-            format!("global_options: {{'{key}': {{runs_before: ['{after}']}}}}")
-        };
-        assert!(first(&options("freezed", "retrofit_generator")).unwrap());
-        assert!(
-            first(&options(
-                "freezed:freezed",
-                "retrofit_generator|retrofit_generator"
-            ))
-            .unwrap()
-        );
-        // freezed always runs before json_serializable.
-        assert!(first(&options("json_serializable", "retrofit_generator")).unwrap());
-        assert!(!first(&options("retrofit_generator", "freezed")).unwrap());
-        assert!(first(&options("json_serializable", "freezed")).is_err());
     }
 
     #[test]

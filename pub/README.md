@@ -1,8 +1,8 @@
 # dartrunner_r
 
-Generates freezed, retrofit, envied and json_serializable code without
-`build_runner`. The generators are ported to Rust and write the same files as
-the originals.
+Generates the code of freezed, json_serializable, retrofit, riverpod, mockito,
+injectable and envied without `build_runner`. The generators are ported to Rust
+and write the same files as the originals.
 
 **Status: early.** Compare the output with `build_runner` before you rely on
 it: `drr check` does that and writes nothing.
@@ -15,6 +15,9 @@ it: `drr check` does that and writes nothing.
 | retrofit_generator | 4.2.0, 5.0.0, 5.0.0+1, 6.0.0, 6.0.0+1, 6.0.0+2, 6.0.0+3, 7.0.0, 7.0.1, 7.0.1+1, 7.0.2, 7.0.3, 7.0.5, 7.0.6, 7.0.7, 7.0.8, 8.0.0, 8.0.1, 8.0.2, 8.0.3, 8.0.4, 8.0.5, 8.0.6, 8.1.0, 8.1.1, 8.1.2, 8.2.0, 8.2.1, 9.0.0, 9.1.0, 9.1.1, 9.1.2, 9.1.3, 9.1.4, 9.1.5 |
 | envied_generator | 0.3.0+1, 0.3.0+2, 0.3.0+3, 0.5.0, 0.5.1, 0.5.2, 0.5.3, 0.5.4, 0.5.4+1, 1.0.0, 1.0.1, 1.1.0, 1.1.1 |
 | json_serializable | 6.5.4, 6.6.0, 6.6.1, 6.6.2, 6.7.0, 6.7.1, 6.8.0, 6.9.0 |
+| riverpod_generator | 2.3.0, 2.3.1, 2.3.2, 2.3.3, 2.3.5, 2.3.6, 2.3.7, 2.3.8, 2.3.9, 2.3.10, 2.3.11, 2.4.0, 2.4.2, 2.4.3, 2.4.4, 2.6.1, 2.6.2, 2.6.3 |
+| mockito | 5.3.2, 5.4.0, 5.4.1, 5.4.2, 5.4.3, 5.4.4 |
+| injectable_generator | 2.2.0, 2.3.0, 2.4.0, 2.4.1, 2.4.2, 2.5.0, 2.5.1, 2.6.0, 2.6.1, 2.6.2 |
 
 - **Systems: macOS on Apple silicon, and Linux on x64 and arm64** with glibc 2.30
   or later, such as Debian 11 and Ubuntu 20.04. Not Alpine, Windows or Intel
@@ -23,7 +26,7 @@ it: `drr check` does that and writes nothing.
   versions, such as freezed 3, are not supported yet.
 - The output is compared with the originals with Dart 3.5, and for some older
   versions also with Dart 2.18. With an old dart_style, line breaks may differ.
-- Other generators, such as mockito, riverpod and injectable, still need
+- Other generators, such as auto_route_generator and drift_dev, still need
   `build_runner`.
 
 **For AI agents:** [AGENTS.md](https://github.com/lovekid1997/dartrunner_r/blob/main/AGENTS.md)
@@ -32,8 +35,9 @@ first.
 
 ## Benchmark
 
-Two generated sample packages that use all four generators, on an Apple M1 Pro
-with 16 GB RAM and Dart 3.5.4. Median of 3 runs.
+Two generated sample packages that use freezed, retrofit, envied and
+json_serializable, on an Apple M1 Pro with 16 GB RAM and Dart 3.5.4. Median of
+3 runs.
 
 | | build_runner 2.4 | drr 0.3.1 | |
 |---|---|---|---|
@@ -79,9 +83,8 @@ Or once for all projects:
 dart pub global activate dartrunner_r
 ```
 
-Keep `freezed`, `retrofit_generator`, `envied_generator` and
-`json_serializable` in your `pubspec.yaml`: their locked versions select the
-output.
+Keep the generators, such as `freezed` and `mockito`, in your `pubspec.yaml`:
+their locked versions select the output.
 
 ## Use
 
@@ -110,7 +113,7 @@ The options in `build.yaml` are used, as with `build_runner`.
 The output:
 
 ```
-drr 0.3.4 · my_app
+drr 0.4.0 · my_app
 freezed 2.5.2 · json_serializable 6.8.0
 
   ✓ Read       145 files        12 ms
@@ -142,7 +145,8 @@ of the project (`~/.cache/drr` on Linux). `DRR_CACHE` sets another folder.
 ## Differences from build_runner
 
 - There is no `watch` yet.
-- Nothing is deleted: outputs without a source stay.
+- Outputs of a Dart file that was deleted stay. When a file only has no annotation
+  any more, its output is deleted.
 - With a dart_style older than 2.3.2, a long annotation of a parameter can have
   other line breaks.
 - Unsupported code is an error with the name of the file. `drr` does not guess.

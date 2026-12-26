@@ -183,7 +183,7 @@ impl Log {
         self.clear_line();
         let mut time = seconds(start.elapsed());
         if state.is_second {
-            time += "  with the code of freezed";
+            time += "  with generated code";
         }
         state.held.push(format!(
             "  {} {name:<10} {what:<16} {}",

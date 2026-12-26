@@ -1,0 +1,6 @@
+[
+  {"versions": ["2.5.0", "2.5.1", "2.6.0", "2.6.1", "2.6.2"], "dart": ["3.5"], "fixture": "injectable_2_6"},
+  {"versions": ["2.2.0", "2.3.0", "2.4.0", "2.4.1", "2.4.2"], "dart": ["3.5"], "fixture": "injectable_2_6", "exclude": ["lib/src/records.dart"]},
+  {"versions": ["2.4.2", "2.6.2"], "dart": ["3.5"], "fixture": "injectable_options"},
+  {"versions": ["2.4.2"], "dart": ["3.5"], "fixture": "injectable_2_6", "name": "code_builder 4.4", "pins": {"code_builder": "4.4.0"}, "exclude": ["lib/src/records.dart"]}
+]

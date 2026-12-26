@@ -17,7 +17,7 @@ use drr_core::constants::{Constants, Value, is_instance, peek, peek_string};
 use drr_core::element::annotated_classes;
 use drr_core::generator::{Generator, Input, Kind};
 use drr_core::output;
-use drr_core::package::{BuilderConfig, Package, Toolchain};
+use drr_core::package::{BuilderConfig, Package};
 use serde_yaml_ng::{Mapping, Value as Yaml};
 
 use env_file::{Env, EnvVal};
@@ -91,7 +91,10 @@ impl Config {
                 (Some("path" | "override"), Yaml::Null) => {}
                 (Some("path"), Yaml::String(path)) => config.path = Some(path.clone()),
                 (Some("override"), Yaml::Bool(value)) => config.is_override = *value,
-                _ => bail!("build.yaml: wrong option of envied_generator: {key:?}"),
+                _ => bail!(
+                    "build.yaml: wrong option of envied_generator: `{}`",
+                    drr_core::package::option_name(key)
+                ),
             }
         }
         Ok(config)
@@ -132,10 +135,6 @@ impl Generator for EnviedGenerator {
 
     fn annotations(&self) -> &'static [&'static str] {
         &["Envied("]
-    }
-
-    fn sees_freezed(&self, _: Toolchain) -> bool {
-        false
     }
 
     /// The keys of obfuscated values are random, so every run would give

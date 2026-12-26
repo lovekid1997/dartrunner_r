@@ -31,6 +31,8 @@ pub struct Config {
     pub version: Version,
     /// The locked analyzer has no `InvalidType`: it says `dynamic`.
     pub invalid_is_dynamic: bool,
+    /// The locked analyzer has extension types.
+    pub knows_extension_types: bool,
     pub union_key: String,
     pub union_value_case: Option<UnionCase>,
     pub fallback_union: Option<String>,
@@ -54,6 +56,7 @@ impl Config {
         Config {
             version,
             invalid_is_dynamic: false,
+            knows_extension_types: true,
             union_key: "runtimeType".to_owned(),
             union_value_case: None,
             fallback_union: None,

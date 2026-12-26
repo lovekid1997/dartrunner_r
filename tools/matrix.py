@@ -5,9 +5,11 @@
   tools/matrix.py freezed 2.4.1 2.5.7          only these versions
   tools/matrix.py freezed --dart 3.5           only this Dart version
   tools/matrix.py freezed --originals          write the original output only
+  tools/matrix.py freezed --entries x.json     other entries, with paths of packages
 
 fixtures/<name>.json holds the entries: which versions run on which fixture
 package and with which Dart versions, also `pins` (versions of other packages)
+`name` (for a second entry with the same version and fixture),
 `exclude` (files of the fixture to leave out) and
 `line_breaks` (outputs where only line breaks may differ, by Dart version). For each one, the tool makes a package in
 local/matrix, resolves it, runs the original generator with build_runner and
@@ -35,7 +37,10 @@ PACKAGES = {
     "freezed": ("freezed", "drr_freezed", ".freezed.dart"),
     "retrofit": ("retrofit_generator", "drr_retrofit", ".g.dart"),
     "envied": ("envied_generator", "drr_envied", ".g.dart"),
+    "riverpod": ("riverpod_generator", "drr_riverpod", ".g.dart"),
+    "mockito": ("mockito", "drr_mockito", ".mocks.dart"),
     "json": ("json_serializable", "drr_json", ".g.dart"),
+    "injectable": ("injectable_generator", "drr_injectable", ".config.dart,.module.dart"),
 }
 # What the Flutter SDK with this Dart version pins.
 FLUTTER_PINS = {
@@ -43,7 +48,7 @@ FLUTTER_PINS = {
     "3.5": {"meta": "1.15.0", "collection": "1.18.0"},
 }
 LOCKS = ("build_runner.lock", "build_runner_2.lock")
-GENERATED = (".g.dart", ".freezed.dart")
+GENERATED = (".g.dart", ".freezed.dart", ".mocks.dart", ".config.dart", ".module.dart")
 ENVIRONMENT = {**os.environ, "DRR_FIXTURE_VAR": "from the system"}
 
 
@@ -167,10 +172,12 @@ def main():
     parser.add_argument("versions", nargs="*")
     parser.add_argument("--dart", action="append")
     parser.add_argument("--originals", action="store_true")
+    parser.add_argument("--entries", help="another file than fixtures/<name>.json")
     arguments = parser.parse_args()
     generator, crate, extension = PACKAGES[arguments.generator]
     sdks = json.loads((ROOT / "local/sdks.json").read_text())
-    entries = json.loads((ROOT / f"fixtures/{arguments.generator}.json").read_text())
+    entries = arguments.entries or ROOT / f"fixtures/{arguments.generator}.json"
+    entries = json.loads(pathlib.Path(entries).read_text())
     results, folders = [], {}
     for entry in entries:
         for version in entry["versions"]:
@@ -183,7 +190,10 @@ def main():
                 folder = ROOT / "local/matrix" / arguments.generator / f"{version}@{dart}"
                 if sum(version in e["versions"] for e in entries) > 1:
                     name += f" on {entry['fixture']}"
-                    folder = folder.with_name(f"{folder.name}-{entry['fixture']}")
+                    folder = folder.with_name(f"{folder.name}-{pathlib.Path(entry['fixture']).name}")
+                if "name" in entry:
+                    name += f", {entry['name']}"
+                    folder = folder.with_name(f"{folder.name}-{entry['name'].replace(' ', '-')}")
                 fixture = ROOT / "fixtures" / entry["fixture"]
                 spec = pubspec(fixture, generator, version, dart, entry.get("pins", {}))
                 sdk = pathlib.Path(sdks[dart]).expanduser()

@@ -6,6 +6,8 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use anyhow::{Context, Result, bail};
+use dartr_ast::to_source::to_source;
+use dartr_ast::{ExportDirective, ImportDirective};
 use dartr_ast_builder::ParsedUnit;
 use dartr_driver::cache_store::Hash128;
 use dartr_driver::driver::Driver;
@@ -14,10 +16,14 @@ use dartr_driver::project::context_driver;
 use dartr_element::{Ctx, EId, FeatureSet, Generation, LibraryElement, NoopSink};
 use dartr_project::{AnalysisContextCollection, CollectionOptions, fs as project_fs};
 use dartr_resolver::constant::evaluation::ConstantEvaluationEngine;
+use dartr_resolver::library_analyzer::{
+    LibraryAnalysisInput, UnitInput, analyze_library_with_unignorable_mode,
+};
+use dartr_resolver::options::AnalysisOptions;
 use rayon::prelude::*;
 
-use crate::constants::{Constants, Units, no_variables};
-use crate::graph::{Graph, Rules};
+use crate::constants::{Constants, Source, Units, Value, no_variables};
+use crate::graph::{Exporters, Graph, Reach, Rules};
 use crate::index::Index;
 
 /// One input library.
@@ -124,14 +130,44 @@ pub struct Program {
 }
 
 impl Program {
-    /// Reads the libraries at [paths] (absolute).
-    pub fn read(paths: &[String], sdk: &Path, index: &mut Index) -> Result<Program> {
+    /// Reads the libraries at [paths] (absolute). [previous]: a program of the
+    /// same package. Its analysis contexts are used again.
+    pub fn read(
+        paths: &[String],
+        sdk: &Path,
+        index: &mut Index,
+        previous: Option<Program>,
+    ) -> Result<Program> {
         let _lock = lock();
+        if let Some(previous) = previous {
+            let contexts = paths.iter().map(|path| {
+                let mut contexts = previous.collection.contexts.iter();
+                let context = contexts.position(|c| c.root.is_analyzed(path))?;
+                Some((path.clone(), context))
+            });
+            if let Some(contexts) = contexts.collect() {
+                return Ok(Program::with_contexts(
+                    previous.collection,
+                    contexts,
+                    paths,
+                    index,
+                ));
+            }
+        }
         // Each path that is passed costs time, so first only try the folder of
         // all libraries.
         let folder = common_folder(paths);
         let (collection, contexts) =
             contexts(&folder, paths, sdk).or_else(|_| contexts(paths, paths, sdk))?;
+        Ok(Program::with_contexts(collection, contexts, paths, index))
+    }
+
+    fn with_contexts(
+        collection: AnalysisContextCollection,
+        contexts: HashMap<String, usize>,
+        paths: &[String],
+        index: &mut Index,
+    ) -> Program {
         let mut graphs = Vec::new();
         for i in 0..collection.contexts.len() {
             let mut driver = context_driver(&collection, i, Arc::new(Generation::new(0)));
@@ -139,11 +175,16 @@ impl Program {
             let roots: Vec<String> = paths.iter().filter(of_context).cloned().collect();
             graphs.push(Graph::new(&roots, &mut driver.fs, index));
         }
-        Ok(Program {
+        Program {
             collection,
             contexts,
             graphs,
-        })
+        }
+    }
+
+    /// Which libraries export an element, for the library at [path].
+    pub fn exporters<'p>(&'p self, path: &str, index: &'p Index) -> Exporters<'p> {
+        Exporters::new(&self.graphs[self.contexts[path]], index, path)
     }
 
     /// The number of files that were read.
@@ -163,8 +204,8 @@ impl Program {
 
     /// For each library at [paths], a key that changes when anything changes
     /// that its outputs can depend on, except for files that are not Dart
-    /// code.
-    pub fn keys(&self, paths: &[String]) -> Vec<Hash128> {
+    /// code. Also what each library reaches.
+    pub fn keys(&self, paths: &[String]) -> Vec<(Hash128, Reach)> {
         self.each(paths, Graph::key)
     }
 
@@ -266,5 +307,81 @@ impl Session {
             &[],
             Some(&external),
         )))
+    }
+
+    /// Runs [f] with the annotations of the directives of [library] whose code
+    /// is [wanted]: exports first, then imports. Resolves the whole library,
+    /// which is slow, but only when there is such an annotation.
+    pub fn with_directive_annotations<T>(
+        &self,
+        library: &Library,
+        wanted: impl Fn(&str) -> bool,
+        f: impl FnOnce(&Constants<'_>, Vec<(Option<Value>, Source<'_>)>) -> T,
+    ) -> Option<T> {
+        let parsed = &library.units[0];
+        let ast = &parsed.ast;
+        let (mut exports, mut imports) = (Vec::new(), Vec::new());
+        for &directive in ast.list(ast[parsed.unit].directives) {
+            let (metadata, nodes) = if let Some(d) = ast.cast::<ExportDirective>(directive) {
+                (ast[d].metadata, &mut exports)
+            } else if let Some(d) = ast.cast::<ImportDirective>(directive) {
+                (ast[d].metadata, &mut imports)
+            } else {
+                continue;
+            };
+            let metadata = ast.list(metadata).iter();
+            nodes.extend(
+                metadata
+                    .filter(|&&a| wanted(&to_source(ast, a)))
+                    .map(|a| a.raw()),
+            );
+        }
+        exports.append(&mut imports);
+        if exports.is_empty() {
+            return None;
+        }
+        let driver = &self.drivers[library.context];
+        let world = &driver.state.world;
+        let tp = dartr_link::types_builder::world_type_provider(world);
+        let external = Units::new(world, &tp);
+        let features = FeatureSet::default();
+        let ctx = Ctx {
+            world,
+            current: None,
+            local: None,
+            tp: &tp,
+            features: &features,
+            req: &NoopSink,
+        };
+        let fragment = ctx.get(library.element).first_fragment();
+        let source = &ctx.fragment(fragment).source;
+        let input = LibraryAnalysisInput {
+            world,
+            type_provider: &tp,
+            library: library.element,
+            units: vec![UnitInput {
+                path: source.path.clone(),
+                uri: source.uri.clone(),
+                parsed: parsed.clone(),
+                fragment,
+                directive_diagnostics: Vec::new(),
+                resolved_uris: Default::default(),
+            }],
+            options: AnalysisOptions::default(),
+            external: Some(&external),
+            doc_import_libraries: Vec::new(),
+        };
+        let resolved = analyze_library_with_unignorable_mode(&input, &[], false);
+        let engine = ConstantEvaluationEngine::new(
+            world,
+            &tp,
+            library.element,
+            no_variables(),
+            &resolved.units,
+            Some(&external),
+        );
+        let constants = Constants::new(engine);
+        let annotations = constants.annotations_at(&exports);
+        Some(f(&constants, annotations))
     }
 }

@@ -1,0 +1,22 @@
+[package]
+name = "drr_riverpod"
+description = "Port of the riverpod_generator."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+drr_core.workspace = true
+dartr_ast.workspace = true
+dartr_ast_builder.workspace = true
+dartr_element.workspace = true
+dartr_link.workspace = true
+dartr_resolver.workspace = true
+dartr_typesystem.workspace = true
+anyhow.workspace = true
+serde_yaml_ng.workspace = true
+sha1.workspace = true
+
+[dev-dependencies]
+drr_json.workspace = true
+drr_testing.workspace = true

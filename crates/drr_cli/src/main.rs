@@ -58,6 +58,7 @@ struct Options {
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
+    drr_core::run::hide_reported_panics();
     let result = match &cli.command {
         Command::Build(options) => run(options, false),
         Command::Check(options) => run(options, true),
@@ -78,6 +79,9 @@ fn generators(package: &Package) -> Result<Vec<Box<dyn Generator>>> {
         drr_freezed::load(package)?,
         drr_json::load(package)?,
         drr_retrofit::load(package)?,
+        drr_riverpod::load(package)?,
+        drr_mockito::load(package)?,
+        drr_injectable::load(package)?,
         drr_envied::load(package)?,
     ];
     let out: Vec<_> = all.into_iter().flatten().collect();
@@ -214,10 +218,13 @@ fn build_filter(filter: &str, package: &Package) -> Result<Option<regex::Regex>>
 
 /// The name of each generator, its package, and how to know its code: the end
 /// of the file name, or the header of its part of a file.
-const GENERATORS: [(&str, &str, &str); 4] = [
+const GENERATORS: [(&str, &str, &str); 7] = [
     ("freezed", "freezed", ".freezed.dart"),
     ("json", "json_serializable", "JsonSerializableGenerator"),
     ("retrofit", "retrofit_generator", "RetrofitGenerator"),
+    ("riverpod", "riverpod_generator", "RiverpodGenerator"),
+    ("mockito", "mockito", ".mocks.dart"),
+    ("injectable", "injectable_generator", ".config.dart"),
     ("envied", "envied_generator", "EnviedGenerator"),
 ];
 

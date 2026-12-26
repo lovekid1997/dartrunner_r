@@ -57,10 +57,11 @@ impl Cache {
         }
     }
 
-    /// The saved result with this name and key.
+    /// The saved result with this name and key, also of this run.
     pub fn get(&self, name: &str, key: &Hash128) -> Option<Saved> {
-        let (saved, result) = self.outputs.get(name)?;
-        (saved == key).then(|| result.clone())
+        let is_same = |(saved, result): &(Hash128, Saved)| (saved == key).then(|| result.clone());
+        (self.outputs.get(name).and_then(is_same))
+            .or_else(|| self.new.lock().unwrap().get(name).and_then(is_same))
     }
 
     pub fn put(&self, name: String, key: Hash128, result: Saved) {
