@@ -573,10 +573,22 @@ where
         let mut named_arguments = Vec::new();
         let mut has_private = false;
         let mut is_named = false;
-        for parameter in member::formal_parameters(&ctx, method) {
+        let parameters = member::formal_parameters(&ctx, method);
+        let is_optional = |p: &ElemRef| {
+            let element = member::base_element(&ctx, *p);
+            let formal = element.cast::<dartr_element::FormalParameterElement>();
+            formal.is_some_and(|f| ctx.get(f).kind == ParameterKind::Positional)
+        };
+        let is_merged = self.uris.engine.merges_as_required
+            && parameters.iter().any(is_optional)
+            && self.is_merged(method);
+        for parameter in parameters {
             let element = member::base_element(&ctx, parameter);
             let formal = element.cast::<dartr_element::FormalParameterElement>();
-            let kind = ctx.get(formal.context("a parameter")?).kind;
+            let mut kind = ctx.get(formal.context("a parameter")?).kind;
+            if is_merged && kind == ParameterKind::Positional {
+                kind = ParameterKind::Required;
+            }
             let mut name = self.name(parameter).to_owned();
             if self.version >= V5_4_5 && kind::is_positional(kind) && matches!(&*name, "" | "_") {
                 name = format!("_{}", positional_arguments.len());
@@ -624,6 +636,43 @@ where
         };
         self.close_scope(&names);
         Ok(out + &body + self.end)
+    }
+
+    /// Whether the analyzer makes this method of the mocked class from several
+    /// inherited ones with other types.
+    fn is_merged(&self, method: ElemRef) -> bool {
+        let ctx = &self.ctx;
+        let base = member::base_element(ctx, method);
+        let lookup = member::lookup_name(ctx, ElemRef::Base(base)).unwrap_or_default();
+        let library = ctx.element_data(base).and_then(|d| d.library);
+        let name = Name::for_library(ctx, library, &lookup);
+        let mut todo = vec![self.target().class];
+        let mut seen = HashSet::new();
+        while let Some(class) = todo.pop() {
+            let interface = self.manager.get_interface(class);
+            if !seen.insert(class) || interface.declared.get(&name).is_some() {
+                continue;
+            }
+            if let Some(candidates) = interface.combined_signatures.get(&name) {
+                let types = candidates.iter().map(|&c| member::type_(ctx, c));
+                let types: Vec<TypeId> = types.collect();
+                let is_valid =
+                    |t: &&TypeId| types.iter().all(|&o| self.types.is_subtype_of(**t, o));
+                let mut valid = types.iter().filter(is_valid);
+                if let Some(first) = valid.next()
+                    && !valid.all(|&t| ctx.dart_eq(t, *first))
+                {
+                    return true;
+                }
+            }
+            let supertype = ctx.element_supertype(class);
+            let parents = (supertype.iter())
+                .chain(ctx.element_superclass_constraints(class))
+                .chain(ctx.element_mixins(class))
+                .chain(ctx.element_interfaces(class));
+            todo.extend(parents.filter_map(|&p| ctx.interface_element(p)));
+        }
+        false
     }
 
     /// The call of `noSuchMethod` for a method.

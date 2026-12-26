@@ -45,22 +45,24 @@ steps that did not change took 1.4x to 1.6x longer in it.
 
 | Package | Versions |
 |---|---|
-| freezed | 2.2.0, 2.2.1, 2.3.0, 2.3.1, 2.3.2, 2.3.3, 2.3.4, 2.3.5, 2.4.1, 2.4.2, 2.4.3, 2.4.4, 2.4.5, 2.4.6, 2.4.7, 2.4.8, 2.5.0, 2.5.1, 2.5.2, 2.5.3, 2.5.4, 2.5.5, 2.5.6, 2.5.7 |
-| retrofit_generator | 4.2.0, 5.0.0, 5.0.0+1, 6.0.0, 6.0.0+1, 6.0.0+2, 6.0.0+3, 7.0.0, 7.0.1, 7.0.1+1, 7.0.2, 7.0.3, 7.0.5, 7.0.6, 7.0.7, 7.0.8, 8.0.0, 8.0.1, 8.0.2, 8.0.3, 8.0.4, 8.0.5, 8.0.6, 8.1.0, 8.1.1, 8.1.2, 8.2.0, 8.2.1, 9.0.0, 9.1.0, 9.1.1, 9.1.2, 9.1.3, 9.1.4, 9.1.5 |
-| envied_generator | 0.3.0+1, 0.3.0+2, 0.3.0+3, 0.5.0, 0.5.1, 0.5.2, 0.5.3, 0.5.4, 0.5.4+1, 1.0.0, 1.0.1, 1.1.0, 1.1.1 |
-| json_serializable | 6.5.4, 6.6.0, 6.6.1, 6.6.2, 6.7.0, 6.7.1, 6.8.0, 6.9.0 |
-| riverpod_generator | 2.3.0, 2.3.1, 2.3.2, 2.3.3, 2.3.5, 2.3.6, 2.3.7, 2.3.8, 2.3.9, 2.3.10, 2.3.11, 2.4.0, 2.4.2, 2.4.3, 2.4.4, 2.6.1, 2.6.2, 2.6.3 |
-| mockito | 5.3.2, 5.4.0, 5.4.1, 5.4.2, 5.4.3, 5.4.4 |
-| injectable_generator | 2.2.0, 2.3.0, 2.4.0, 2.4.1, 2.4.2, 2.5.0, 2.5.1, 2.6.0, 2.6.1, 2.6.2 |
+| freezed | 2.2.0, 2.2.1, 2.3.0, 2.3.1, 2.3.2, 2.3.3, 2.3.4, 2.3.5, 2.4.1, 2.4.2, 2.4.3, 2.4.4, 2.4.5, 2.4.6, 2.4.7, 2.4.8, 2.5.0, 2.5.1, 2.5.2, 2.5.3, 2.5.4, 2.5.5, 2.5.6, 2.5.7, 2.5.8, 3.0.0, 3.0.1, 3.0.2, 3.0.3, 3.0.4, 3.0.5, 3.0.6, 3.1.0, 3.2.0, 3.2.1, 3.2.2, 3.2.3, 3.2.4, 3.2.5 |
+| retrofit_generator | 4.2.0, 5.0.0, 5.0.0+1, 6.0.0, 6.0.0+1, 6.0.0+2, 6.0.0+3, 7.0.0, 7.0.1, 7.0.1+1, 7.0.2, 7.0.3, 7.0.5, 7.0.6, 7.0.7, 7.0.8, 8.0.0, 8.0.1, 8.0.2, 8.0.3, 8.0.4, 8.0.5, 8.0.6, 8.1.0, 8.1.1, 8.1.2, 8.2.0, 8.2.1, 9.0.0, 9.1.0, 9.1.1, 9.1.2, 9.1.3, 9.1.4, 9.1.5, 9.1.7, 9.1.8, 9.1.9, 9.2.0, 9.3.0, 9.6.0, 9.7.0, 10.0.0, 10.0.1, 10.0.2, 10.0.4, 10.0.5, 10.0.6, 10.1.0, 10.1.1, 10.1.2, 10.1.3, 10.1.4, 10.2.0, 10.2.1, 10.2.3, 10.2.4, 10.2.5, 10.2.6, 10.2.7, 10.2.8, 10.2.9, 10.3.2, 10.3.3, 10.3.4 |
+| envied_generator | 0.3.0+1, 0.3.0+2, 0.3.0+3, 0.5.0, 0.5.1, 0.5.2, 0.5.3, 0.5.4, 0.5.4+1, 1.0.0, 1.0.1, 1.1.0, 1.1.1, 1.2.0, 1.2.1, 1.3.0, 1.3.1, 1.3.2, 1.3.3, 1.3.4, 1.3.5, 1.3.6, 1.3.7, 1.3.8, 1.3.9, 1.3.10, 1.3.11 |
+| json_serializable | 6.5.4, 6.6.0, 6.6.1, 6.6.2, 6.7.0, 6.7.1, 6.8.0, 6.9.0, 6.9.1, 6.9.2, 6.9.3, 6.9.4, 6.9.5, 6.10.0, 6.11.0, 6.11.1, 6.11.2, 6.11.3, 6.11.4, 6.12.0, 6.13.0, 6.13.1, 6.13.2, 6.14.0, 6.14.1 |
+| riverpod_generator | 2.3.0, 2.3.1, 2.3.2, 2.3.3, 2.3.5, 2.3.6, 2.3.7, 2.3.8, 2.3.9, 2.3.10, 2.3.11, 2.4.0, 2.4.2, 2.4.3, 2.4.4, 2.6.1, 2.6.2, 2.6.3, 2.6.4, 2.6.5, 3.0.0, 3.0.1, 3.0.2, 3.0.3, 4.0.0+1, 4.0.2, 4.0.3, 4.0.4 |
+| mockito | 5.3.2, 5.4.0, 5.4.1, 5.4.2, 5.4.3, 5.4.4, 5.4.5, 5.4.6, 5.5.0, 5.5.1, 5.6.1, 5.6.3, 5.6.4 |
+| injectable_generator | 2.2.0, 2.3.0, 2.4.0, 2.4.1, 2.4.2, 2.5.0, 2.5.1, 2.6.0, 2.6.1, 2.6.2, 2.7.0, 2.8.0, 2.8.1, 2.9.0, 2.9.1, 2.10.0, 2.11.0, 2.11.1, 2.12.0, 2.12.1, 3.0.0, 3.0.1, 3.0.2 |
 
 - **Systems: macOS on Apple silicon, and Linux on x64 and arm64** with glibc 2.30
   or later, such as Debian 11 and Ubuntu 20.04. Not Alpine, Windows or Intel
   Macs.
 - Only the generators that the project has run: none of them is required.
-- The versions come from `pubspec.lock`. Any other version is an error. Newer
-  versions, such as freezed 3, are not supported yet.
-- The output is compared with the originals with Dart 3.5, and for some older
-  versions also with Dart 2.18. With an old dart_style, line breaks may differ.
+- The versions come from `pubspec.lock`. Any other version is an error. The
+  newest ones, such as freezed 4, are not supported yet.
+- **Flutter 3.3 to 3.38** (Dart 2.18 to 3.10). The output is compared with the
+  originals with Flutter 3.3, 3.24, 3.29 and 3.38. Later versions work with the
+  generators in this table too, but had few tests so far. With an old
+  dart_style, line breaks may differ.
 - Other generators, such as auto_route_generator and drift_dev, still need
   `build_runner`.
 
@@ -117,7 +119,7 @@ shows them for all seven generators.
 The output:
 
 ```
-drr 1.0.1 · my_app
+drr 1.1.0 · my_app
 freezed 2.5.2 · json_serializable 6.8.0
 
   ✓ Read       145 files        12 ms

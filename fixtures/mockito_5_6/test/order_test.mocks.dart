@@ -4,10 +4,10 @@
 
 // ignore_for_file: no_leading_underscores_for_library_prefixes
 
-import 'dart:async' as _i6;
+import 'dart:async' as _i5;
 
 import 'package:mockito/mockito.dart' as _i1;
-import 'package:mockito/src/dummies.dart' as _i5;
+import 'package:mockito/src/dummies.dart' as _i6;
 import 'package:mockito_5_6_fixtures/api.dart' as _i2;
 import 'package:mockito_5_6_fixtures/hidden.dart' as _i3;
 import 'package:mockito_5_6_fixtures/other.dart' as _i4;
@@ -97,6 +97,84 @@ class MockDefaults extends _i1.Mock implements _i2.Defaults {
           as int);
 }
 
+/// A class which mocks [Merged].
+///
+/// See the documentation for Mockito's code generation for more information.
+class MockMerged extends _i1.Mock implements _i2.Merged {
+  MockMerged() {
+    _i1.throwOnMissingStub(this);
+  }
+
+  @override
+  void declared([int? a]) => super.noSuchMethod(
+    Invocation.method(#declared, [a]),
+    returnValueForMissingStub: null,
+  );
+
+  @override
+  _i5.Future<Object?> both([int? a, String? b]) =>
+      (super.noSuchMethod(
+            Invocation.method(#both, [a, b]),
+            returnValue: _i5.Future<Object?>.value(),
+          )
+          as _i5.Future<Object?>);
+
+  @override
+  int narrower([int? a]) =>
+      (super.noSuchMethod(Invocation.method(#narrower, [a]), returnValue: 0)
+          as int);
+}
+
+/// A class which mocks [Swapped].
+///
+/// See the documentation for Mockito's code generation for more information.
+class MockSwapped extends _i1.Mock implements _i2.Swapped {
+  MockSwapped() {
+    _i1.throwOnMissingStub(this);
+  }
+
+  @override
+  _i5.Future<Object?> both([int? a, String? b]) =>
+      (super.noSuchMethod(
+            Invocation.method(#both, [a, b]),
+            returnValue: _i5.Future<Object?>.value(),
+          )
+          as _i5.Future<Object?>);
+
+  @override
+  int narrower([int? a]) =>
+      (super.noSuchMethod(Invocation.method(#narrower, [a]), returnValue: 0)
+          as int);
+}
+
+/// A class which mocks [Below].
+///
+/// See the documentation for Mockito's code generation for more information.
+class MockBelow extends _i1.Mock implements _i2.Below {
+  MockBelow() {
+    _i1.throwOnMissingStub(this);
+  }
+
+  @override
+  void declared([int? a]) => super.noSuchMethod(
+    Invocation.method(#declared, [a]),
+    returnValueForMissingStub: null,
+  );
+
+  @override
+  _i5.Future<Object?> both([int? a, String? b]) =>
+      (super.noSuchMethod(
+            Invocation.method(#both, [a, b]),
+            returnValue: _i5.Future<Object?>.value(),
+          )
+          as _i5.Future<Object?>);
+
+  @override
+  int narrower([int? a]) =>
+      (super.noSuchMethod(Invocation.method(#narrower, [a]), returnValue: 0)
+          as int);
+}
+
 /// A class which mocks [Generic].
 ///
 /// See the documentation for Mockito's code generation for more information.
@@ -105,8 +183,8 @@ class MockGeneric<T extends Object> extends _i1.Mock implements _i2.Generic<T> {
   T get value =>
       (super.noSuchMethod(
             Invocation.getter(#value),
-            returnValue: _i5.dummyValue<T>(this, Invocation.getter(#value)),
-            returnValueForMissingStub: _i5.dummyValue<T>(
+            returnValue: _i6.dummyValue<T>(this, Invocation.getter(#value)),
+            returnValueForMissingStub: _i6.dummyValue<T>(
               this,
               Invocation.getter(#value),
             ),
@@ -182,14 +260,14 @@ class MockFakes extends _i1.Mock implements _i2.Fakes {
           as _i2.Box<int>);
 
   @override
-  _i6.Future<_i2.Generic<int>> future() =>
+  _i5.Future<_i2.Generic<int>> future() =>
       (super.noSuchMethod(
             Invocation.method(#future, []),
-            returnValue: _i6.Future<_i2.Generic<int>>.value(
+            returnValue: _i5.Future<_i2.Generic<int>>.value(
               _FakeGeneric_1<int>(this, Invocation.method(#future, [])),
             ),
           )
-          as _i6.Future<_i2.Generic<int>>);
+          as _i5.Future<_i2.Generic<int>>);
 }
 
 /// A class which mocks [Wildcards].
@@ -259,7 +337,7 @@ class MockFields extends _i1.Mock implements _i2.Fields {
   String get label =>
       (super.noSuchMethod(
             Invocation.getter(#label),
-            returnValue: _i5.dummyValue<String>(
+            returnValue: _i6.dummyValue<String>(
               this,
               Invocation.getter(#label),
             ),

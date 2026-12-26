@@ -110,3 +110,30 @@ abstract class Private {
   void take(_Private p);
   Secret wrapped();
 }
+
+abstract class First {
+  Future<void> both([int? a, String b = 'x']);
+  Object? same([int? a]);
+  void named({int? a});
+  void declared([int? a]);
+  int narrower([int? a]);
+}
+
+abstract class Second {
+  Future both([int? a, String b = 'y']);
+  Object? same([int? a]);
+  dynamic named({int? a});
+  dynamic declared([int? a]);
+  num narrower([int? a]);
+}
+
+abstract class Merged implements First, Second {
+  @override
+  void declared([int? a]);
+}
+
+abstract class Swapped extends Second implements First {}
+
+/// {@template unclosed}
+/// Since build_resolvers 2.4.4, this is no error.
+abstract class Below extends Merged {}

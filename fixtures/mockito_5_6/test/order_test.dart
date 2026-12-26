@@ -16,5 +16,8 @@ int get d => 1;
 @GenerateNiceMocks([MockSpec<Defaults>()])
 class E {}
 
+@GenerateMocks([Merged, Swapped, Below])
+class F {}
+
 @GenerateNiceMocks([MockSpec<Generic>()])
 extension on int {}

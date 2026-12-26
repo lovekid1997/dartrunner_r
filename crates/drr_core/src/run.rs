@@ -596,7 +596,9 @@ impl Run<'_> {
         // For each job, its key and the saved results, or the generators that
         // must run.
         let rules = Rules {
-            doc_errors: !self.package.is_older("analyzer", [6, 3, 0]),
+            // Since 2.4.4, only errors count, not all diagnostics.
+            doc_errors: !self.package.is_older("analyzer", [6, 3, 0])
+                && self.package.is_older("build_resolvers", [2, 4, 4]),
         };
         let mut problems = program.problems(&paths, &rules);
         if self.package.is_older("analyzer", [6, 5, 0]) {

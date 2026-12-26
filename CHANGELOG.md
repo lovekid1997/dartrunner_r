@@ -3,6 +3,41 @@
 One program supports several versions of a generator: it reads the version
 from `pubspec.lock`. Each release is a git tag.
 
+## 1.1.0
+
+**Flutter 3.3 to 3.38** (Dart 2.18 to 3.10) is now supported. Until now, that was
+Flutter 3.3 to 3.24.
+
+New versions of all seven generators:
+
+| Generator | Until now | Now also |
+|---|---|---|
+| freezed | 2.5.7 | 2.5.8 to 3.2.5 |
+| retrofit_generator | 9.1.5 | 9.1.7 to 10.3.4 |
+| json_serializable | 6.9.0 | 6.9.1 to 6.14.1 |
+| riverpod_generator | 2.6.3 | 2.6.4 to 4.0.4 |
+| mockito | 5.4.4 | 5.4.5 to 5.6.4 |
+| injectable_generator | 2.6.2 | 2.7.0 to 3.0.2 |
+| envied_generator | 1.1.1 | 1.2.0 to 1.3.11 |
+
+[SUPPORT.md](https://github.com/lovekid1997/dartrunner_r/blob/main/docs/SUPPORT.md)
+has the versions that are left out. Not supported yet: freezed 4 and other
+generators that need Dart 3.12, and primary constructors.
+
+Also new:
+
+- The "tall" style of dart_style 3, by the language version of each library.
+- The `header` option of `source_gen:combining_builder`.
+
+Fixes, for all versions:
+
+- json_serializable: the order of the fields of a class that extends a class of
+  the Dart SDK, and converters for nullable record types.
+- injectable: the order of registrations when a config file imports a library both
+  by a relative and by an absolute path.
+- With build_resolvers 2.4.4 or later, a `{@template}` without an end in a doc
+  comment is no error any more.
+
 ## 1.0.1
 
 Only documents: the benchmark was measured again with 1.0.0, and there is an example

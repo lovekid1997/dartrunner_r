@@ -88,6 +88,8 @@ pub fn load(package: &Package) -> Result<Option<Box<dyn Generator>>> {
         engine: Engine {
             is_10_2: !package.is_older("analyzer", [10, 2, 0]),
             reads_parts: !package.is_older("source_gen", [3, 0, 0]),
+            merges_as_required: !package.is_older("analyzer", [7, 3, 0])
+                && package.is_older("analyzer", [12, 1, 0]),
             getters_first: !package.is_older("analyzer", [7, 4, 0]),
             is_8: !package.is_older("analyzer", [8, 0, 0]),
         },
@@ -141,6 +143,9 @@ pub struct Engine {
     /// Since 8.0, the parameter of the setter of a variable is `value`, not
     /// `_name`, and the name of a unary minus is `unary-`.
     pub is_8: bool,
+    /// From 7.3 to 12.0, two different signatures of a method give one where
+    /// optional positional parameters are required.
+    pub merges_as_required: bool,
     /// See [order::Order].
     pub getters_first: bool,
 }
