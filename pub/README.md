@@ -30,6 +30,19 @@ build script. All 2104 outputs were the same as those of `build_runner`. Of
 these, 59 are envied files with random keys: their decoded values are the same.
 Other programs were running during the measurement, for both alike.
 
+### The newest versions
+
+Two packages from pub.dev with freezed 4.0.3, json_serializable 6.15.2,
+retrofit_generator 10.3.4 and Dart 3.13.7, on the same computer. Median of 3 runs
+without outputs and caches.
+
+| | build_runner 2.17 | drr 1.4.0 | |
+|---|---|---|---|
+| kreuzberg_cloud_sdk, 246 files | 22.6 s | 0.6 s | over 30x faster |
+| fluxer_dart, 511 files | 22.5 s | 0.6 s | over 30x faster |
+
+All 757 files were the same.
+
 ### A real app in CI
 
 The code generation step of the Docker build of a Flutter app, with about 400
