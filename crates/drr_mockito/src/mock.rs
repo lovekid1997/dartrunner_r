@@ -17,7 +17,7 @@ use dartr_typesystem::type_algebra::MapSubstitution;
 use dartr_typesystem::type_ext as kind;
 use dartr_typesystem::{TypeExt, TypeSystem, member};
 use drr_core::constants::Constants;
-use drr_core::element::{display, exported};
+use drr_core::element::{all_supertypes, display, exported};
 use drr_core::emit;
 
 use crate::Version::{self, *};
@@ -123,6 +123,16 @@ where
     /// `_checkMethodsToStubAreValid`.
     pub fn check(&self, target: &Target) -> Result<()> {
         let ctx = &self.ctx;
+        // The original leaves such a method out.
+        for class in std::iter::once(target.class).chain(all_supertypes(ctx, target.class)) {
+            let mut names = HashSet::new();
+            let methods = ctx.interface(class).methods.iter().map(|m| m.raw());
+            for name in methods.filter_map(|m| ctx.element_name(m)) {
+                if !names.insert(name) {
+                    bail!("`{}` has two methods `{name}`", name_of(ctx, class.raw()));
+                }
+            }
+        }
         let substitution = MapSubstitution::from_interface_type(ctx, target.class_type);
         for member in self.members(target.class, &substitution) {
             let name = self.name(member);

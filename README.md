@@ -3,8 +3,8 @@
 Generates Dart code without `build_runner`. The generators are ported to Rust
 and write the same files as the originals. The program is `drr`.
 
-**Status: early.** Check the output against `build_runner` before you rely on
-it. Tested on **macOS on Apple silicon** and
+The outputs were compared with those of the originals on more than 300 open
+source packages. Still run `check` once before you replace `build_runner`. Tested on **macOS on Apple silicon** and
 **Linux** (arm64 and x64).
 
 | Generator | Versions |
@@ -84,7 +84,7 @@ Run `dart pub get` or `flutter pub get` first.
 The output:
 
 ```
-drr 0.5.0 · my_app
+drr 1.0.0 · my_app
 freezed 2.5.2 · json_serializable 6.8.0
 
   ✓ Read       145 files        12 ms

@@ -60,6 +60,8 @@ fn constructor_by_name(
     class: EId<InterfaceElement>,
     name: &str,
 ) -> Option<EId<ConstructorElement>> {
+    // As `getNamedConstructor`.
+    let name = if name == "new" { "" } else { name };
     ctx.interface(class).constructors.iter().copied().find(|c| {
         let found = match ctx.element_name(c.raw()) {
             None | Some("new") => "",

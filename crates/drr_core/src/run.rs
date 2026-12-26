@@ -322,8 +322,12 @@ impl Run<'_> {
             }
             if view.shared && !shown.shared {
                 shown.shared = true;
-                shared = self.combine_all(std::mem::take(&mut parts));
-                self.show(SHARED_EXTENSION, &found, &shared);
+                let taken = std::mem::take(&mut parts);
+                let seen: Vec<Output> = (taken.iter())
+                    .map(|(output, parts)| (output.clone(), Ok(self.seen(output, parts, &found))))
+                    .collect();
+                shared = self.combine_all(taken);
+                self.show(SHARED_EXTENSION, &found, &seen);
             }
             let mut results = Vec::new();
             if view.shared {
@@ -475,8 +479,7 @@ impl Run<'_> {
         for (_, file, text) in found.on_disk.iter().filter(|f| f.0 == extension) {
             // Without an output here, only code of others is current.
             let is_ours = extension == SHARED_EXTENSION && is_generated(file, text);
-            let has_failed = || outputs.iter().any(|o| o.0 == *file && o.1.is_err());
-            if !is_ours || has_failed() {
+            if !is_ours {
                 show_part(&self.absolute(file), text.clone());
             }
         }
@@ -485,6 +488,40 @@ impl Run<'_> {
                 show_part(&self.absolute(output), content.clone());
             }
         }
+    }
+
+    /// What later generators see of the `.g.dart` file [output]. When a
+    /// generator fails, the original has the sections of the others. Here also
+    /// the old section of the one that failed: it can be right, for code that is
+    /// only not supported.
+    fn seen(&self, output: &str, parts: &[(&str, Part)], found: &Found) -> Option<String> {
+        let on_disk = found.on_disk.iter().find(|f| f.1 == output);
+        let on_disk = on_disk.map_or("", |f| f.2.as_str());
+        let mut contents: Vec<(&str, String)> = Vec::new();
+        let mut header = None;
+        for (id, part) in parts {
+            match part {
+                Err(_) => contents.extend(old_sections(on_disk, id).map(|text| (*id, text))),
+                Ok(None) => {}
+                Ok(Some((content, h))) => {
+                    contents.push((*id, content.clone()));
+                    header = Some(h);
+                }
+            }
+        }
+        contents.sort_by_key(|c| c.0);
+        let Some(header) = header else {
+            // Nothing new.
+            let has_old = !contents.is_empty() && is_generated(output, on_disk);
+            return has_old.then(|| on_disk.to_owned());
+        };
+        Some(combine(
+            &self.combining,
+            header.language_override,
+            &header.part_of,
+            file_name(output.strip_suffix(SHARED_EXTENSION).unwrap_or(output)),
+            &contents,
+        ))
     }
 
     fn combine_all(&self, parts: BTreeMap<String, Vec<(&str, Part)>>) -> Vec<Output> {
@@ -560,11 +597,15 @@ impl Run<'_> {
             doc_errors: !self.package.is_older("analyzer", [6, 3, 0]),
         };
         let mut problems = program.problems(&paths, &rules);
-        if self.package.is_older("analyzer", [6, 0, 0]) {
+        if self.package.is_older("analyzer", [6, 5, 0]) {
+            let has_no_types = self.package.is_older("analyzer", [6, 0, 0]);
             let problem = |path: &String| {
                 let text = std::fs::read_to_string(path).unwrap_or_default();
-                let is_new = EXTENSION_TYPE.is_match(&text);
-                is_new.then(|| "extension types need analyzer 6 or later".to_owned())
+                if has_no_types && EXTENSION_TYPE.is_match(&text) {
+                    return Some("extension types need analyzer 6 or later".to_owned());
+                }
+                let is_new = text.contains(".new") && NEW_ANNOTATION.is_match(&text);
+                is_new.then(|| "an annotation with `.new` needs analyzer 6.5 or later".to_owned())
             };
             let new: Vec<_> = paths.par_iter().map(problem).collect();
             for (problem, new) in problems.iter_mut().zip(new) {
@@ -926,6 +967,27 @@ const SECTIONS: &[&str] = &[
     "RiverpodGenerator",
 ];
 
+/// The sections of the builder [id] in [text], a `.g.dart` file.
+fn old_sections(text: &str, id: &str) -> Option<String> {
+    let names: &[&str] = match id {
+        "envied" => &["EnviedGenerator"],
+        "json_serializable" => &["JsonSerializableGenerator", "JsonLiteralGenerator"],
+        "retrofit" => &["RetrofitGenerator"],
+        _ => &["RiverpodGenerator"],
+    };
+    let line = format!("// {}\n", "*".repeat(74));
+    // Before the first line, then the names and the code in turn.
+    let mut pieces = text.split(line.as_str()).skip(1);
+    let mut out = String::new();
+    while let (Some(name), Some(code)) = (pieces.next(), pieces.next()) {
+        let is_own = (name.trim().strip_prefix("// ")).is_some_and(|n| names.contains(&n));
+        if is_own {
+            out.push_str(&format!("{line}{name}{line}{code}"));
+        }
+    }
+    (!out.is_empty()).then_some(out)
+}
+
 /// Whether the generators here wrote all of [text], a file at [output] on disk.
 pub fn is_generated(output: &str, text: &str) -> bool {
     if output.ends_with(".mocks.dart") {
@@ -1004,6 +1066,9 @@ fn has_nullable_null(ast: &Ast, node: NodeId) -> bool {
             .any(|c| has_nullable_null(ast, c))
 }
 
+static NEW_ANNOTATION: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"@[\w$]+(?:\.[\w$]+)?(?:<[^()\n]*>)?\.new\b").expect("the pattern is valid")
+});
 static EXTENSION_TYPE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?m)^extension\s+type\s+(?:const\s+)?\w+\s*[<(.]").unwrap());
 static PRIVATE_NAME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b_\$\w+").unwrap());
@@ -1056,4 +1121,35 @@ pub fn output_path(input: &str, extension: &str) -> String {
         "{}{extension}",
         input.strip_suffix(".dart").unwrap_or(input)
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The sections of a generator that failed.
+    #[test]
+    fn sections_of_a_file() {
+        let line = format!("// {}\n", "*".repeat(74));
+        let section = |name: &str, code: &str| format!("{line}// {name}\n{line}\n{code}\n");
+        let (literal, provider) = (
+            section("JsonLiteralGenerator", "a"),
+            section("RiverpodGenerator", "b"),
+        );
+        let file = format!("// header\n\npart of 'a.dart';\n\n{literal}{provider}");
+        assert_eq!(old_sections(&file, "json_serializable"), Some(literal));
+        assert_eq!(old_sections(&file, "riverpod"), Some(provider));
+        assert_eq!(old_sections(&file, "envied"), None);
+        assert_eq!(old_sections("", "envied"), None);
+    }
+
+    #[test]
+    fn annotations_with_new() {
+        for text in ["@A.new()", "class B {} @p.A<int>.new() class C {}"] {
+            assert!(NEW_ANNOTATION.is_match(text), "{text}");
+        }
+        for text in ["@A() const x = A.new;", "@A(B.new)", "@A.newest()"] {
+            assert!(!NEW_ANNOTATION.is_match(text), "{text}");
+        }
+    }
 }

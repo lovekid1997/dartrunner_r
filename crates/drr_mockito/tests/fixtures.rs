@@ -61,6 +61,14 @@ fn wrong_code() {
             "class N { List<Null?> f() => []; }\n@GenerateNiceMocks([MockSpec<N>()])",
             "Null?",
         ),
+        (
+            "class D { D([String b = Unknown.k]); }\n@GenerateMocks([D])",
+            "default value",
+        ),
+        (
+            "class T { int f() => 1; int f() => 2; }\nclass U extends T {}\n@GenerateMocks([U])",
+            "two methods `f`",
+        ),
     ];
     for (i, (annotation, _)) in cases.iter().enumerate() {
         let code = format!(

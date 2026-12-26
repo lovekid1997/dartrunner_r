@@ -4,8 +4,9 @@ Generates the code of freezed, json_serializable, retrofit, riverpod, mockito,
 injectable and envied without `build_runner`. The generators are ported to Rust
 and write the same files as the originals.
 
-**Status: early.** Compare the output with `build_runner` before you rely on
-it: `drr check` does that and writes nothing.
+The outputs were compared with those of the originals on more than 300 open
+source packages. Still run `check` once before you replace `build_runner`: it
+compares the files and writes nothing.
 
 ## Supported
 
@@ -113,7 +114,7 @@ The options in `build.yaml` are used, as with `build_runner`.
 The output:
 
 ```
-drr 0.5.0 · my_app
+drr 1.0.0 · my_app
 freezed 2.5.2 · json_serializable 6.8.0
 
   ✓ Read       145 files        12 ms

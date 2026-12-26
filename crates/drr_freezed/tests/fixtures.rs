@@ -102,4 +102,16 @@ fn text_of_a_redirect() {
             }
         }
     }
+
+    // `new` is the constructor without a name. Newer versions write wrong code.
+    let source = "import 'package:freezed_annotation/freezed_annotation.dart';\n\
+                  part 'n.freezed.dart';\n\
+                  @freezed\nclass N with _$N { const factory N.new(int a) = _N; }\n";
+    fs::write(package.join("lib/n.dart"), source).unwrap();
+    let results = run();
+    let new = results.iter().find(|r| r.0 == "lib/n.freezed.dart");
+    let content = new.unwrap().1.as_ref().unwrap().as_ref().unwrap();
+    assert!(content.contains("implements _N"), "{content}");
+    lock_version(&package, "freezed", "2.5.2");
+    assert!(error_of(&run(), "lib/n.freezed.dart").contains("does not parse"));
 }

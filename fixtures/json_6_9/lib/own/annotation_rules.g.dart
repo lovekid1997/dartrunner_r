@@ -31,6 +31,14 @@ const _$WithGetterEnumMap = {
   WithGetter.second: null,
 };
 
+NamedNew _$NamedNewFromJson(Map<String, dynamic> json) => NamedNew.new(
+      (json['a'] as num).toInt(),
+    );
+
+Map<String, dynamic> _$NamedNewToJson(NamedNew instance) => <String, dynamic>{
+      'a': instance.a,
+    };
+
 // **************************************************************************
 // JsonLiteralGenerator
 // **************************************************************************

@@ -163,9 +163,11 @@ impl<'c, 'a> Uris<'c, 'a> {
         let parameter = parameter.cast::<FormalParameterElement>();
         if let Some(parameter) = parameter
             && dump::constant_initializer2(ctx, parameter.raw()).is_some()
-            && let Some(value) = self.constants.value_of(parameter.raw())
         {
-            self.add_types_of(ctx, &value);
+            match self.constants.value_of(parameter.raw()) {
+                Some(value) => self.add_types_of(ctx, &value),
+                None => self.problem = Some("an error"),
+            }
         }
     }
 

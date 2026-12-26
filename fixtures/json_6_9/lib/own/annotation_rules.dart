@@ -58,3 +58,10 @@ void third() {}
 
 @JsonLiteral('literal_places.json')
 class First {}
+
+/// `new` is the constructor without a name.
+@JsonSerializable(constructor: 'new')
+class NamedNew {
+  NamedNew(this.a);
+  final int a;
+}

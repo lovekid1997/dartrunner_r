@@ -3,6 +3,27 @@
 One program supports several versions of a generator: it reads the version
 from `pubspec.lock`. Each release is a git tag.
 
+## 1.0.0
+
+The first stable release. From now on, version numbers follow semantic versioning.
+
+**Breaking:** change the version in `pubspec.yaml` to `^1.0.0`. Code that gave a
+file until now can be an error, where the original also fails or writes something
+else:
+
+- mockito: a default value that cannot be resolved, also of a constructor, and a
+  class with two methods of the same name.
+- An annotation such as `@A.new()` with analyzer before 6.5.0.
+
+If you come from 0.4.0, also see the errors in the list of 0.5.0.
+
+Fixes:
+
+- When one generator fails for a library, mocks and injectable configs see the code
+  that the others wrote to the same `.g.dart` file. Before, they could be wrong.
+- freezed before 2.4.8: `factory A.new(...)`.
+- json_serializable: `@JsonSerializable(constructor: 'new')`.
+
 ## 0.5.0
 
 Many differences in rare code are fixed. They were found with 147 more open source

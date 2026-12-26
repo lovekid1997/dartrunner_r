@@ -121,6 +121,7 @@ exports, with all options of `MockSpec` and with `build_extensions`.
 Refused with an error, among others:
 
 - What the original refuses, such as a private type in a method.
+- A class with two methods of the same name. The original leaves them out.
 - A library without null safety.
 - A type argument in the annotation with a function type that has parameters:
   `MockSpec<A<void Function(int)>>()`. Mock a class that extends `A<...>`, or use

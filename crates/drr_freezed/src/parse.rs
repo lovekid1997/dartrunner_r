@@ -341,7 +341,12 @@ impl<'c, 'a, 'e> Parser<'c, 'a, 'e> {
         let ctx = self.ctx;
         let ast = &unit.ast;
         let c = &ast[node];
-        let name = c.name.map(|n| ast.tokens.lexeme(n)).unwrap_or_default();
+        let mut name = c.name.map(|n| ast.tokens.lexeme(n)).unwrap_or_default();
+        // From 2.4.8, the original takes the name from the code. It then writes
+        // code that does not parse.
+        if name == "new" && self.defaults.version < Version::V2_4_8 {
+            name = "";
+        }
         let parameters = ast.list(ast[c.parameters].parameters);
         // Before 2.4.8, the original takes the text after the last `=`.
         let is_read = c.factory_keyword.is_some() && name != "fromJson";
