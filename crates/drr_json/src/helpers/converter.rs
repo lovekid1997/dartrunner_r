@@ -9,6 +9,7 @@ use dartr_typesystem::TypeExt;
 use drr_core::constants::Value;
 use drr_core::element::{interface_of, is_named};
 
+use crate::Version;
 use crate::helpers::Helper;
 use crate::meta;
 use crate::types::{Code, if_null};
@@ -101,11 +102,16 @@ impl Helper<'_, '_, '_> {
 
     /// `_typeConverter`: of the field, its getter, the class or `converters`.
     pub fn converter(&self, target: TypeId) -> Result<Option<Converter>> {
-        let mut found = self.matches(target, self.field.id.raw())?;
-        if found.is_empty()
-            && let Some(getter) = self.field.getter(self.class.types.ctx)
-        {
-            found = self.matches(target, getter)?;
+        let getter = self.field.getter(self.class.types.ctx);
+        let mut places = vec![Some(self.field.id.raw()), getter];
+        if self.class.types.version >= Version::V6_10_0 {
+            places.reverse();
+        }
+        let mut found = Vec::new();
+        for place in places.into_iter().flatten() {
+            if found.is_empty() {
+                found = self.matches(target, place)?;
+            }
         }
         if found.is_empty() {
             found = self.matches(target, self.class.element.raw())?;

@@ -4,6 +4,7 @@ use anyhow::{Context, Result, bail};
 use dartr_ast::ParameterKind;
 use dartr_element::TypeId;
 
+use crate::Version;
 use crate::class::{Class, parameters};
 use crate::fields::{Field, Key};
 use crate::helpers::Helper;
@@ -46,12 +47,20 @@ impl Class<'_, '_> {
         let name = self.safe_name(key);
         let helper = Helper::new(self, field);
         let deserialize = |expression: &str| -> Result<String> {
-            let code = helper
-                .deserialize(target, expression, key.default_value.as_deref())
-                .with_context(|| {
-                    format!("Could not generate `fromJson` code for `{}`.", field.name)
-                })?;
-            Ok(code.to_string())
+            let code = if key.is_tri_state {
+                helper.deserialize_present(target, expression)
+            } else {
+                helper.deserialize(target, expression, key.default_value.as_deref())
+            };
+            let code = code.with_context(|| {
+                format!("Could not generate `fromJson` code for `{}`.", field.name)
+            })?;
+            let code = code.to_string();
+            if !key.is_tri_state {
+                return Ok(code);
+            }
+            helper.check_accepts_null(target)?;
+            Ok(format!("!json.containsKey({name}) ? null : {code}"))
         };
         if self.config.checked {
             let value = deserialize("v")?;
@@ -123,7 +132,7 @@ impl Class<'_, '_> {
             self.constructor_suffix()
         );
         for (parameters, is_named) in [(positional, false), (named, true)] {
-            if !parameters.is_empty() {
+            if !parameters.is_empty() && self.types.version < Version::V6_9_4 {
                 code.push('\n');
             }
             for parameter in parameters {

@@ -1,0 +1,29 @@
+targets:
+  $default:
+    builders:
+      json_serializable:
+        options:
+          run_only_if_triggered: false
+          any_map: true
+          constructor: make
+          create_field_map: true
+          create_json_keys: true
+          create_json_schema: true
+          date_time_utc: true
+          explicit_to_json: true
+          field_rename: snake
+          generic_argument_factories: true
+          include_if_null: false
+      source_gen:combining_builder:
+        options:
+          header: |
+
+            // The header.
+            // Second line.
+
+          ignore_for_file: [type=lint, unused_element]
+          include_part_name: true
+          preamble: |
+
+            // The preamble.
+

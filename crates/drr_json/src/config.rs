@@ -17,7 +17,9 @@ pub struct ClassConfig {
     pub create_to_json: bool,
     pub create_field_map: bool,
     pub create_json_keys: bool,
+    pub create_json_schema: bool,
     pub create_per_field_to_json: bool,
+    pub date_time_utc: bool,
     pub disallow_unrecognized_keys: bool,
     pub explicit_to_json: bool,
     pub field_rename: Rename,
@@ -35,7 +37,9 @@ impl Default for ClassConfig {
             create_to_json: true,
             create_field_map: false,
             create_json_keys: false,
+            create_json_schema: false,
             create_per_field_to_json: false,
+            date_time_utc: false,
             disallow_unrecognized_keys: false,
             explicit_to_json: false,
             field_rename: Rename::None,
@@ -93,6 +97,14 @@ pub fn flags(version: Version) -> Vec<Flag> {
             &mut c.create_json_keys
         }));
     }
+    if version >= Version::V6_12_0 {
+        flags.push(("create_json_schema", "createJsonSchema", |c| {
+            &mut c.create_json_schema
+        }));
+    }
+    if version >= Version::V6_13_0 {
+        flags.push(("date_time_utc", "dateTimeUtc", |c| &mut c.date_time_utc));
+    }
     flags
 }
 
@@ -114,6 +126,8 @@ impl ClassConfig {
             let flag = flags.iter().find(|f| f.0 == key);
             match (key, value) {
                 (_, Value::Null) if flag.is_some() => {}
+                // Of build_runner.
+                ("run_only_if_triggered", _) if version >= Version::V6_11_2 => {}
                 ("constructor" | "field_rename", Value::Null) => {}
                 (_, Value::Bool(b)) if flag.is_some() => {
                     if let Some(flag) = flag {
@@ -150,6 +164,12 @@ mod tests {
         assert!(found.create_per_field_to_json && found.create_json_keys);
         assert!(options("create_json_keys: true", Version::V6_7_0).is_err());
         assert!(options("create_per_field_to_json: true", Version::V6_5_4).is_err());
+        let yaml = "{create_json_schema: true, date_time_utc: true, run_only_if_triggered: true}";
+        let found = options(yaml, Version::V6_13_0).unwrap().class;
+        assert!(found.create_json_schema && found.date_time_utc);
+        assert!(options("create_json_schema: true", Version::V6_11_2).is_err());
+        assert!(options("date_time_utc: true", Version::V6_12_0).is_err());
+        assert!(options("run_only_if_triggered: true", Version::V6_11_0).is_err());
         assert!(options("no_such_option: true", Version::V6_9_0).is_err());
     }
 }

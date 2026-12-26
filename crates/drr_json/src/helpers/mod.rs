@@ -63,7 +63,32 @@ impl<'h, 'c, 'a> Helper<'h, 'c, 'a> {
     }
 
     pub fn deserialize(&self, t: TypeId, expression: &str, default: Option<&str>) -> Result<Code> {
-        let provided = default.is_some();
+        let code = self.decode(t, expression, default.is_some())?;
+        Ok(code.with_default(self.class.types.is_nullable(t), default))
+    }
+
+    /// `deserializePresentJsonValue`: without a check for `null`.
+    pub fn deserialize_present(&self, t: TypeId, expression: &str) -> Result<Code> {
+        Ok(self.decode(t, expression, false)?.with_default(false, None))
+    }
+
+    /// `validateExplicitJsonNullDeserialize`.
+    pub fn check_accepts_null(&self, t: TypeId) -> Result<()> {
+        let types = self.class.types;
+        let input = if let Some(convert) = self.convert_data(true)? {
+            Some(convert.param_type)
+        } else if let Some(converter) = self.converter(t)? {
+            Some(converter.json_type)
+        } else {
+            self.json_input_of(t)
+        };
+        if input.is_some_and(|input| !types.is_nullable(input)) {
+            bail!("`explicitJsonNullWhenNonNullField` needs a `fromJson` that accepts null");
+        }
+        Ok(())
+    }
+
+    fn decode(&self, t: TypeId, expression: &str, provided: bool) -> Result<Code> {
         let records = self.class.types.version >= Version::V6_7_0;
         let found = if let Some(code) = self.convert_deserialize(expression)? {
             Some(code)
@@ -90,7 +115,7 @@ impl<'h, 'c, 'a> Helper<'h, 'c, 'a> {
                 .map(Code::Text)
         };
         match found {
-            Some(code) => Ok(code.with_default(self.class.types.is_nullable(t), default)),
+            Some(code) => Ok(code),
             None => bail!(
                 "the type `{}` is not supported",
                 self.class.types.display(t)

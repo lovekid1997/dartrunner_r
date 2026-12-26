@@ -1,4 +1,4 @@
-//! Port of json_serializable 6.5.4 to 6.9.0: `lib/src/json_part_builder.dart`,
+//! Port of json_serializable 6.5.4 to 6.14.1: `lib/src/json_part_builder.dart`,
 //! `json_serializable_generator.dart`, `json_enum_generator.dart` and
 //! `json_literal_generator.dart`.
 //!
@@ -14,6 +14,7 @@ mod fields;
 mod helpers;
 mod literal;
 mod meta;
+mod schema;
 mod types;
 
 use std::path::Path;
@@ -39,7 +40,21 @@ pub enum Version {
     /// Also 6.7.1.
     V6_7_0,
     V6_8_0,
+    /// To 6.9.3.
     V6_9_0,
+    /// Also 6.9.5.
+    V6_9_4,
+    V6_10_0,
+    /// Also 6.11.1.
+    V6_11_0,
+    /// Also 6.11.3 and 6.11.4.
+    V6_11_2,
+    V6_12_0,
+    V6_13_0,
+    /// Also 6.13.2.
+    V6_13_1,
+    /// Also 6.14.1.
+    V6_14_0,
 }
 
 pub const VERSIONS: &[(&str, Version)] = &[
@@ -51,6 +66,23 @@ pub const VERSIONS: &[(&str, Version)] = &[
     ("6.7.1", Version::V6_7_0),
     ("6.8.0", Version::V6_8_0),
     ("6.9.0", Version::V6_9_0),
+    ("6.9.1", Version::V6_9_0),
+    ("6.9.2", Version::V6_9_0),
+    ("6.9.3", Version::V6_9_0),
+    ("6.9.4", Version::V6_9_4),
+    ("6.9.5", Version::V6_9_4),
+    ("6.10.0", Version::V6_10_0),
+    ("6.11.0", Version::V6_11_0),
+    ("6.11.1", Version::V6_11_0),
+    ("6.11.2", Version::V6_11_2),
+    ("6.11.3", Version::V6_11_2),
+    ("6.11.4", Version::V6_11_2),
+    ("6.12.0", Version::V6_12_0),
+    ("6.13.0", Version::V6_13_0),
+    ("6.13.1", Version::V6_13_1),
+    ("6.13.2", Version::V6_13_1),
+    ("6.14.0", Version::V6_14_0),
+    ("6.14.1", Version::V6_14_0),
 ];
 
 /// The generator, when [package] uses json_serializable.
@@ -118,15 +150,29 @@ impl JsonSerializable {
             .chain(library.top_level_functions.iter().map(|e| e.raw()))
             .collect();
         // The original accepts this annotation on everything.
-        let all = (library.getters.iter().map(|e| e.raw()))
-            .chain(classes.clone())
-            .chain(enums.clone())
-            .chain(library.extensions.iter().map(|e| e.raw()))
-            .chain(library.extension_types.iter().map(|e| e.raw()))
-            .chain(library.top_level_functions.iter().map(|e| e.raw()))
-            .chain(library.mixins.iter().map(|e| e.raw()))
-            .chain(library.top_level_variables.iter().map(|e| e.raw()))
-            .chain(library.type_aliases.iter().map(|e| e.raw()));
+        let extensions = || library.extensions.iter().map(|e| e.raw());
+        let extension_types = || library.extension_types.iter().map(|e| e.raw());
+        let functions = || library.top_level_functions.iter().map(|e| e.raw());
+        let variables = || library.top_level_variables.iter().map(|e| e.raw());
+        let mixins = || library.mixins.iter().map(|e| e.raw());
+        let aliases = || library.type_aliases.iter().map(|e| e.raw());
+        let getters = || library.getters.iter().map(|e| e.raw());
+        // `allElements` of source_gen, which is different since 3.0.0.
+        let is_new = self.version >= Version::V6_10_0;
+        let all: Vec<ElementId> = if is_new {
+            (classes.clone().chain(enums.clone()))
+                .chain(extensions().chain(extension_types()))
+                .chain(getters().chain(mixins()))
+                .chain(library.setters.iter().map(|e| e.raw()))
+                .chain(functions().chain(variables()).chain(aliases()))
+                .collect()
+        } else {
+            (getters().chain(classes.clone()).chain(enums.clone()))
+                .chain(extensions().chain(extension_types()))
+                .chain(functions().chain(mixins()))
+                .chain(variables().chain(aliases()))
+                .collect()
+        };
         let serializable = |e| annotated(ctx, e, "json_serializable", "JsonSerializable");
         let json_enum = |e| annotated(ctx, e, "json_enum", "JsonEnum");
 
@@ -174,10 +220,13 @@ impl JsonSerializable {
 
         let mut literals: Vec<String> = Vec::new();
         let mut literal_elements: Vec<ElementId> = all
+            .into_iter()
             .filter(|&e| annotated(ctx, e, "json_literal", "JsonLiteral"))
             .collect();
-        // File by file.
-        literal_elements.sort_by_key(|&e| unit_of(ctx, input.library.element, e));
+        if !is_new {
+            // File by file.
+            literal_elements.sort_by_key(|&e| unit_of(ctx, input.library.element, e));
+        }
         for element in literal_elements {
             let annotated = Annotated {
                 element,

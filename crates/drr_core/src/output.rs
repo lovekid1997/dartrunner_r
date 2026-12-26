@@ -93,15 +93,24 @@ pub struct Combining {
     include_part_name: bool,
     ignore_for_file: Vec<String>,
     preamble: String,
+    /// Before `part of`, since source_gen 4.2.0.
+    header: Option<String>,
+    is_new: bool,
 }
 
 impl Combining {
-    pub fn from_yaml(options: &Mapping) -> Result<Combining> {
-        let mut out = Combining::default();
+    /// [is_new]: since source_gen 4.2.0.
+    pub fn from_yaml(options: &Mapping, is_new: bool) -> Result<Combining> {
+        let mut out = Combining {
+            is_new,
+            ..Combining::default()
+        };
         for (key, value) in options {
             match (key.as_str(), value) {
                 (Some("include_part_name"), Value::Bool(b)) => out.include_part_name = *b,
                 (Some("preamble"), Value::String(s)) => out.preamble = s.clone(),
+                (Some("header"), Value::String(s)) if is_new => out.header = Some(s.clone()),
+                (Some("header"), Value::Null) if is_new => {}
                 (Some("ignore_for_file"), Value::Sequence(items)) => {
                     for item in items {
                         let rule = item.as_str().context("`ignore_for_file` needs names")?;
@@ -149,6 +158,18 @@ pub fn combine(
         [] => String::new(),
         rules => format!("\n// ignore_for_file: {}\n", rules.join(", ")),
     };
+    if options.is_new {
+        let header = options.header.as_deref();
+        let header = header.unwrap_or("// GENERATED CODE - DO NOT MODIFY BY HAND");
+        let blocks = [
+            format!("{}\n{language}", header.trim()),
+            ignore,
+            options.preamble.clone(),
+        ];
+        let blocks = blocks.iter().map(|b| b.trim()).filter(|b| !b.is_empty());
+        let blocks: String = blocks.map(|b| format!("{b}\n\n")).collect();
+        return format!("{blocks}part of {part_of};\n\n{}\n", parts.join("\n\n"));
+    }
     let preamble = match options.preamble.as_str() {
         "" => String::new(),
         text => format!("\n{text}\n"),

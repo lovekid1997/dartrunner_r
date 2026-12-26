@@ -6,7 +6,9 @@ use std::cell::RefCell;
 
 use anyhow::{Context, Result, bail};
 use dartr_ast::ParameterKind;
-use dartr_element::{ConstructorElement, Ctx, EId, ElementId, InterfaceElement, TypeId};
+use dartr_element::{
+    ConstructorElement, Ctx, EId, ElementId, FormalParameterElement, InterfaceElement, TypeId,
+};
 use dartr_link::dump;
 use dartr_typesystem::{TypeExt, lookup};
 use drr_core::constants::{Constants, Value, peek, peek_string};
@@ -26,6 +28,8 @@ pub struct Class<'c, 'a> {
     pub config: ClassConfig,
     /// The name of the constructor for `fromJson`.
     constructor: String,
+    /// `ctorParams`.
+    pub params: Vec<EId<FormalParameterElement>>,
     /// The defaults of its parameters.
     param_defaults: Vec<(String, String)>,
     /// `converters` of the annotation.
@@ -93,47 +97,71 @@ pub fn parameters(ctx: &Ctx<'_>, executable: ElementId) -> Vec<Parameter> {
 }
 
 impl<'c> Class<'c, '_> {
-    fn new<'a>(
+    /// [class], from its annotation. Without one, `None`.
+    pub fn annotated<'a>(
         constants: &'c Constants<'a>,
         ctx: &'c Ctx<'c>,
         version: Version,
         defaults: &Options,
         element: EId<InterfaceElement>,
-    ) -> Result<Class<'c, 'a>> {
-        let types = Types { ctx, version };
-        let name = types.name(element.raw()).to_owned();
+    ) -> Result<Option<Class<'c, 'a>>> {
         let annotation = meta::first(
             constants,
             element.raw(),
             "json_serializable",
             "JsonSerializable",
-        )?
-        .context("@JsonSerializable has no value")?;
+        )?;
+        let Some(annotation) = annotation else {
+            return Ok(None);
+        };
         let config = merge_config(version, defaults.class, &annotation)?;
         let constructor = peek_string(&annotation, "constructor")?
             .unwrap_or_else(|| defaults.constructor.clone());
+        let converters = peek(&annotation, "converters")
+            .and_then(|v| v.to_list_value())
+            .map(<[Value]>::to_vec)
+            .unwrap_or_default();
+        let options = Options {
+            class: config,
+            constructor,
+            ..*defaults
+        };
+        let mut class = Class::with_config(constants, ctx, version, options, element)?;
+        class.converters = converters;
+        Ok(Some(class))
+    }
+
+    pub fn with_config<'a>(
+        constants: &'c Constants<'a>,
+        ctx: &'c Ctx<'c>,
+        version: Version,
+        options: Options,
+        element: EId<InterfaceElement>,
+    ) -> Result<Class<'c, 'a>> {
+        let types = Types { ctx, version };
+        let name = types.name(element.raw()).to_owned();
+        let constructor = options.constructor;
+        let mut params = Vec::new();
         let mut param_defaults = Vec::new();
         if let Some(found) = constructor_by_name(ctx, element, &constructor) {
-            for &parameter in &ctx.get(found).formal_params {
-                if let Some(code) = default_value_code(ctx, parameter, defaults.old_analyzer)? {
+            params.clone_from(&ctx.get(found).formal_params);
+            for &parameter in &params {
+                if let Some(code) = default_value_code(ctx, parameter, options.old_analyzer)? {
                     let name = types.name(parameter.raw()).to_owned();
                     param_defaults.push((name, code));
                 }
             }
         }
-        let converters = peek(&annotation, "converters")
-            .and_then(|v| v.to_list_value())
-            .map(<[Value]>::to_vec)
-            .unwrap_or_default();
         Ok(Class {
             constants,
             types,
             element,
             name,
-            config,
+            config: options.class,
             constructor,
+            params,
             param_defaults,
-            converters,
+            converters: Vec::new(),
             members: RefCell::default(),
         })
     }
@@ -283,6 +311,9 @@ impl<'c> Class<'c, '_> {
         if self.config.create_to_json {
             out.push(self.to_json(&used)?);
         }
+        if self.config.create_json_schema {
+            out.push(self.json_schema()?);
+        }
         out.extend(self.members.take());
         Ok(out)
     }
@@ -295,5 +326,7 @@ pub fn generate(
     element: EId<InterfaceElement>,
 ) -> Result<Vec<String>> {
     let ctx = constants.ctx();
-    Class::new(constants, &ctx, version, defaults, element)?.generate()
+    Class::annotated(constants, &ctx, version, defaults, element)?
+        .context("@JsonSerializable has no value")?
+        .generate()
 }

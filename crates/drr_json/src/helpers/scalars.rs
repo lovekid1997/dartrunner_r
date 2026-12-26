@@ -29,8 +29,15 @@ impl Helper<'_, '_, '_> {
         if types.is_core(t, "Duration") {
             return Some(Code::Text(format!("{expression}{question}.inMicroseconds")));
         }
-        let (_, _, to_string) = STRING_TYPES.iter().find(|s| types.is_core(t, s.0))?;
-        Some(Code::Text(format!("{expression}{question}.{to_string}")))
+        let (name, _, to_string) = STRING_TYPES.iter().find(|s| types.is_core(t, s.0))?;
+        let utc = if *name == "DateTime" && self.class.config.date_time_utc {
+            "toUtc()."
+        } else {
+            ""
+        };
+        Some(Code::Text(format!(
+            "{expression}{question}.{utc}{to_string}"
+        )))
     }
 
     pub(super) fn scalar_deserialize(&self, t: TypeId, expression: &str) -> Option<Code> {

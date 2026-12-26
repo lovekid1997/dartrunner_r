@@ -93,7 +93,15 @@ impl Types<'_, '_> {
             .any(|name| self.args_of(t, name).is_some())
     }
 
+    /// `promoteNonNullable`: only of a type that has an element.
     pub fn non_null(&self, t: TypeId) -> TypeId {
+        let has_element = matches!(
+            self.ctx.ty(t),
+            TypeKind::Interface { .. } | TypeKind::TypeParameter { .. }
+        );
+        if !has_element {
+            return t;
+        }
         TypeSystem::new(*self.ctx).promote_to_non_null(t)
     }
 
@@ -143,7 +151,40 @@ impl Types<'_, '_> {
         if self.type_parameter(t).is_some() {
             return Ok(self.plain(t));
         }
-        bail!("the type `{}` is not supported here", self.display(t))
+        if self.version < Version::V6_13_1 {
+            bail!("the type `{}` is not supported here", self.display(t));
+        }
+        let TypeKind::Record {
+            positional, named, ..
+        } = *self.ctx.ty(t)
+        else {
+            return Ok(self.display(t));
+        };
+        // `_recordTypeToCode`.
+        let positional = self.ctx.list(positional);
+        let mut fields = Vec::new();
+        for &ty in positional {
+            fields.push(self.code(ty)?);
+        }
+        let mut names = Vec::new();
+        for field in self.ctx.list(named) {
+            let name = self.ctx.name_str(field.name);
+            names.push(format!("{} {name}", self.code(field.ty)?));
+        }
+        if !names.is_empty() {
+            fields.push(format!("{{{}}}", names.join(", ")));
+        }
+        let comma = if fields.len() == 1 && names.is_empty() {
+            ","
+        } else {
+            ""
+        };
+        let question = if self.is_nullable(t) || force_nullable {
+            "?"
+        } else {
+            ""
+        };
+        Ok(format!("({}{comma}){question}", fields.join(", ")))
     }
 
     /// `defaultDecodeLogic`.

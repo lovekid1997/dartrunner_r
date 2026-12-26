@@ -18,6 +18,38 @@ fn json_options() {
     compare("json_options", ".g.dart", &[drr_json::load], &[]);
 }
 
+#[test]
+fn json_6_14() {
+    compare("json_6_14", ".g.dart", &[drr_json::load], &[]);
+}
+
+#[test]
+fn json_options_new() {
+    compare("json_options_new", ".g.dart", &[drr_json::load], &[]);
+}
+
+/// `explicitJsonNullWhenNonNullField` of 6.14.0.
+#[test]
+fn tri_state_that_is_refused() {
+    let class = |options: &str, field: &str| {
+        format!(
+            "class P {{ P(); factory P.fromJson(String json) => P(); String toJson() => ''; }}\n\
+             @JsonSerializable() class C {{ \
+             @JsonKey(explicitJsonNullWhenNonNullField: true{options}) {field} }}"
+        )
+    };
+    let both = "Cannot set both";
+    let cases = [
+        (class("", "int a = 1;"), "must be nullable"),
+        (class(", disallowNullValue: true", "int? a;"), both),
+        (class(", required: true", "int? a;"), both),
+        (class(", defaultValue: 1", "int? a;"), both),
+        (class("", "P? a;"), "accepts null"),
+    ];
+    let cases: Vec<(&str, &str)> = cases.iter().map(|(c, m)| (c.as_str(), *m)).collect();
+    refused_in(&empty_package("json_6_14", "tri_state"), &cases);
+}
+
 /// Code that `drr` must refuse on [fixture], with a part of the message.
 fn refused(fixture: &str, cases: &[(&str, &str)]) {
     refused_in(&empty_package(fixture, fixture), cases);

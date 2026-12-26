@@ -163,7 +163,8 @@ pub fn run(
         options,
         views: views(package, generators)?,
         combining: if has_shared {
-            Combining::from_yaml(&combining_builder.options)?
+            let is_new = !package.is_older("source_gen", [4, 2, 0]);
+            Combining::from_yaml(&combining_builder.options, is_new)?
         } else {
             Combining::default()
         },

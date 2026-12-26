@@ -2,6 +2,7 @@
 //! `lib/src/encoder_helper.dart`.
 
 use anyhow::{Context, Result};
+use dartr_element::TypeId;
 
 use crate::Version;
 use crate::class::Class;
@@ -15,8 +16,12 @@ const INSTANCE: &str = "instance";
 
 impl Class<'_, '_> {
     fn serialize_field(&self, field: &Field, access: &str) -> Result<String> {
+        self.serialize_field_as(field, field.ty, access)
+    }
+
+    fn serialize_field_as(&self, field: &Field, ty: TypeId, access: &str) -> Result<String> {
         let code = Helper::new(self, field)
-            .serialize(field.ty, access)
+            .serialize(ty, access)
             .with_context(|| format!("Could not generate `toJson` code for `{}`.", field.name))?;
         Ok(code.to_string())
     }
@@ -110,9 +115,20 @@ impl Class<'_, '_> {
             out.push_str("=> <String, dynamic>{\n");
             for (field, key) in fields {
                 let name = self.safe_name(key);
-                let value = self.serialize_field(field, &format!("{INSTANCE}.{}", field.name))?;
+                let access = format!("{INSTANCE}.{}", field.name);
+                if key.is_tri_state {
+                    let value =
+                        self.serialize_field_as(field, self.types.non_null(field.ty), "value")?;
+                    out.push_str(&format!(
+                        "        if ({access} case final value?) {name}: {value},\n"
+                    ));
+                    continue;
+                }
+                let value = self.serialize_field(field, &access)?;
                 let entry = if self.always_writes(field, key)? {
                     format!("{name}: {value}")
+                } else if self.types.version >= Version::V6_10_0 {
+                    format!("{name}: ?{value}")
                 } else {
                     format!("if ({value} case final value?) {name}: value")
                 };

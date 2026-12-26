@@ -7,5 +7,18 @@
   {"versions": ["6.6.0", "6.6.1", "6.6.2"], "dart": ["3.5"], "fixture": "json_6_9", "pins": {"logging": "1.1.1"}, "exclude": ["lib/own/json_keys.dart", "lib/upstream/integration/json_keys_example.dart", "lib/own/records.dart", "lib/upstream/kitchen_sink/kitchen_sink.dart", "lib/upstream/kitchen_sink/kitchen_sink.g_any_map.dart", "lib/upstream/kitchen_sink/kitchen_sink.g_any_map__checked.dart", "lib/upstream/kitchen_sink/kitchen_sink.g_exclude_null.dart", "lib/upstream/kitchen_sink/kitchen_sink.g_explicit_to_json.dart"]},
   {"versions": ["6.7.0", "6.7.1"], "dart": ["3.5"], "fixture": "json_6_9", "pins": {"logging": "1.1.1"}, "exclude": ["lib/own/json_keys.dart", "lib/upstream/integration/json_keys_example.dart"]},
   {"versions": ["6.8.0", "6.9.0"], "dart": ["3.5"], "fixture": "json_6_9", "pins": {"logging": "1.1.1"}},
-  {"versions": ["6.8.0"], "dart": ["3.5"], "fixture": "json_options", "name": "analyzer 6.4", "pins": {"logging": "1.1.1", "analyzer": "6.4.1"}}
+  {"versions": ["6.8.0"], "dart": ["3.5"], "fixture": "json_options", "name": "analyzer 6.4", "pins": {"logging": "1.1.1", "analyzer": "6.4.1"}},
+  {"versions": ["6.9.2", "6.9.3", "6.9.4"], "dart": ["3.7"], "fixture": "json_6_14", "pins": {"analyzer": "7.3.0"}, "exclude": ["lib/own/schema.dart", "lib/upstream/integration/schema_example.dart", "lib/own/tri_state.dart"]},
+  {"versions": ["6.9.1", "6.9.5"], "dart": ["3.7"], "fixture": "json_6_14", "exclude": ["lib/own/schema.dart", "lib/upstream/integration/schema_example.dart", "lib/own/tri_state.dart"]},
+  {"versions": ["6.10.0"], "dart": ["3.8"], "fixture": "json_6_14", "exclude": ["lib/own/schema.dart", "lib/upstream/integration/schema_example.dart", "lib/own/tri_state.dart", "lib/own/sdk_fields.dart", "lib/upstream/integration/json_test_example.dart", "lib/upstream/integration/json_test_example.g_any_map.dart"]},
+  {"versions": ["6.11.0", "6.11.1", "6.11.2"], "dart": ["3.8"], "fixture": "json_6_14", "exclude": ["lib/own/schema.dart", "lib/upstream/integration/schema_example.dart", "lib/own/tri_state.dart"]},
+  {"versions": ["6.11.3", "6.11.4"], "dart": ["3.10"], "fixture": "json_6_14", "pins": {"source_helper": "1.3.13"}, "exclude": ["lib/own/schema.dart", "lib/upstream/integration/schema_example.dart", "lib/own/tri_state.dart"]},
+  {"versions": ["6.12.0", "6.13.0", "6.13.1", "6.13.2"], "dart": ["3.10"], "fixture": "json_6_14", "pins": {"source_helper": "1.3.13"}, "exclude": ["lib/own/tri_state.dart"]},
+  {"versions": ["6.14.0"], "dart": ["3.10"], "fixture": "json_6_14", "pins": {"source_helper": "1.3.13"}},
+  {"versions": ["6.14.1"], "dart": ["3.10", "3.14"], "fixture": "json_6_14", "pins": {"source_helper": "1.3.13"}},
+  {"versions": ["6.13.0", "6.14.1"], "dart": ["3.10"], "fixture": "json_options_new", "pins": {"source_helper": "1.3.13"}},
+  {"versions": ["6.9.5"], "dart": ["3.10"], "language": "3.6", "fixture": "json_options", "name": "short"},
+  {"versions": ["6.9.1", "6.11.0"], "dart": ["3.8"], "fixture": "json_options"},
+  {"versions": ["6.14.1"], "dart": ["3.10"], "fixture": "json_options", "pins": {"source_helper": "1.3.13"}},
+  {"versions": ["6.14.1"], "dart": ["3.10"], "fixture": "freezed_3", "pins": {"source_helper": "1.3.13", "freezed": "3.2.5"}}
 ]

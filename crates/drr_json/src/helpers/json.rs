@@ -44,6 +44,16 @@ impl Helper<'_, '_, '_> {
         Ok(Some((config.create_to_json, config.create_factory)))
     }
 
+    /// The type of the first parameter of `fromJson` of [t].
+    pub(super) fn json_input_of(&self, t: TypeId) -> Option<TypeId> {
+        let ctx = self.class.types.ctx;
+        let constructors = &ctx.interface(interface_of(ctx, t)?).constructors;
+        let mut found = constructors.iter().map(|c| c.raw());
+        let found = found.find(|&c| self.class.types.name(c) == "fromJson")?;
+        let mut parameters = parameters(ctx, found).into_iter();
+        Some(parameters.find(|p| p.kind.is_positional())?.ty)
+    }
+
     /// `_toJsonMethod`.
     fn find_to_json(&self, t: TypeId) -> Option<ElementId> {
         let types = self.class.types;

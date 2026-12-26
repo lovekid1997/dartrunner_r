@@ -1,6 +1,7 @@
 //! The fields of a class and their `@JsonKey`. Ported from
 //! `lib/src/field_helpers.dart` and `json_key_utils.dart`.
 
+use std::cell::Cell;
 use std::cmp::Ordering;
 
 use anyhow::{Context, Result, bail};
@@ -8,9 +9,10 @@ use dartr_element::{Ctx, EId, ElementId, FieldElement, InterfaceElement, Tag, Ty
 use dartr_link::dump;
 use dartr_typesystem::inheritance_manager3::InheritanceManager3;
 use dartr_typesystem::{TypeExt, member};
-use drr_core::constants::{Value, peek, peek_string};
+use drr_core::constants::{Value, peek};
 use drr_core::element::{all_supertypes, is_dart_core};
 
+use crate::Version;
 use crate::class::Class;
 use crate::literal::Literal;
 use crate::meta;
@@ -37,7 +39,7 @@ impl Field {
             .map(|g| g.raw())
     }
 
-    fn setter(&self, ctx: &Ctx<'_>) -> Option<ElementId> {
+    pub fn setter(&self, ctx: &Ctx<'_>) -> Option<ElementId> {
         ctx.property_inducing(self.id.upcast())
             .setter
             .map(|s| s.raw())
@@ -47,8 +49,18 @@ impl Field {
         ctx.element_data(self.id.raw())?.enclosing?.cast()
     }
 
+    /// Whether the field is in the Dart SDK. build_runner reads that from a
+    /// summary, which has no offsets.
+    fn is_in_sdk(&self, ctx: &Ctx<'_>) -> bool {
+        let library = ctx.element_data(self.id.raw()).and_then(|d| d.library);
+        library.is_some_and(|l| dump::library_uri(ctx, l).starts_with("dart:"))
+    }
+
     /// The offset of the field, or of the getter or setter that makes it.
     fn offset(&self, ctx: &Ctx<'_>) -> i64 {
+        if self.is_in_sdk(ctx) {
+            return 0;
+        }
         let element = if dump::is_origin_getter_setter(ctx, self.id.raw()) {
             self.getter(ctx).or_else(|| self.setter(ctx))
         } else {
@@ -87,6 +99,17 @@ impl Class<'_, '_> {
             .map(find)
             .transpose()
             .map(Option::flatten)
+    }
+
+    /// `jsonKeyAnnotationForCtorParam`, new in 6.11.0.
+    fn param_json_key(&self, name: &str) -> Result<Option<Value>> {
+        if self.types.version < Version::V6_11_0 {
+            return Ok(None);
+        }
+        let mut params = self.params.iter().map(|p| p.raw());
+        let param = params.find(|&p| self.types.name(p) == name);
+        let value = param.map(|p| meta::first(self.constants, p, "json_key", "JsonKey"));
+        value.transpose().map(Option::flatten)
     }
 
     /// `createSortedFieldSet`.
@@ -144,6 +167,7 @@ impl Class<'_, '_> {
         }
         // The order is not always transitive, so the algorithm matters.
         let own_library = ctx.element_data(self.element.raw()).and_then(|d| d.library);
+        let is_unknown = Cell::new(false);
         drr_core::sort::sort(&mut all, &|a, b| {
             let (order, by_place) = compare(ctx, &a.0, &b.0);
             let is_own =
@@ -151,8 +175,14 @@ impl Class<'_, '_> {
             if by_place && !(is_own(&a.0) && is_own(&b.0)) {
                 self.constants.reads_more();
             }
+            if by_place && (a.0.is_in_sdk(ctx) || b.0.is_in_sdk(ctx)) {
+                is_unknown.set(true);
+            }
             order as i32
         });
+        if is_unknown.get() && self.types.version == Version::V6_10_0 {
+            bail!("json_serializable 6.10.0 fails for the fields of a class of the Dart SDK");
+        }
         Ok(all.into_iter().map(|(_, used)| used).collect())
     }
 }
@@ -169,6 +199,8 @@ pub struct Key {
     pub required: bool,
     pub unknown_enum_value: Option<String>,
     pub read_value: Option<String>,
+    /// `explicitJsonNullWhenNonNullField`.
+    pub is_tri_state: bool,
 }
 
 pub const NULL_FOR_UNDEFINED: &str = "JsonKey.nullForUndefinedEnumValue";
@@ -194,16 +226,24 @@ impl Class<'_, '_> {
             required: false,
             unknown_enum_value: None,
             read_value: None,
+            is_tri_state: false,
         };
-        let Some(annotation) = self.json_key_value(field)? else {
+        let from_field = self.json_key_value(field)?;
+        let from_param = self.param_json_key(&field.name)?;
+        if from_field.is_none() && from_param.is_none() {
             return Ok(key);
+        }
+        // `fallbackObjRead`: the parameter of the constructor comes first.
+        let read = |name: &str| {
+            let values = from_param.iter().chain(&from_field);
+            values.into_iter().find_map(|v| peek(v, name))
         };
-        let flag = |name: &str| peek(&annotation, name).and_then(|v| v.to_bool_value());
+        let flag = |name: &str| read(name).and_then(|v| v.to_bool_value());
 
         key.default_value = self
-            .annotation_value(field, &annotation, "defaultValue", false)?
+            .annotation_value(field, read("defaultValue"), "defaultValue", false)?
             .or(ctor_default);
-        if let Some(read_value) = peek(&annotation, "readValue") {
+        if let Some(read_value) = read("readValue") {
             let function = read_value
                 .to_function_value()
                 .context("`readValue` is not a function")?;
@@ -226,12 +266,31 @@ impl Class<'_, '_> {
         }
         key.include_if_null =
             !key.disallow_null_value && include_if_null.unwrap_or(config.include_if_null);
-        if let Some(name) = peek_string(&annotation, "name")? {
-            key.name = name;
+        if let Some(name) = read("name") {
+            let name = name.to_string_value().context("`name` is not a string")?;
+            key.name = name.to_owned();
         }
         key.required = flag("required") == Some(true);
         key.unknown_enum_value =
-            self.annotation_value(field, &annotation, "unknownEnumValue", true)?;
+            self.annotation_value(field, read("unknownEnumValue"), "unknownEnumValue", true)?;
+        if self.types.version >= Version::V6_14_0 {
+            key.is_tri_state = flag("explicitJsonNullWhenNonNullField") == Some(true);
+        }
+        if key.is_tri_state {
+            let name = "explicitJsonNullWhenNonNullField";
+            let conflict = [
+                ("disallowNullValue", key.disallow_null_value),
+                ("required", key.required),
+                ("defaultValue", key.default_value.is_some()),
+                ("readValue", key.read_value.is_some()),
+            ];
+            if !self.types.is_nullable(field.ty) {
+                bail!("Fields with `{name}` must be nullable");
+            }
+            if let Some((other, _)) = conflict.iter().find(|c| c.1) {
+                bail!("Cannot set both `{name}` and `{other}`");
+            }
+        }
         Ok(key)
     }
 
@@ -239,12 +298,12 @@ impl Class<'_, '_> {
     fn annotation_value(
         &self,
         field: &Field,
-        annotation: &Value,
+        value: Option<&Value>,
         name: &str,
         must_be_enum: bool,
     ) -> Result<Option<String>> {
         let ctx = self.types.ctx;
-        let Some(value) = peek(annotation, name) else {
+        let Some(value) = value else {
             return Ok(None);
         };
         if let Some(function) = value.to_function_value() {
