@@ -273,7 +273,8 @@ fn json_literal(
     let annotation = meta::first(constants, annotated.element, "json_literal", "JsonLiteral")?
         .context("@JsonLiteral has no value")?;
     let path = peek_string(&annotation, "path")?.context("@JsonLiteral has no path")?;
-    if Path::new(&path).is_absolute() {
+    // On Windows, `/a` has no drive, but `package:path` says that it is absolute.
+    if Path::new(&path).has_root() {
         bail!("`annotation.path` must be relative path to the source file.");
     }
     let library = to_os(&input.library.path);

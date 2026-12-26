@@ -96,7 +96,7 @@ Run `dart pub get` or `flutter pub get` first.
 The output:
 
 ```
-drr 1.1.1 · my_app
+drr 1.2.0 · my_app
 freezed 2.5.2 · json_serializable 6.8.0
 
   ✓ Read       145 files        12 ms

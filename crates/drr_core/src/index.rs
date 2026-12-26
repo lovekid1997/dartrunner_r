@@ -1203,10 +1203,11 @@ mod tests {
         std::fs::write(source, "import 'b.dart';\nclass A extends C {}").unwrap();
         assert!(loaded.look_up_at(source, &config(), later).is_some());
 
-        // The state of a new file is not certain, so it is never reused.
+        // The state of a new file is not certain, so it is never reused. On
+        // other systems, the state is the content.
         let missing = loaded.look_up(source, &config()).unwrap();
         loaded.add(source, missing);
-        assert!(loaded.look_up(source, &config()).is_some());
+        assert_eq!(loaded.look_up(source, &config()).is_some(), cfg!(unix));
         std::fs::remove_dir_all(&folder).unwrap();
     }
 }

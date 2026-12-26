@@ -397,7 +397,7 @@ fn the_libraries_of_flutter() {
         };
         yaml.push_str(&format!(
             "  \"dart:{name}\": \"{}\"\n",
-            sdk.join(file).display()
+            drr_core::package::from_os(&sdk.join(file))
         ));
     }
     fs::write(lib.join("_embedder.yaml"), yaml).unwrap();

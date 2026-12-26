@@ -83,3 +83,51 @@ jobs:
           name: windows_x64
           path: programs/windows_x64/drr.exe
           if-no-files-found: error
+      # As a user: the package, in a folder with spaces and letters like these.
+      - run: |
+          app="$RUNNER_TEMP/ứng dụng của tôi/my app"
+          mkdir -p "$app" pub/lib/src/windows_x64
+          cp programs/windows_x64/drr.exe pub/lib/src/windows_x64/
+          cp -r fixtures/json_6_14/. "$app"
+          rm -rf "$app/.dart_tool" && find "$app" -name '*.g.dart' -delete
+          package="$(cygpath -m "$PWD/pub")"
+          cd "$app"
+          printf 'dependency_overrides:\n  dartrunner_r:\n    path: %s\n' "$package" >pubspec_overrides.yaml
+          sed -i 's/^dev_dependencies:/dev_dependencies:\n  dartrunner_r: any/' pubspec.yaml
+          dart="$RUNNER_TEMP/sdks/3.10.9/dart-sdk/bin/dart"
+          "$dart" pub get
+          "$dart" run dartrunner_r build
+          "$dart" run dartrunner_r check
+          diff -r --strip-trailing-cr lib "$GITHUB_WORKSPACE/fixtures/json_6_14/lib"
+
+  # Slow, and only started by hand: whether the originals write other files on
+  # Windows than on macOS, where the files in fixtures/ come from.
+  originals:
+    if: github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix:
+        # Not envied: it writes random keys.
+        generator: [freezed, injectable, json, mockito, retrofit, riverpod]
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - run: tools/ci_setup.sh "$RUNNER_TEMP/sdks"
+      - run: |
+          run() {
+            case $(grep -A1 '^sdks' "fixtures/$1/pubspec.lock" | tail -1) in
+              *'>=2.'*) version=2.18.5 ;;
+              *'>=3.5.'*) version=3.5.4 ;;
+              *) version=3.10.9 ;;
+            esac
+            cd "fixtures/$1"
+            "$RUNNER_TEMP/sdks/$version/dart-sdk/bin/dart" run build_runner build --delete-conflicting-outputs \
+              >"$RUNNER_TEMP/$1.txt" 2>&1 || { echo "FAILED $1"; tail -20 "$RUNNER_TEMP/$1.txt"; }
+          }
+          export -f run
+          ls -d fixtures/${{ matrix.generator }}_*/ | xargs -n1 basename | xargs -P 2 -I{} bash -c 'run {}'
+      - run: git diff --exit-code -- fixtures

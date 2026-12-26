@@ -243,7 +243,8 @@ supported yet.
 | macOS, Apple silicon | **tested** |
 | Linux arm64 and x64, glibc 2.30 or later | **tested** |
 | macOS, Intel | not tested |
-| Windows | **not supported yet** |
+| Windows x64 | **tested** |
+| Windows arm64 | not supported |
 
 ### macOS
 
@@ -260,13 +261,12 @@ processors, and `tools/linux/test.sh` runs all tests in a container.
 
 ### Windows
 
-Known work before it can be supported:
+Build with Rust, the MSVC toolchain and the "Desktop development with C++"
+workload of the Visual Studio Build Tools, or take the program of a CI run.
 
-- `drr` builds paths with `/` and reads `file://` URIs without a drive letter.
-- dartr, the analyzer that `drr` uses, has no Windows release.
-
-Building will need Rust with the MSVC toolchain and the "Desktop development
-with C++" workload of the Visual Studio Build Tools.
+- Paths of a network, such as `\\server\folder`, are refused with an error.
+- The cache reads the content of all files: there is no time of a file that a
+  program cannot set. So a run without changes is slower than on other systems.
 
 ## Distribution
 

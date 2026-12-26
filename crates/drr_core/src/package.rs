@@ -228,6 +228,10 @@ impl BuilderConfig {
 /// not know it, and `/` is no separator after it.
 pub fn real_path(path: &Path) -> std::io::Result<PathBuf> {
     let path = fs::canonicalize(path)?;
+    if cfg!(windows) && path.to_string_lossy().starts_with(r"\\?\UNC") {
+        let message = "a folder of a network is not supported: use one with a drive letter";
+        return Err(std::io::Error::other(message));
+    }
     Ok(to_os(&from_os(&path)).into_owned())
 }
 
@@ -353,8 +357,8 @@ pub fn option_name(key: &Value) -> &str {
 
 impl Package {
     pub fn load(root: &Path) -> Result<Package> {
-        let root =
-            real_path(root).with_context(|| format!("no such folder: {}", root.display()))?;
+        let root = real_path(root)
+            .with_context(|| format!("cannot open the folder {}", root.display()))?;
         let (pubspec_text, pubspec) = read_yaml(&root.join("pubspec.yaml"))?;
         let name = pubspec["name"]
             .as_str()

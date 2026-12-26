@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds the programs and completes the pub.dev package in pub/. Publishes
-# nothing. The Linux programs come from the CI run of this commit:
+# nothing. The programs for Linux and Windows come from the CI run of this commit:
 #   gh run download <run> -D <folder>
 #   tools/pub_package.sh <folder>
 # Without a folder, Docker builds them.
@@ -26,7 +26,10 @@ if [ -n "$programs" ]; then
     cp "$programs/$folder/drr" "pub/lib/src/$folder/drr"
     chmod 755 "pub/lib/src/$folder/drr"
   done
+  mkdir -p pub/lib/src/windows_x64
+  cp "$programs/windows_x64/drr.exe" pub/lib/src/windows_x64/drr.exe
 else
+  echo "without the program for Windows: only CI builds it" >&2
   docker build -q -t drr-build tools/linux >/dev/null
   docker run --rm -v "$PWD:/src:ro" -v drr-target:/target \
     -v drr-cargo:/usr/local/cargo/registry -v drr-git:/usr/local/cargo/git \

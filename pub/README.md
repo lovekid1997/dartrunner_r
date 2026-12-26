@@ -55,9 +55,9 @@ steps that did not change took 1.4x to 1.6x longer in it.
 | mockito | 5.3.2, 5.4.0, 5.4.1, 5.4.2, 5.4.3, 5.4.4, 5.4.5, 5.4.6, 5.5.0, 5.5.1, 5.6.1, 5.6.3, 5.6.4 |
 | injectable_generator | 2.2.0, 2.3.0, 2.4.0, 2.4.1, 2.4.2, 2.5.0, 2.5.1, 2.6.0, 2.6.1, 2.6.2, 2.7.0, 2.8.0, 2.8.1, 2.9.0, 2.9.1, 2.10.0, 2.11.0, 2.11.1, 2.12.0, 2.12.1, 3.0.0, 3.0.1, 3.0.2 |
 
-- **Systems: macOS on Apple silicon, and Linux on x64 and arm64** with glibc 2.30
-  or later, such as Debian 11 and Ubuntu 20.04. Not Alpine, Windows or Intel
-  Macs.
+- **Systems: macOS on Apple silicon, Windows on x64, and Linux on x64 and arm64**
+  with glibc 2.30 or later, such as Debian 11 and Ubuntu 20.04. Not Alpine, Intel
+  Macs or Windows on arm64.
 - Only the generators that the project has run: none of them is required.
 - The versions come from `pubspec.lock`. Any other version is an error. The
   newest ones, such as freezed 4, are not supported yet.
@@ -121,7 +121,7 @@ shows them for all seven generators.
 The output:
 
 ```
-drr 1.1.1 · my_app
+drr 1.2.0 · my_app
 freezed 2.5.2 · json_serializable 6.8.0
 
   ✓ Read       145 files        12 ms
@@ -171,7 +171,7 @@ flutter_gen does not need `build_runner`: it has a program of its own,
 
 Only the code that an output can depend on is linked, and an output is reused
 when its inputs are the same. The cache is in `~/Library/Caches/drr`, outside
-of the project (`~/.cache/drr` on Linux). `DRR_CACHE` sets another folder.
+of the project (`~/.cache/drr` on Linux, `%LOCALAPPDATA%\drr` on Windows). `DRR_CACHE` sets another folder.
 
 ## Differences from build_runner
 
