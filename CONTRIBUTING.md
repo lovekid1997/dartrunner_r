@@ -34,3 +34,35 @@ starts with 0.3.2: the older releases in the table are only in the changelog.
 ## Add a version of a generator
 
 See [docs/PORTING.md](docs/PORTING.md).
+
+## Build and run
+
+```sh
+cargo build --release
+target/release/drr check path/to/package
+```
+
+## Tests
+
+The fixtures need `dart pub get` with the Dart version in `pubspec.lock`: 2.18 for
+`freezed_2_2`, `retrofit_4_2` and `envied_0_3`, 3.10 or 3.13 for those of the newest
+generators, and 3.5 for the others.
+
+```sh
+git config core.hooksPath .githooks
+for f in fixtures/*/; do
+  [ "$f" = fixtures/flutter_stub/ ] || (cd "$f" && dart pub get)
+done
+cargo test --release
+```
+
+The expected files in `fixtures/` come from the original generator. To write
+them again:
+
+```sh
+cd fixtures/freezed_2_5   # or another fixture
+DRR_FIXTURE_VAR='from the system' dart run build_runner build --delete-conflicting-outputs
+```
+
+[example/stress](example/stress) is a large package that uses four generators,
+with a benchmark against `build_runner`.
