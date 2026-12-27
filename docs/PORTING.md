@@ -29,7 +29,8 @@ The original generator is the specification. `drr` must write the same bytes.
 4. Port the change. Mark it where it happens, with a match on `Version`.
 5. Add an input for each changed branch, so that a mistake in it fails a test.
 6. A version goes into `VERSIONS` only after the matrix shows it as the same.
-7. Update the lists in `docs/SUPPORT.md` and `pub/README.md`.
+7. Update the lists in `docs/SUPPORT.md`, and the ranges in `README.md`, `AGENTS.md`
+   and `pub/README.md`, which is `README.md` with full links.
 
 `drr` links only a part of the program. When the new code gets to an element
 without a name in the source, the linker needs a rule for it. See
