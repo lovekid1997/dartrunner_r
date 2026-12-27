@@ -13,6 +13,7 @@ use anyhow::{Result, bail};
 use drr_core::generator::{Generator, Input, Kind};
 use drr_core::output;
 use drr_core::package::{BuilderConfig, Package};
+use drr_core::source::Writes;
 use serde_yaml_ng::{Mapping, Value as Yaml};
 
 /// The behaviors of `package:riverpod_generator`.
@@ -30,7 +31,10 @@ pub enum Version {
     V4_0_0,
     /// With analyzer_buffer 0.3.
     V4_0_2,
+    /// Also 4.0.7 to 4.0.9.
     V4_0_4,
+    /// The types of riverpod have the prefix of their import.
+    V4_0_10,
 }
 
 use Version::*;
@@ -64,6 +68,10 @@ pub const VERSIONS: &[(&str, Version)] = &[
     ("4.0.2", V4_0_2),
     ("4.0.3", V4_0_2),
     ("4.0.4", V4_0_4),
+    ("4.0.7", V4_0_4),
+    ("4.0.8", V4_0_4),
+    ("4.0.9", V4_0_4),
+    ("4.0.10", V4_0_10),
 ];
 
 /// What the locked packages do.
@@ -81,6 +89,9 @@ pub struct Behavior {
     /// Before analyzer 12: also the comments before a parameter that has a doc
     /// comment.
     reads_all_comments: bool,
+    /// Since analyzer 13.
+    all_parameter_docs: bool,
+    writes: Writes,
 }
 
 /// `BuildYamlOptions`.
@@ -203,6 +214,8 @@ pub fn load(package: &Package) -> Result<Option<Box<dyn Generator>>> {
         old_for: package.is_older("analyzer", [6, 5, 0]),
         in_order_of_call: package.is_older("analyzer", [10, 2, 0]),
         reads_all_comments: package.is_older("analyzer", [12, 0, 0]),
+        all_parameter_docs: !package.is_older("analyzer", [13, 0, 0]),
+        writes: Writes::of(package),
     };
     Ok(Some(Box::new(Riverpod {
         builder,

@@ -1,4 +1,4 @@
-//! Port of the freezed generator, versions 2.2.0 to 3.2.5.
+//! Port of the freezed generator, versions 2.2.0 to 4.0.3.
 //!
 //! Each module names the Dart file that it is ported from. The output is
 //! byte-identical to freezed; see `QUIRKS.md` for behavior that is kept on
@@ -19,10 +19,11 @@ use drr_core::generator::{Generator, Input, Kind};
 use drr_core::output;
 use drr_core::package::{BuilderConfig, Package};
 use drr_core::run::FREEZED_EXTENSION;
+use drr_core::source::Writes;
 
 pub use config::Config;
 
-/// The behaviors of `package:freezed` 2.2.0 to 3.2.5, each named after the
+/// The behaviors of `package:freezed` 2.2.0 to 4.0.3, each named after the
 /// first release that has it. The modules name the source of 2.5.2; what other
 /// releases do differently is marked where it happens.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -51,6 +52,9 @@ pub enum Version {
     V3_0_2,
     V3_0_5,
     V3_1_0,
+    V4_0_0,
+    V4_0_1,
+    V4_0_2,
 }
 
 pub const VERSIONS: &[(&str, Version)] = &[
@@ -93,6 +97,10 @@ pub const VERSIONS: &[(&str, Version)] = &[
     ("3.2.3", Version::V3_1_0),
     ("3.2.4", Version::V3_1_0),
     ("3.2.5", Version::V3_1_0),
+    ("4.0.0", Version::V4_0_0),
+    ("4.0.1", Version::V4_0_1),
+    ("4.0.2", Version::V4_0_2),
+    ("4.0.3", Version::V4_0_2),
 ];
 
 const HEADER: &str = "// coverage:ignore-file
@@ -130,6 +138,7 @@ pub fn load(package: &Package) -> Result<Option<Box<dyn Generator>>> {
     let mut config = Config::from_yaml(&builder.options, version)?;
     config.invalid_is_dynamic = package.is_older("analyzer", [5, 13, 0]);
     config.knows_extension_types = !package.is_older("analyzer", [6, 0, 0]);
+    config.writes = Writes::of(package);
     Ok(Some(Box::new(Freezed { builder, config })))
 }
 

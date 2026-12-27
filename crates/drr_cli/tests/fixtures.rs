@@ -110,6 +110,50 @@ fn syntax_errors_are_reported() {
     assert!(package.join("lib/c.freezed.dart").exists());
 }
 
+/// An import with one is no problem.
+#[test]
+fn primary_constructors_are_refused() {
+    let package = copy("primary_constructors");
+    empty_copy("json_6_9", &package);
+    // An older one does not know this syntax.
+    drr_testing::lock_version(&package, "analyzer", "13.3.0");
+    let config = package.join(".dart_tool/package_config.json");
+    let mut json: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&config).unwrap()).unwrap();
+    for entry in json["packages"].as_array_mut().unwrap() {
+        if entry["rootUri"] == "../" {
+            entry["languageVersion"] = "3.13".into();
+        }
+    }
+    fs::write(&config, json.to_string()).unwrap();
+    let write = |name: &str, text: &str| fs::write(package.join("lib").join(name), text).unwrap();
+    let import = "import 'package:json_annotation/json_annotation.dart';\n";
+    write(
+        "a.dart",
+        &format!("{import}part 'a.g.dart';\n@JsonSerializable()\nclass A(final int x);\n"),
+    );
+    write("a.g.dart", "// as before\n");
+    write("b.dart", "class B(final int x);\n");
+    write(
+        "c.dart",
+        &format!(
+            "{import}import 'b.dart';\npart 'c.g.dart';\n@JsonSerializable()\nclass C {{ int? x; }}\nB? b;\n"
+        ),
+    );
+    let run = drr(&["build"], &package);
+    let errors = String::from_utf8_lossy(&run.stderr);
+    assert!(!run.status.success());
+    assert!(
+        errors.contains("a.dart, line 3: primary constructors are not supported yet"),
+        "{errors}"
+    );
+    assert_eq!(
+        fs::read_to_string(package.join("lib/a.g.dart")).unwrap(),
+        "// as before\n"
+    );
+    assert!(package.join("lib/c.g.dart").exists(), "{errors}");
+}
+
 /// Each case was compared with the original.
 #[test]
 fn options_of_the_target() {

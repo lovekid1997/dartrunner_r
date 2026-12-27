@@ -3,6 +3,29 @@
 One program supports several versions of a generator: it reads the version
 from `pubspec.lock`. Each release is a git tag.
 
+## 1.4.0
+
+**The newest generators**, up to Flutter 3.50 and Dart 3.14:
+
+- freezed 4.0.0 to 4.0.3
+- json_serializable 6.15.0 to 6.15.2
+- riverpod_generator 4.0.7 to 4.0.10
+- mockito 5.6.5 to 5.9.1
+- injectable_generator 3.1.0 to 3.1.4
+- retrofit_generator 10.2.10 and 10.2.11
+
+**Primary constructors** (Dart 3.13, `class User(final String name);`) are not
+supported yet. `drr` refuses a library that declares one, with a clear error, and
+does not change its files. Before, it could write a file for one that was never
+compared with the original.
+
+Fixed: a record in a default value, as in `@Default((1,))`, with analyzer 14.7 and
+later.
+
+The readme has a better way to use `drr` together with other builders: a
+`build.others.yaml` for `build_runner`. The former advice, `--build-filter`, does
+not keep it from writing the files of `drr`.
+
 ## 1.3.0
 
 **flutter_gen**, the eighth generator: `flutter_gen_runner` 5.11.0 to 5.15.1.
@@ -14,7 +37,7 @@ as they are.
 ## 1.2.0
 
 **Windows on x64** is now supported. All tests also run there, and the originals
-write the same files there as on macOS.
+write the same files there as `drr`.
 
 - Windows on arm64 and folders of a network are not supported.
 - A run without changes is slower than on other systems, see

@@ -53,10 +53,7 @@ impl Helper<'_, '_, '_> {
             let (_, parse, _) = STRING_TYPES.iter().find(|s| types.is_core(t, s.0))?;
             format!("{parse}({expression} as String)")
         };
-        Some(Code::Default {
-            expression: expression.to_owned(),
-            output: Box::new(Code::Text(output)),
-        })
+        Some(Code::default_of(expression, Code::Text(output)))
     }
 
     pub(super) fn value_serialize(&self, t: TypeId, expression: &str) -> Option<Code> {

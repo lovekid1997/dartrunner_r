@@ -165,9 +165,13 @@ fn add(
              includes an extension",
             )?;
         for object in classes {
-            let ty = object
-                .to_type_value()
-                .context("the \"classes\" argument includes a non-type")?;
+            // Since 5.8.0 with the extension types.
+            let ty = if version >= V5_8_0 {
+                object.to_type_value_not_extension_type_erased()
+            } else {
+                object.to_type_value()
+            };
+            let ty = ty.context("the \"classes\" argument includes a non-type")?;
             if matches!(ctx.ty(ty), TypeKind::Dynamic | TypeKind::Invalid) {
                 bail!("mockito cannot mock `dynamic`");
             }
@@ -264,7 +268,11 @@ fn target_of(
     if class != Some(Some("MockSpec")) {
         bail!("mockito fails for a subclass of MockSpec");
     }
-    let ty = *(ctx.type_arguments(spec.ty).first()).context("MockSpec without a type argument")?;
+    let spec_ty = match version {
+        v if v >= V5_8_0 => spec.type_not_extension_type_erased,
+        _ => spec.ty,
+    };
+    let ty = *(ctx.type_arguments(spec_ty).first()).context("MockSpec without a type argument")?;
     if matches!(ctx.ty(ty), TypeKind::Dynamic | TypeKind::Invalid) {
         match written {
             None => bail!("MockSpec requires a type argument to determine the class to mock"),
@@ -372,6 +380,10 @@ fn determine_type(ctx: &Ctx<'_>, ty: TypeId, version: Version) -> Result<EId<Int
         bail!("mockito cannot mock an enum: '{name}'");
     }
     if e.tag() == Tag::ExtensionType {
+        // Since 5.8.0 the original mocks JS interop types.
+        if version >= V5_8_0 {
+            bail!("mocks of extension types are not supported: '{name}'");
+        }
         bail!("mockito cannot mock an extension type: '{name}'");
     }
     if TypeProvider::is_non_subtypable_class(name, uri) {

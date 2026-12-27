@@ -1,0 +1,16 @@
+name: riverpod_4_1_fixtures
+description: Inputs and expected output of riverpod_generator 4.0.10.
+publish_to: none
+environment:
+  sdk: ">=3.13.0 <4.0.0"
+
+dependencies:
+  json_annotation: any
+  meta: any
+  riverpod: any
+  riverpod_annotation: any
+
+dev_dependencies:
+  build_runner: 2.17.2
+  json_serializable: any
+  riverpod_generator: 4.0.10

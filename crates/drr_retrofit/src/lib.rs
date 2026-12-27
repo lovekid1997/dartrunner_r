@@ -21,6 +21,7 @@ use drr_core::emit::CodeBuilder;
 use drr_core::generator::{Generator, Input, Kind};
 use drr_core::output;
 use drr_core::package::{BuilderConfig, Package};
+use drr_core::source::Writes;
 use serde_yaml_ng::{Mapping, Value};
 
 /// The behaviors of `package:retrofit_generator`, each named after the first
@@ -86,6 +87,7 @@ pub enum Version {
     V10_2_7,
     V10_2_8,
     V10_2_9,
+    V10_2_11,
     V10_3_2,
     V10_3_4,
 }
@@ -155,6 +157,8 @@ pub const VERSIONS: &[(&str, Version)] = &[
     ("10.2.7", V10_2_7),
     ("10.2.8", V10_2_8),
     ("10.2.9", V10_2_9),
+    ("10.2.10", V10_2_9),
+    ("10.2.11", V10_2_11),
     ("10.3.2", V10_3_2),
     ("10.3.3", V10_3_2),
     ("10.3.4", V10_3_4),
@@ -264,6 +268,7 @@ pub fn load(package: &Package) -> Result<Option<Box<dyn Generator>>> {
         old_analyzer: package.is_older("analyzer", [5, 0, 0]),
         old_source_gen: package.is_older("source_gen", [1, 3, 0]),
         in_order_of_call: package.is_older("analyzer", [10, 2, 0]),
+        writes: Writes::of(package),
         style: CodeBuilder::of(package),
     })))
 }
@@ -275,6 +280,7 @@ struct Retrofit {
     old_analyzer: bool,
     old_source_gen: bool,
     in_order_of_call: bool,
+    writes: Writes,
     style: CodeBuilder,
 }
 
@@ -318,6 +324,7 @@ impl Retrofit {
             old_analyzer: self.old_analyzer,
             old_source_gen: self.old_source_gen,
             in_order_of_call: self.in_order_of_call,
+            writes: self.writes,
             style: self.style,
         };
         let mut outputs: Vec<String> = Vec::new();

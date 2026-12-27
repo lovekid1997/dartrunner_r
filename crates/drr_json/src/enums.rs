@@ -109,12 +109,23 @@ fn entry(
         .iter()
         .copied()
         .find(|f| ctx.element_name(f.raw()) == Some(value_field.as_str()));
+    if found.is_some_and(|f| dump::is_origin_declaring_formal_parameter(ctx, f.raw())) {
+        bail!("`valueField` of a primary constructor is not supported");
+    }
     match found {
         // Since 6.6.0.
         None if value_field == "index" && version >= Version::V6_6_0 => {
             Ok(Literal::Int(i64::try_from(index)?))
         }
-        Some(found) if !dump::is_static(ctx, found.raw()) => {
+        // Since 6.15.0.
+        None if value_field == "name" && version >= Version::V6_15_0 => {
+            Ok(Literal::String(name.to_owned()))
+        }
+        Some(found)
+            if !dump::is_static(ctx, found.raw())
+                && !(version >= Version::V6_15_0
+                    && dump::is_origin_getter_setter(ctx, found.raw())) =>
+        {
             let value = constant_of(ctx, field.raw()).context("an enum value has no constant")?;
             // A getter has no value: `null`.
             valid_value(peek(&value, value_field)).context(
@@ -153,6 +164,20 @@ fn valid_value(value: Option<&Value>) -> Option<Literal> {
         .to_string_value()
         .map(|s| Literal::String(s.to_owned()))
         .or_else(|| value.to_int_value().map(Literal::Int))
+}
+
+/// `enumValueForNull`: the constant that is written as `null`.
+pub fn value_for_null(
+    constants: &Constants<'_>,
+    version: Version,
+    class: EId<InterfaceElement>,
+) -> Result<Option<String>> {
+    let ctx = &constants.ctx();
+    let name = ctx.element_name(class.raw()).unwrap_or_default();
+    Ok(entries(constants, version, class)?
+        .into_iter()
+        .find(|(_, value)| *value == Literal::Null)
+        .map(|(constant, _)| format!("{name}.{constant}")))
 }
 
 /// The enum element of [t].

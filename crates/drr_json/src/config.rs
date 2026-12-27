@@ -115,6 +115,10 @@ pub struct Options {
     pub constructor: String,
     /// Before analyzer 6.5.0.
     pub old_analyzer: bool,
+    /// Since analyzer 14.7.0, `toSource()` writes the `const` of a record.
+    pub record_const: bool,
+    /// Since analyzer 14.8.0, also the `,` of a record with one field.
+    pub record_comma: bool,
 }
 
 impl ClassConfig {

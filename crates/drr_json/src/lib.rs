@@ -1,4 +1,4 @@
-//! Port of json_serializable 6.5.4 to 6.14.1: `lib/src/json_part_builder.dart`,
+//! Port of json_serializable 6.5.4 to 6.15.2: `lib/src/json_part_builder.dart`,
 //! `json_serializable_generator.dart`, `json_enum_generator.dart` and
 //! `json_literal_generator.dart`.
 //!
@@ -55,6 +55,9 @@ pub enum Version {
     V6_13_1,
     /// Also 6.14.1.
     V6_14_0,
+    /// Also 6.15.1.
+    V6_15_0,
+    V6_15_2,
 }
 
 pub const VERSIONS: &[(&str, Version)] = &[
@@ -83,6 +86,9 @@ pub const VERSIONS: &[(&str, Version)] = &[
     ("6.13.2", Version::V6_13_1),
     ("6.14.0", Version::V6_14_0),
     ("6.14.1", Version::V6_14_0),
+    ("6.15.0", Version::V6_15_0),
+    ("6.15.1", Version::V6_15_0),
+    ("6.15.2", Version::V6_15_2),
 ];
 
 /// The generator, when [package] uses json_serializable.
@@ -95,6 +101,8 @@ pub fn load(package: &Package) -> Result<Option<Box<dyn Generator>>> {
     let builder = package.builder_config(name, name)?;
     let mut defaults = ClassConfig::from_options(&builder.options, version)?;
     defaults.old_analyzer = package.is_older("analyzer", [6, 5, 0]);
+    defaults.record_const = !package.is_older("analyzer", [14, 7, 0]);
+    defaults.record_comma = !package.is_older("analyzer", [14, 8, 0]);
     Ok(Some(Box::new(JsonSerializable {
         builder,
         version,

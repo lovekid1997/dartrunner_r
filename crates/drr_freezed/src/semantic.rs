@@ -4,6 +4,7 @@
 
 use std::collections::HashSet;
 
+use anyhow::{Result, bail};
 use dartr_ast::{Ast, NodeId, to_source::to_source};
 use dartr_element::{
     Ctx, DirectiveUri, EId, ElementId, InterfaceElement, LibraryElement, Name, NamespaceCombinator,
@@ -138,6 +139,180 @@ impl Prefixes {
             .iter()
             .find(|(_, reachable)| reachable.contains(&library))
             .map(|(name, _)| name.as_str())
+    }
+}
+
+/// `DartType.toCode()` of `analyzer_buffer` 0.3, written through the imports
+/// of [library]. `None`: the type has an `InvalidType`. A type that no import
+/// shows makes the original fail.
+pub fn type_code(
+    ctx: &Ctx<'_>,
+    library: EId<LibraryElement>,
+    ty: TypeId,
+) -> Result<Option<String>> {
+    let mut writer = TypeCode {
+        ctx,
+        library,
+        error: None,
+    };
+    let code = writer.write(ty);
+    match (code, writer.error) {
+        (Some(_), Some(error)) => bail!(error),
+        (code, _) => Ok(code),
+    }
+}
+
+struct TypeCode<'c, 'a> {
+    ctx: &'c Ctx<'a>,
+    library: EId<LibraryElement>,
+    error: Option<String>,
+}
+
+impl TypeCode<'_, '_> {
+    fn write(&mut self, ty: TypeId) -> Option<String> {
+        let ctx = self.ctx;
+        let kind = *ctx.ty(ty);
+        let (alias, nullability) = match kind {
+            TypeKind::Interface {
+                alias, nullability, ..
+            }
+            | TypeKind::Record {
+                alias, nullability, ..
+            }
+            | TypeKind::TypeParameter {
+                alias, nullability, ..
+            } => (alias, nullability),
+            TypeKind::Function(f) => (f.alias, f.nullability),
+            TypeKind::Never(nullability) => (None, nullability),
+            _ => (None, Nullability::None),
+        };
+        let mut out = if let Some(alias) = alias {
+            let alias = *ctx.alias(alias);
+            let name = self.named(alias.element.raw());
+            self.with_arguments(name, ctx.list(alias.args))?
+        } else {
+            match kind {
+                TypeKind::Invalid | TypeKind::Unknown => return None,
+                TypeKind::Dynamic => "dynamic".to_owned(),
+                TypeKind::Void => "void".to_owned(),
+                TypeKind::Never(_) => "Never".to_owned(),
+                TypeKind::Interface { element, args, .. } => {
+                    let name = self.named(element.raw());
+                    self.with_arguments(name, ctx.list(args))?
+                }
+                TypeKind::TypeParameter { param, .. } => {
+                    ctx.element_name(param.raw()).unwrap_or_default().to_owned()
+                }
+                TypeKind::Record {
+                    positional, named, ..
+                } => {
+                    let mut fields = Vec::new();
+                    for &field in ctx.list(positional) {
+                        fields.push(format!("{},", self.write(field)?));
+                    }
+                    let mut out = format!("({}", fields.join(" "));
+                    let named = ctx.list(named);
+                    if !named.is_empty() {
+                        let mut fields = Vec::new();
+                        for field in named {
+                            let name = ctx.name_str(field.name);
+                            fields.push(format!("{} {name},", self.write(field.ty)?));
+                        }
+                        let gap = if ctx.list(positional).is_empty() {
+                            ""
+                        } else {
+                            " "
+                        };
+                        out.push_str(&format!("{gap}{{{}}}", fields.join(" ")));
+                    }
+                    out.push(')');
+                    out
+                }
+                TypeKind::Function(f) => {
+                    if !ctx.list(f.type_params).is_empty() {
+                        self.error = Some("generic function types are not supported".to_owned());
+                    }
+                    let mut out = format!("{} Function(", self.write(f.ret)?);
+                    let (mut required, mut optional, mut named) =
+                        (Vec::new(), Vec::new(), Vec::new());
+                    for p in ctx.list(f.params) {
+                        let mut text = self.write(p.ty)?;
+                        if let Some(name) = p.name.map(|n| ctx.name_str(n))
+                            && !name.is_empty()
+                        {
+                            text.push_str(&format!(" {name}"));
+                        }
+                        if p.kind.is_required_positional() {
+                            required.push(text);
+                        } else if p.kind.is_optional_positional() {
+                            optional.push(text);
+                        } else if p.kind.is_required_named() {
+                            named.push(format!("required {text}"));
+                        } else {
+                            named.push(text);
+                        }
+                    }
+                    let mut groups = Vec::new();
+                    if !required.is_empty() {
+                        groups.push(required.join(", "));
+                    }
+                    if !optional.is_empty() {
+                        groups.push(format!("[{}]", optional.join(", ")));
+                    }
+                    if !named.is_empty() {
+                        groups.push(format!("{{{}}}", named.join(", ")));
+                    }
+                    out.push_str(&groups.join(", "));
+                    out.push(')');
+                    out
+                }
+            }
+        };
+        if nullability == Nullability::Question {
+            out.push('?');
+        }
+        Some(out)
+    }
+
+    fn with_arguments(&mut self, name: String, args: &[TypeId]) -> Option<String> {
+        if args.is_empty() {
+            return Some(name);
+        }
+        let args: Option<Vec<String>> = args.iter().map(|&t| self.write(t)).collect();
+        Some(format!("{name}<{}>", args?.join(", ")))
+    }
+
+    /// The name of [element], with the prefix of the first import that shows
+    /// it.
+    fn named(&mut self, element: ElementId) -> String {
+        let ctx = self.ctx;
+        let name = ctx.element_name(element).unwrap_or_default().to_owned();
+        let Some(library) = ctx.element_data(element).and_then(|d| d.library) else {
+            return name;
+        };
+        if library.raw() == self.library.raw() || dump::library_uri(ctx, library) == "dart:core" {
+            return name;
+        }
+        let key = ctx.name(&name);
+        let fragment = ctx.fragment(ctx.get(self.library).first_fragment());
+        for import in &fragment.library_imports {
+            let Some(imported) = library_of(&import.directive.uri) else {
+                continue;
+            };
+            let is_shown = import.combinators.iter().all(|c| match c {
+                NamespaceCombinator::Show { shown_names, .. } => shown_names.contains(&key),
+                NamespaceCombinator::Hide { hidden_names, .. } => !hidden_names.contains(&key),
+            });
+            if !is_shown || exported(ctx, imported, &name) != Some(element) {
+                continue;
+            }
+            return match import.prefix.and_then(|p| ctx.fragment(p).name) {
+                Some(prefix) => format!("{}.{name}", ctx.name_str(prefix)),
+                None => name,
+            };
+        }
+        self.error = Some(format!("cannot find the import of `{name}`"));
+        name
     }
 }
 

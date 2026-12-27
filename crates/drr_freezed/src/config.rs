@@ -4,6 +4,7 @@
 
 use anyhow::{Context, Result, bail};
 use drr_core::constants::Value;
+use drr_core::source::Writes;
 use serde_yaml_ng::{Mapping, Value as Yaml};
 
 use crate::Version;
@@ -33,6 +34,7 @@ pub struct Config {
     pub invalid_is_dynamic: bool,
     /// The locked analyzer has extension types.
     pub knows_extension_types: bool,
+    pub writes: Writes,
     pub union_key: String,
     pub union_value_case: Option<UnionCase>,
     pub fallback_union: Option<String>,
@@ -57,6 +59,7 @@ impl Config {
             version,
             invalid_is_dynamic: false,
             knows_extension_types: true,
+            writes: Writes::default(),
             union_key: "runtimeType".to_owned(),
             union_value_case: None,
             fallback_union: None,

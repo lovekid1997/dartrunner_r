@@ -4,12 +4,14 @@
 use anyhow::{Context, Result, bail};
 use dartr_element::TypeId;
 
+use crate::enums::{entries, enum_of};
 use crate::helpers::Helper;
 use crate::helpers::scalars::STRING_TYPES;
+use crate::literal::Literal;
 use crate::types::{CLOSURE_ARG, Code};
 
 /// The argument for keys.
-const KEY: &str = "k";
+pub const KEY: &str = "k";
 
 impl Helper<'_, '_, '_> {
     pub(super) fn iterable_serialize(&self, t: TypeId, expression: &str) -> Result<Option<Code>> {
@@ -114,11 +116,36 @@ impl Helper<'_, '_, '_> {
         let (key, value) = self.map_arguments(&arguments)?;
         self.check_key(key)?;
         let value = self.serialize(value, CLOSURE_ARG)?;
-        let key = match self.string_key(key) {
-            // The key type is not nullable.
-            Some((_, to_string)) => Code::Text(format!("{KEY}.{to_string}")),
-            None => self.serialize(key, KEY)?,
+        // Since 6.15.0, a `JsonConverter` to a `String` comes first.
+        let converted = if types.is_6_15() {
+            self.key_converter_serialize(key)?
+        } else {
+            None
         };
+        let is_converted = converted.is_some();
+        let key_type = key;
+        let mut key = match (converted, self.string_key(key_type)) {
+            (Some(code), _) => code,
+            // The key type is not nullable.
+            (None, Some((_, to_string))) => {
+                let is_utc = types.is_6_15()
+                    && self.class.config.date_time_utc
+                    && types.is_core(key_type, "DateTime");
+                let utc = if is_utc { "toUtc()." } else { "" };
+                Code::Text(format!("{KEY}.{utc}{to_string}"))
+            }
+            (None, None) => self.serialize(key_type, KEY)?,
+        };
+        // Since 6.15.0, numbers of an enum become strings.
+        if types.is_6_15()
+            && !is_converted
+            && let Some(class) = enum_of(types.ctx, key_type)
+            && entries(self.class.constants, types.version, class)?
+                .iter()
+                .any(|e| matches!(e.1, Literal::Int(_)))
+        {
+            key = Code::Text(format!("{key}.toString()"));
+        }
         if value.is(CLOSURE_ARG) && key.is(KEY) {
             return Ok(Some(Code::Text(expression.to_owned())));
         }
@@ -157,31 +184,58 @@ impl Helper<'_, '_, '_> {
             }
             let simple = !types.is_core(value, "double") && types.is_simple(value);
             if !nullable && (any_value || simple) {
+                // Since 6.15.0 with the types as `typeToCode`.
+                let (key, value) = if types.is_6_15() {
+                    let is_any = types.is_object(key) || types.is_dynamic(key);
+                    let key = if any_map && is_any {
+                        types.code(key)?
+                    } else {
+                        "String".to_owned()
+                    };
+                    (key, types.code(value)?)
+                } else {
+                    ("String".to_owned(), types.display(value))
+                };
                 return Ok(Some(Code::Text(format!(
-                    "Map<String, {}>.from({expression} as Map)",
-                    types.display(value)
+                    "Map<{key}, {value}>.from({expression} as Map)"
                 ))));
             }
         }
         let item = self.deserialize(value, CLOSURE_ARG, None)?;
-        let cast = if any_map {
+        let any_key = types.is_object(key) || types.is_dynamic(key);
+        // Since 6.15.0, `Object` and `dynamic` keys keep the map as it is.
+        let any_cast = any_map || types.is_6_15() && any_key;
+        let cast = if any_cast {
             "as Map"
         } else {
             "as Map<String, dynamic>"
         };
-        let any_key = types.is_object(key) || types.is_dynamic(key);
-        let mut usage = if types.is_enum(key) {
-            self.deserialize(key, KEY, None)?.to_string()
-        } else if any_map && !any_key {
-            format!("{KEY} as String")
-        } else if any_map && types.is_object(key) && !types.is_nullable(key) {
-            format!("{KEY} as Object")
+        let converted = if types.is_6_15() {
+            self.key_converter_deserialize(key)?
         } else {
-            KEY.to_owned()
+            None
         };
-        if let Some((parse, _)) = self.string_key(key) {
-            usage = format!("{parse}({usage})");
-        }
+        let usage = if let Some(converted) = converted {
+            match converted {
+                // `k` is a `String` already.
+                Code::Lambda { lambda, .. } if !any_cast => format!("{lambda}({KEY})"),
+                code => code.to_string(),
+            }
+        } else if types.is_enum(key) {
+            self.deserialize(key, KEY, None)?.to_string()
+        } else {
+            let usage = if any_map && !any_key {
+                format!("{KEY} as String")
+            } else if any_cast && types.is_object(key) && !types.is_nullable(key) {
+                format!("{KEY} as Object")
+            } else {
+                KEY.to_owned()
+            };
+            match self.string_key(key) {
+                Some((parse, _)) => format!("{parse}({usage})"),
+                None => usage,
+            }
+        };
         Ok(Some(Code::Text(format!(
             "({expression} {cast}{question}){question}.map( ({KEY}, {CLOSURE_ARG}) => \
              MapEntry({usage}, {item}),)"

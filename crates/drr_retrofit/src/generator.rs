@@ -65,7 +65,7 @@ const NEW_REQUEST_OPTIONS: &str = "RequestOptions newRequestOptions(Object? opti
         } ";
 
 fn ignores(config: &Config) -> String {
-    let mut out = if config.version >= V10_3_2 {
+    let mut out = if config.version >= V10_2_11 {
         "// ignore_for_file: type=lint\n".to_owned()
     } else {
         String::new()

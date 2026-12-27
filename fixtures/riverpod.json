@@ -11,5 +11,9 @@
   {"versions": ["2.6.5"], "dart": ["3.7"], "fixture": "riverpod_options"},
   {"versions": ["3.0.3"], "dart": ["3.10"], "fixture": "riverpod_options"},
   {"versions": ["4.0.4"], "dart": ["3.10"], "fixture": "riverpod_options", "pins": {"source_helper": "1.3.13"}},
-  {"versions": ["3.0.3", "4.0.4"], "dart": ["3.10"], "fixture": "riverpod_options_new"}
+  {"versions": ["3.0.3", "4.0.4"], "dart": ["3.10"], "fixture": "riverpod_options_new"},
+  {"versions": ["4.0.7", "4.0.8", "4.0.9"], "dart": ["3.13"], "fixture": "riverpod_4", "exclude": ["lib/own/parameters.dart", "lib/own/sources.dart"]},
+  {"versions": ["4.0.10"], "dart": ["3.13", "3.14"], "fixture": "riverpod_4", "exclude": ["lib/own/parameters.dart", "lib/own/sources.dart"]},
+  {"versions": ["4.0.7", "4.0.8", "4.0.9"], "dart": ["3.13"], "fixture": "riverpod_4_1"},
+  {"versions": ["4.0.10"], "dart": ["3.13", "3.14"], "fixture": "riverpod_4_1"}
 ]

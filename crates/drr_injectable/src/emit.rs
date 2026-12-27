@@ -1,5 +1,8 @@
 //! `lib/code_builder/library_builder.dart`.
 
+use std::cell::RefCell;
+use std::collections::HashSet;
+
 use anyhow::{Result, ensure};
 use drr_core::emit::{CodeBuilder, call, link, parameters, reference, sequence, string};
 
@@ -206,9 +209,15 @@ impl Emitter<'_> {
         for module in modules {
             body.push_str(&self.module_class(module, &all));
         }
+        // Since 3.1.0, a number that another import has is counted up.
+        let used = RefCell::new(HashSet::new());
         let prefix = |url: &str, index: usize| {
             if self.version >= Version::V2_6_2 {
-                format!("_i{}", hash::string(url) / 1_000_000)
+                let mut alias = hash::string(url) / 1_000_000;
+                while self.version >= Version::V3_1_0 && !used.borrow_mut().insert(alias) {
+                    alias += 1;
+                }
+                format!("_i{alias}")
             } else {
                 format!("_i{}", index + 1)
             }
@@ -445,6 +454,11 @@ impl Emitter<'_> {
         } else if !is_micro {
             let ty = reference("ScopeDisposeFunc", GET_IT);
             optional.push(self.nullable(ty) + " dispose");
+        }
+        // Since 3.1.4: without it, the micro package uses an unknown name.
+        if is_micro && self.init.uses_constructor_callback && self.version >= Version::V3_1_4 {
+            let ty = self.nullable("T Function<T>(T)".to_owned());
+            optional.push(ty + " constructorCallback");
         }
         let modifier = if is_async { " async " } else { "" };
         out.push_str(&format!(

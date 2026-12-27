@@ -5,7 +5,7 @@
 use std::sync::LazyLock;
 
 use anyhow::{Context, Result, bail};
-use dartr_element::{EId, FormalParameterElement, InterfaceElement, Tag, TypeId};
+use dartr_element::{EId, FormalParameterElement, InterfaceElement, Nullability, Tag, TypeId};
 use dartr_link::dump;
 use dartr_link::outline::super_constructor_parameter;
 use dartr_typesystem::TypeExt;
@@ -16,6 +16,7 @@ use regex::Regex;
 use crate::Version;
 use crate::class::Class;
 use crate::config::Options;
+use crate::enums::{entries, enum_of};
 use crate::fields::Field;
 use crate::literal::Literal;
 
@@ -102,9 +103,16 @@ impl Class<'_, '_> {
             if key.include_to_json == Some(false) || field.getter(ctx).is_none() {
                 continue;
             }
+            let is_new = self.types.is_6_15();
+            // Since 6.15.0 a private field must ask for it.
+            let is_explicit =
+                key.include_from_json == Some(true) || key.include_to_json == Some(true);
+            if is_new && field.name.starts_with('_') && !is_explicit {
+                continue;
+            }
             let mut params = self.params.iter().copied();
             let param = params.find(|p| self.types.name(p.raw()) == field.name);
-            let is_writable = field.setter(ctx).is_some();
+            let is_writable = field.setter(ctx).is_some() || is_new && self.has_setter(&field.name);
             if !(is_old || is_writable || key.include_to_json == Some(true) || param.is_some()) {
                 continue;
             }
@@ -223,6 +231,12 @@ impl Class<'_, '_> {
         let types = self.types;
         let ctx = types.ctx;
         let is_old = self.is_old_schema();
+        // `promoteNonNullable`, since 6.15.0.
+        let t = if types.is_6_15() {
+            ctx.with_nullability(t, Nullability::None)
+        } else {
+            t
+        };
         if seen.iter().any(|&s| ctx.dart_eq(s, t)) {
             if !is_old && ctx.dart_eq(t, schemas.root) {
                 return Ok(vec![entry("$ref", text("#"))]);
@@ -274,6 +288,14 @@ impl Class<'_, '_> {
             let mut schema = of_type("object");
             schema.push(entry("additionalProperties", map(values)));
             return Ok(schema);
+        }
+        // Since 6.15.0 an enum lists its values.
+        if types.is_6_15()
+            && let Some(class) = enum_of(ctx, t)
+        {
+            let values = entries(self.constants, types.version, class)?;
+            let values = values.into_iter().map(|e| e.1).collect();
+            return Ok(vec![entry("enum", Literal::List(values))]);
         }
         match interface_of(ctx, t) {
             Some(class) if !types.is_object(t) => self.schema_of_nested(class, schemas, &seen),
@@ -336,6 +358,9 @@ impl Class<'_, '_> {
     /// `_defaultValue`. `None` when the type has no default in a schema.
     fn schema_default(&self, value: &Value, t: TypeId) -> Result<Option<Literal>> {
         let types = self.types;
+        if types.is_6_15() {
+            return self.typed_default(value, t);
+        }
         let found = if types.args_of(t, "String").is_some() {
             value.to_string_value().map(text)
         } else if types.is_core(t, "int") {
@@ -360,5 +385,90 @@ impl Class<'_, '_> {
             return Ok(None);
         };
         Ok(Some(found.unwrap_or(Literal::Null)))
+    }
+
+    /// `_defaultValue` since 6.15.0; `None` when a part of the value has no
+    /// place in a schema.
+    fn typed_default(&self, value: &Value, t: TypeId) -> Result<Option<Literal>> {
+        let types = self.types;
+        let ctx = types.ctx;
+        if value.is_null() {
+            return Ok(Some(Literal::Null));
+        }
+        if value.to_function_value().is_some() {
+            return Ok(None);
+        }
+        let t = if types.is_dynamic(t) || types.is_object(t) {
+            value.ty
+        } else {
+            t
+        };
+        let int = || value.to_int_value().map(Literal::Int);
+        let double = || value.to_double_value().map(Literal::Double);
+        Ok(if types.args_of(t, "String").is_some() {
+            value.to_string_value().map(text)
+        } else if types.is_core(t, "int") {
+            int()
+        } else if types.is_core(t, "double") {
+            double().or_else(int)
+        } else if types.is_core(t, "num") {
+            int().or_else(double)
+        } else if types.is_core(t, "bool") {
+            value.to_bool_value().map(Literal::Bool)
+        } else if let Some(args) = types.args_of(t, "Iterable") {
+            let item = *args.first().context("no element type")?;
+            let items: Option<Vec<&Value>> = (value.to_list_value())
+                .map(|l| l.iter().collect())
+                .or_else(|| value.to_set_value().map(|s| s.iter().collect()));
+            let Some(items) = items else {
+                return Ok(None);
+            };
+            let mut out = Vec::new();
+            for found in items {
+                let Some(found) = self.typed_default(found, item)? else {
+                    return Ok(None);
+                };
+                out.push(found);
+            }
+            Some(Literal::List(out))
+        } else if let Some(args) = types.args_of(t, "Map") {
+            let Some(map) = value.to_map_value() else {
+                return Ok(None);
+            };
+            let mut out: Vec<(Literal, Literal)> = Vec::new();
+            for (key, found) in map.iter() {
+                if key.is_null() || found.is_null() {
+                    return Ok(None);
+                }
+                let key = match key.to_string_value() {
+                    Some(key) => key.to_owned(),
+                    None => match args.first().map(|&k| self.typed_default(key, k)) {
+                        Some(found) => match found? {
+                            Some(Literal::String(s)) => s,
+                            Some(Literal::Int(i)) => i.to_string(),
+                            Some(Literal::Bool(b)) => b.to_string(),
+                            Some(Literal::Null) | None => return Ok(None),
+                            Some(_) => bail!("a map default with such keys is not supported"),
+                        },
+                        None => return Ok(None),
+                    },
+                };
+                let value_type = args.get(1).copied().unwrap_or(found.ty);
+                let Some(found) = self.typed_default(found, value_type)? else {
+                    return Ok(None);
+                };
+                out.push((Literal::String(key), found));
+            }
+            Some(Literal::Map(out))
+        } else if let Some(class) = enum_of(ctx, t) {
+            let index = peek(value, "index").and_then(|v| v.to_int_value());
+            let Some(index) = index else {
+                return Ok(None);
+            };
+            let values = entries(self.constants, types.version, class)?;
+            (values.into_iter().nth(usize::try_from(index)?)).map(|e| e.1)
+        } else {
+            None
+        })
     }
 }

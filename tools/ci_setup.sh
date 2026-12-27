@@ -29,7 +29,7 @@ get_sdk() {
   fi
   rm "$sdks/$1/sdk.zip"
 }
-for version in 2.18.5 3.5.4 3.10.9; do get_sdk $version & done
+for version in 2.18.5 3.5.4 3.10.9 3.13.7; do get_sdk $version & done
 for job in $(jobs -p); do wait "$job"; done
 for lock in fixtures/*/pubspec.lock; do
   folder=$(dirname "$lock")
@@ -37,6 +37,7 @@ for lock in fixtures/*/pubspec.lock; do
   case $need in
     2.*) version=2.18.5 ;;
     3.[0-5]) version=3.5.4 ;;
+    3.1[1-9]) version=3.13.7 ;;
     *) version=3.10.9 ;;
   esac
   (cd "$folder" && "$sdks/$version/dart-sdk/bin/dart" pub get >/dev/null) || {

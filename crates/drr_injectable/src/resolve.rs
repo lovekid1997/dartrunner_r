@@ -2,13 +2,15 @@
 //! dependencies that a library registers.
 
 use anyhow::{Context, Result, bail, ensure};
+use dartr_element::ElemRef;
 use dartr_element::{
-    ClassElement, Ctx, EId, ElementId, ExecutableElement, FormalParameterElement, InterfaceElement,
-    LibraryElement, Tag, TypeId, TypeKind,
+    ClassElement, ConstructorElement, Ctx, EId, ElementId, ExecutableElement,
+    FormalParameterElement, InterfaceElement, LibraryElement, Tag, TypeId, TypeKind,
 };
 use dartr_link::dump;
 use dartr_resolver::element_metadata::element_annotations;
-use dartr_typesystem::TypeExt;
+use dartr_typesystem::type_algebra::MapSubstitution;
+use dartr_typesystem::{TypeExt, member};
 use drr_core::constants::{Constants, Value, class_of, is_instance, peek, type_value};
 use drr_core::element::{
     accessors, display, has_question, interface_of, is_named, top_level_elements,
@@ -434,7 +436,14 @@ impl Resolver<'_, '_> {
                 let ty = ty.map(|t| self.display(t));
                 ty.or_else(|| string(&a, "name"))
             });
-            let declared = dump::formal_parameter_type(&ctx, parameter);
+            let mut declared = dump::formal_parameter_type(&ctx, parameter);
+            // Since 3.1.0, for a private named super parameter without a type.
+            if self.version >= Version::V3_1_0
+                && matches!(ctx.ty(declared), TypeKind::Dynamic)
+                && element.tag() == Tag::SuperFormalParameter
+            {
+                declared = self.super_formal_type(element).unwrap_or(declared);
+            }
             let param_name = name_of(&ctx, element);
             let ty = self
                 .parameter_type(declared)
@@ -446,6 +455,17 @@ impl Resolver<'_, '_> {
                 !is_factory_param || ty.is_nullable || !is_async,
                 "async factory params must be nullable"
             );
+            // Since 3.1.0, the public name of a private named parameter.
+            let param_name = match param_name.strip_prefix('_') {
+                Some(public)
+                    if self.version >= Version::V3_1_0
+                        && !param_kind.is_positional()
+                        && !public.is_empty() =>
+                {
+                    public.to_owned()
+                }
+                _ => param_name,
+            };
             dependencies.push(Injected {
                 ty,
                 instance_name,
@@ -625,6 +645,45 @@ impl Resolver<'_, '_> {
     }
 
     /// `resolveFunctionType` for the type of a parameter that is a function.
+    /// `_resolveSuperFormalType`: the first type that is not `dynamic` of the
+    /// parameter with this public name in the constructors above.
+    fn super_formal_type(&self, parameter: ElementId) -> Option<TypeId> {
+        let ctx = self.ctx();
+        let constructor = ctx.element_data(parameter)?.enclosing?;
+        let public = |e: ElementId| {
+            let name = name_of(&ctx, e);
+            name.strip_prefix('_').map_or(name.clone(), str::to_owned)
+        };
+        let wanted = public(parameter);
+        let mut invoked = constructor
+            .cast::<ConstructorElement>()
+            .and_then(|c| ctx.get(c).super_constructor.get())
+            .map(|c| constructor_name(&ctx, member::base_element(&ctx, c)))
+            .unwrap_or_default();
+        let class = ctx.element_data(constructor)?.enclosing?;
+        let mut supertype = ctx.element_supertype(class.cast::<InterfaceElement>()?);
+        while let Some(ty) = supertype {
+            let element = ctx.interface_element(ty)?;
+            let constructors = &ctx.interface(element).constructors;
+            let found =
+                { constructors.iter() }.find(|c| constructor_name(&ctx, c.raw()) == invoked)?;
+            let found = member::formal_parameters(&ctx, ElemRef::Base(found.raw()));
+            let other = (found.into_iter())
+                .map(|p| member::base_element(&ctx, p))
+                .find(|&p| public(p) == wanted)?
+                .cast::<FormalParameterElement>()?;
+            let substitution = MapSubstitution::from_interface_type(&ctx, ty);
+            let declared = dump::formal_parameter_type(&ctx, other);
+            if !matches!(ctx.ty(declared), TypeKind::Dynamic) {
+                return Some(substitution.substitute_type(&ctx, declared));
+            }
+            let next = ctx.element_supertype(element);
+            supertype = next.map(|t| substitution.substitute_type(&ctx, t));
+            invoked = String::new();
+        }
+        None
+    }
+
     fn parameter_type(&self, ty: TypeId) -> Result<TypeRef> {
         let ctx = self.ctx();
         if !matches!(ctx.ty(ty), TypeKind::Function(_)) {

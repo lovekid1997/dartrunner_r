@@ -3,6 +3,7 @@
 
 use anyhow::{Context, Result};
 use dartr_element::TypeId;
+use dartr_typesystem::TypeSystem;
 
 use crate::Version;
 use crate::class::Class;
@@ -32,17 +33,30 @@ impl Class<'_, '_> {
             return Ok(true);
         }
         let helper = Helper::new(self, field);
+        // Since 6.15.0, also a type that may be nullable, as `T` may.
+        let may_be_null = |t| {
+            if self.types.is_6_15() {
+                TypeSystem::new(*self.types.ctx).is_potentially_nullable(t)
+            } else {
+                self.types.is_nullable(t)
+            }
+        };
         if let Some(convert) = helper.convert_data(false)? {
-            return Ok(!self.types.is_nullable(convert.return_type));
+            return Ok(!may_be_null(convert.return_type));
         }
         let nullable = self.types.is_nullable(field.ty);
         if let Some(converter) = helper.converter(field.ty)? {
-            return Ok(!self.types.is_nullable(converter.json_type) && !nullable);
+            let writes_null = self.types.is_nullable(converter.json_type);
+            return Ok(if self.types.is_6_15() {
+                !(writes_null || !self.types.is_nullable(converter.field_type) && nullable)
+            } else {
+                !writes_null && !nullable
+            });
         }
         if let Some(null) = helper.enum_with_null(field.ty)? {
             return Ok(!null);
         }
-        Ok(!nullable)
+        Ok(!may_be_null(field.ty))
     }
 
     fn factory_parameters(&self) -> String {
@@ -88,12 +102,24 @@ impl Class<'_, '_> {
             non_private(&self.name)
         );
         let generics = self.type_arguments(true)?;
+        // Since 6.15.0 a field named `Object` hides the type.
+        let is_hidden = self.types.is_6_15() && fields.iter().any(|(f, _)| f.name == "Object");
+        let result = if is_hidden { "dynamic" } else { "Object?" };
         for (field, _) in fields {
+            let ty = if !self.types.is_6_15() {
+                self.types.display(field.ty)
+            } else if is_hidden && self.types.is_object(field.ty) {
+                "dynamic".to_owned()
+            } else {
+                self.types.code(field.ty)?
+            };
+            let mut factories = self.factory_parameters();
+            if is_hidden {
+                factories = factories.replace(",Object? Function(", ",dynamic Function(");
+            }
             out.push_str(&format!(
-                "  // ignore: unused_element\nstatic Object? {}{generics}({} {INSTANCE}{}) => {};\n",
+                "  // ignore: unused_element\nstatic {result} {}{generics}({ty} {INSTANCE}{factories}) => {};\n",
                 field.name,
-                self.types.display(field.ty),
-                self.factory_parameters(),
                 self.serialize_field(field, INSTANCE)?
             ));
         }
@@ -117,10 +143,15 @@ impl Class<'_, '_> {
                 let name = self.safe_name(key);
                 let access = format!("{INSTANCE}.{}", field.name);
                 if key.is_tri_state {
+                    let variable = if self.types.is_6_15() {
+                        "$value"
+                    } else {
+                        "value"
+                    };
                     let value =
-                        self.serialize_field_as(field, self.types.non_null(field.ty), "value")?;
+                        self.serialize_field_as(field, self.types.non_null(field.ty), variable)?;
                     out.push_str(&format!(
-                        "        if ({access} case final value?) {name}: {value},\n"
+                        "        if ({access} case final {variable}?) {name}: {value},\n"
                     ));
                     continue;
                 }

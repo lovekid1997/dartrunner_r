@@ -40,6 +40,10 @@ pub struct Parameter {
     pub show_default_value: bool,
     pub doc: String,
     pub form: Form,
+    /// The type as declared: `ty` can be an equal type with another alias.
+    pub raw_ty: TypeId,
+    /// Before 4.0.0, `final` is written.
+    pub writes_final: bool,
 }
 
 impl fmt::Display for Parameter {
@@ -54,7 +58,7 @@ impl fmt::Display for Parameter {
             Form::Local => write!(f, "this.{}", self.name)?,
             Form::Super => write!(f, "super.{}", self.name)?,
             Form::Normal => {
-                if self.is_final {
+                if self.is_final && self.writes_final {
                     f.write_str("final ")?;
                 }
                 let text = self.text.as_deref().unwrap_or("dynamic");
@@ -243,6 +247,8 @@ pub struct Class {
     pub generics_parameter: GenericsParameter,
     pub super_call: Option<SuperCall>,
     pub copy_with_target: Option<CopyWithTarget>,
+    /// Since 4.0.2, a class without factories has the deep copies of the target.
+    pub target_deep_cloneable: Vec<DeepCloneableProperty>,
     /// Properties that have a getter in the mixin.
     pub readable_properties: Vec<Property>,
     /// Properties that are visible on `copyWith`.

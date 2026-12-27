@@ -24,6 +24,7 @@ use dartr_typesystem::{TypeExt, TypeSystem};
 use drr_core::constants::{Constants, Value, is_instance};
 use drr_core::package::to_os;
 use drr_core::session::Library;
+use drr_core::source::source;
 use regex::Regex;
 
 use crate::Version;
@@ -249,7 +250,7 @@ impl<'c, 'a, 'e> Parser<'c, 'a, 'e> {
                 && ast[c].name.is_some_and(|n| ast.tokens.lexeme(n) == "_")
         });
         for &member in members {
-            check_field_usage(ast, member.raw(), should_use_extends)?;
+            check_field_usage(ast, member.raw(), should_use_extends, false)?;
         }
 
         let mut details = Vec::new();
@@ -522,7 +523,9 @@ impl<'c, 'a, 'e> Parser<'c, 'a, 'e> {
             !uri.is_some_and(|u| u.starts_with("package:freezed_annotation/"))
         };
         let others = annotations.iter().filter(is_other);
-        others.map(|a| source_of(a.ast, a.node)).collect()
+        others
+            .map(|a| source(a.ast, a.node, self.defaults.writes))
+            .collect()
     }
 
     /// `_withDecorationTypes` and `_implementsDecorationTypes`.
@@ -547,7 +550,12 @@ impl<'c, 'a, 'e> Parser<'c, 'a, 'e> {
                     let &[ty] = ctx.list(args) else {
                         bail!("@{name} needs exactly one type argument");
                     };
-                    let text = self.type_string(ty);
+                    let code = if self.defaults.version >= Version::V4_0_0 {
+                        type_code(ctx, self.library.element, ty)?
+                    } else {
+                        None
+                    };
+                    let text = code.unwrap_or_else(|| self.type_string(ty));
                     // Until 2.5.3, written without nullability.
                     if self.defaults.version < Version::V2_5_3 {
                         text.replace('?', "")
@@ -683,7 +691,7 @@ impl<'c, 'a, 'e> Parser<'c, 'a, 'e> {
             if a.is(ctx, flags::REQUIRED) {
                 has_required = true;
             } else {
-                decorators.push(source_of(a.ast, a.node));
+                decorators.push(source(a.ast, a.node, self.defaults.writes));
             }
         }
         Ok(ParameterAnnotations {
@@ -696,7 +704,7 @@ impl<'c, 'a, 'e> Parser<'c, 'a, 'e> {
 
     /// `DefaultValue.defaultValue`.
     fn default_value(&self, annotation: &AnnotationRef<'_>, ty: TypeId) -> Result<String> {
-        let source = source_of(annotation.ast, annotation.node);
+        let source = source(annotation.ast, annotation.node, self.defaults.writes);
         let value = source
             .strip_prefix("@Default(")
             .and_then(|s| s.strip_suffix(')'))
@@ -978,6 +986,7 @@ pub(crate) fn check_field_usage(
     ast: &Ast,
     member: dartr_ast::NodeId,
     uses_extends: bool,
+    allows_mutable: bool,
 ) -> Result<()> {
     if let Some(field) = ast.cast::<FieldDeclaration>(member) {
         let f = &ast[field];
@@ -990,10 +999,11 @@ pub(crate) fn check_field_usage(
         // `late final` without a value can be set once.
         let has_setter =
             list.late_keyword.is_some() && variables.iter().any(|&v| ast[v].initializer.is_none());
-        if has_setter || !matches!(keyword, Some("final" | "const")) {
+        if !allows_mutable && (has_setter || !matches!(keyword, Some("final" | "const"))) {
             bail!("Classes decorated with @freezed cannot have mutable properties");
         }
-        if !uses_extends && variables.iter().any(|&v| ast[v].initializer.is_some()) {
+        let is_final = matches!(keyword, Some("final" | "const"));
+        if !uses_extends && is_final && variables.iter().any(|&v| ast[v].initializer.is_some()) {
             bail!("Final variables require a MyClass._() constructor");
         }
     } else if let Some(method) = ast.cast::<MethodDeclaration>(member) {
@@ -1004,7 +1014,9 @@ pub(crate) fn check_field_usage(
             return Ok(());
         }
         match m.property_keyword.map(|k| ast.tokens.lexeme(k)) {
-            Some("set") => bail!("Classes decorated with @freezed cannot have mutable properties"),
+            Some("set") if !allows_mutable => {
+                bail!("Classes decorated with @freezed cannot have mutable properties")
+            }
             Some("get")
                 if !uses_extends
                     && (m.external_keyword.is_some() || !ast.is::<EmptyFunctionBody>(m.body)) =>

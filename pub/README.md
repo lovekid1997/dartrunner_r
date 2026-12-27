@@ -30,6 +30,19 @@ build script. All 2104 outputs were the same as those of `build_runner`. Of
 these, 59 are envied files with random keys: their decoded values are the same.
 Other programs were running during the measurement, for both alike.
 
+### The newest versions
+
+Two packages from pub.dev with freezed 4.0.3, json_serializable 6.15.2,
+retrofit_generator 10.3.4 and Dart 3.13.7, on the same computer. Median of 3 runs
+without outputs and caches.
+
+| | build_runner 2.17 | drr 1.4.0 | |
+|---|---|---|---|
+| kreuzberg_cloud_sdk, 246 files | 22.6 s | 0.6 s | over 30x faster |
+| fluxer_dart, 511 files | 22.5 s | 0.6 s | over 30x faster |
+
+All 757 files were the same.
+
 ### A real app in CI
 
 The code generation step of the Docker build of a Flutter app, with about 400
@@ -47,24 +60,25 @@ steps that did not change took 1.4x to 1.6x longer in it.
 
 | Package | Versions |
 |---|---|
-| freezed | 2.2.0, 2.2.1, 2.3.0, 2.3.1, 2.3.2, 2.3.3, 2.3.4, 2.3.5, 2.4.1, 2.4.2, 2.4.3, 2.4.4, 2.4.5, 2.4.6, 2.4.7, 2.4.8, 2.5.0, 2.5.1, 2.5.2, 2.5.3, 2.5.4, 2.5.5, 2.5.6, 2.5.7, 2.5.8, 3.0.0, 3.0.1, 3.0.2, 3.0.3, 3.0.4, 3.0.5, 3.0.6, 3.1.0, 3.2.0, 3.2.1, 3.2.2, 3.2.3, 3.2.4, 3.2.5 |
-| retrofit_generator | 4.2.0, 5.0.0, 5.0.0+1, 6.0.0, 6.0.0+1, 6.0.0+2, 6.0.0+3, 7.0.0, 7.0.1, 7.0.1+1, 7.0.2, 7.0.3, 7.0.5, 7.0.6, 7.0.7, 7.0.8, 8.0.0, 8.0.1, 8.0.2, 8.0.3, 8.0.4, 8.0.5, 8.0.6, 8.1.0, 8.1.1, 8.1.2, 8.2.0, 8.2.1, 9.0.0, 9.1.0, 9.1.1, 9.1.2, 9.1.3, 9.1.4, 9.1.5, 9.1.7, 9.1.8, 9.1.9, 9.2.0, 9.3.0, 9.6.0, 9.7.0, 10.0.0, 10.0.1, 10.0.2, 10.0.4, 10.0.5, 10.0.6, 10.1.0, 10.1.1, 10.1.2, 10.1.3, 10.1.4, 10.2.0, 10.2.1, 10.2.3, 10.2.4, 10.2.5, 10.2.6, 10.2.7, 10.2.8, 10.2.9, 10.3.2, 10.3.3, 10.3.4 |
+| freezed | 2.2.0, 2.2.1, 2.3.0, 2.3.1, 2.3.2, 2.3.3, 2.3.4, 2.3.5, 2.4.1, 2.4.2, 2.4.3, 2.4.4, 2.4.5, 2.4.6, 2.4.7, 2.4.8, 2.5.0, 2.5.1, 2.5.2, 2.5.3, 2.5.4, 2.5.5, 2.5.6, 2.5.7, 2.5.8, 3.0.0, 3.0.1, 3.0.2, 3.0.3, 3.0.4, 3.0.5, 3.0.6, 3.1.0, 3.2.0, 3.2.1, 3.2.2, 3.2.3, 3.2.4, 3.2.5, 4.0.0, 4.0.1, 4.0.2, 4.0.3 |
+| retrofit_generator | 4.2.0, 5.0.0, 5.0.0+1, 6.0.0, 6.0.0+1, 6.0.0+2, 6.0.0+3, 7.0.0, 7.0.1, 7.0.1+1, 7.0.2, 7.0.3, 7.0.5, 7.0.6, 7.0.7, 7.0.8, 8.0.0, 8.0.1, 8.0.2, 8.0.3, 8.0.4, 8.0.5, 8.0.6, 8.1.0, 8.1.1, 8.1.2, 8.2.0, 8.2.1, 9.0.0, 9.1.0, 9.1.1, 9.1.2, 9.1.3, 9.1.4, 9.1.5, 9.1.7, 9.1.8, 9.1.9, 9.2.0, 9.3.0, 9.6.0, 9.7.0, 10.0.0, 10.0.1, 10.0.2, 10.0.4, 10.0.5, 10.0.6, 10.1.0, 10.1.1, 10.1.2, 10.1.3, 10.1.4, 10.2.0, 10.2.1, 10.2.3, 10.2.4, 10.2.5, 10.2.6, 10.2.7, 10.2.8, 10.2.9, 10.2.10, 10.2.11, 10.3.2, 10.3.3, 10.3.4 |
 | envied_generator | 0.3.0+1, 0.3.0+2, 0.3.0+3, 0.5.0, 0.5.1, 0.5.2, 0.5.3, 0.5.4, 0.5.4+1, 1.0.0, 1.0.1, 1.1.0, 1.1.1, 1.2.0, 1.2.1, 1.3.0, 1.3.1, 1.3.2, 1.3.3, 1.3.4, 1.3.5, 1.3.6, 1.3.7, 1.3.8, 1.3.9, 1.3.10, 1.3.11 |
-| json_serializable | 6.5.4, 6.6.0, 6.6.1, 6.6.2, 6.7.0, 6.7.1, 6.8.0, 6.9.0, 6.9.1, 6.9.2, 6.9.3, 6.9.4, 6.9.5, 6.10.0, 6.11.0, 6.11.1, 6.11.2, 6.11.3, 6.11.4, 6.12.0, 6.13.0, 6.13.1, 6.13.2, 6.14.0, 6.14.1 |
-| riverpod_generator | 2.3.0, 2.3.1, 2.3.2, 2.3.3, 2.3.5, 2.3.6, 2.3.7, 2.3.8, 2.3.9, 2.3.10, 2.3.11, 2.4.0, 2.4.2, 2.4.3, 2.4.4, 2.6.1, 2.6.2, 2.6.3, 2.6.4, 2.6.5, 3.0.0, 3.0.1, 3.0.2, 3.0.3, 4.0.0+1, 4.0.2, 4.0.3, 4.0.4 |
-| mockito | 5.3.2, 5.4.0, 5.4.1, 5.4.2, 5.4.3, 5.4.4, 5.4.5, 5.4.6, 5.5.0, 5.5.1, 5.6.1, 5.6.3, 5.6.4 |
-| injectable_generator | 2.2.0, 2.3.0, 2.4.0, 2.4.1, 2.4.2, 2.5.0, 2.5.1, 2.6.0, 2.6.1, 2.6.2, 2.7.0, 2.8.0, 2.8.1, 2.9.0, 2.9.1, 2.10.0, 2.11.0, 2.11.1, 2.12.0, 2.12.1, 3.0.0, 3.0.1, 3.0.2 |
+| json_serializable | 6.5.4, 6.6.0, 6.6.1, 6.6.2, 6.7.0, 6.7.1, 6.8.0, 6.9.0, 6.9.1, 6.9.2, 6.9.3, 6.9.4, 6.9.5, 6.10.0, 6.11.0, 6.11.1, 6.11.2, 6.11.3, 6.11.4, 6.12.0, 6.13.0, 6.13.1, 6.13.2, 6.14.0, 6.14.1, 6.15.0, 6.15.1, 6.15.2 |
+| riverpod_generator | 2.3.0, 2.3.1, 2.3.2, 2.3.3, 2.3.5, 2.3.6, 2.3.7, 2.3.8, 2.3.9, 2.3.10, 2.3.11, 2.4.0, 2.4.2, 2.4.3, 2.4.4, 2.6.1, 2.6.2, 2.6.3, 2.6.4, 2.6.5, 3.0.0, 3.0.1, 3.0.2, 3.0.3, 4.0.0+1, 4.0.2, 4.0.3, 4.0.4, 4.0.7, 4.0.8, 4.0.9, 4.0.10 |
+| mockito | 5.3.2, 5.4.0, 5.4.1, 5.4.2, 5.4.3, 5.4.4, 5.4.5, 5.4.6, 5.5.0, 5.5.1, 5.6.1, 5.6.3, 5.6.4, 5.6.5, 5.7.0, 5.8.0, 5.8.1, 5.9.0, 5.9.1 |
+| injectable_generator | 2.2.0, 2.3.0, 2.4.0, 2.4.1, 2.4.2, 2.5.0, 2.5.1, 2.6.0, 2.6.1, 2.6.2, 2.7.0, 2.8.0, 2.8.1, 2.9.0, 2.9.1, 2.10.0, 2.11.0, 2.11.1, 2.12.0, 2.12.1, 3.0.0, 3.0.1, 3.0.2, 3.1.0, 3.1.1, 3.1.2, 3.1.3, 3.1.4 |
 | flutter_gen_runner | 5.11.0, 5.12.0, 5.13.0, 5.13.0+1, 5.14.0, 5.14.1, 5.15.0, 5.15.1 |
 
 - **Systems: macOS on Apple silicon, Windows on x64, and Linux on x64 and arm64**
   with glibc 2.30 or later, such as Debian 11 and Ubuntu 20.04. Not Alpine, Intel
   Macs or Windows on arm64.
 - Only the generators that the project has run: none of them is required.
-- The versions come from `pubspec.lock`. Any other version is an error. The
-  newest ones, such as freezed 4, are not supported yet.
-- **Flutter 3.3 to 3.38** (Dart 2.18 to 3.10). The output is compared with the
-  originals with Flutter 3.3, 3.24, 3.29 and 3.38. Later versions work with the
-  generators in this table too, but had few tests so far. With an old
+- The versions come from `pubspec.lock`. Any other version is an error.
+- **Primary constructors** (Dart 3.13, `class User(final String name);`) are not
+  supported yet, also with freezed 4: `drr` refuses a library that declares one
+  and does not change its files.
+- **Flutter 3.3 to 3.50** (Dart 2.18 to 3.14). The output is compared with the
+  originals on Dart 2.18, 3.5, 3.7, 3.8, 3.10, 3.13 and 3.14. With an old
   dart_style, line breaks may differ.
 - Other generators, such as auto_route_generator and drift_dev, still need
   `build_runner`.
@@ -122,7 +136,7 @@ shows them for all generators.
 The output:
 
 ```
-drr 1.3.0 · my_app
+drr 1.4.0 · my_app
 freezed 2.5.2 · json_serializable 6.8.0
 
   ✓ Read       145 files        12 ms
@@ -147,23 +161,50 @@ same. After a `build_runner` older than 2.4.4, the request bodies of retrofit
 
 ## Together with other builders
 
-`drr` only runs the generators above. Keep `build_runner` for all others. It
-depends on the file that the other builder writes:
+`drr` only runs the generators above. Keep `build_runner` for all others, and give
+it a configuration without the ported ones. Then neither tool touches the files of
+the other. In `build.others.yaml`, turn off the builders that your project has:
 
-- **Files of its own**, such as `*.gr.dart`: this works.
-  Run `build_runner` first, only for these files, then `drr`:
+```yaml
+targets:
+  $default:
+    builders:
+      # Those of your project that drr runs:
+      freezed: {enabled: false}
+      json_serializable: {enabled: false}
+      # retrofit_generator, riverpod_generator, envied_generator:envied,
+      # mockito:mockBuilder, injectable_generator:injectable_builder,
+      # injectable_generator:injectable_config_builder, flutter_gen_runner
 
-  ```sh
-  dart run build_runner build --delete-conflicting-outputs --build-filter="lib/**.gr.dart"
-  dart run dartrunner_r build
-  ```
+      # Writes the .g.dart files. Always needed here:
+      source_gen:combining_builder: {enabled: false}
 
-  `--delete-conflicting-outputs` can also delete outputs that the filter leaves
-  out. `drr` writes its own again. A builder that has to read the outputs of
-  `drr`, such as `.freezed.dart` files, does not work in this order.
-- **The same `.g.dart` file** (a `SharedPartBuilder` of source_gen): `drr`
-  refuses to write the file when the other builder may have a part in it. Use
-  `build_runner` for such a project.
+      # Options of your other builders: copy them from build.yaml.
+```
+
+```sh
+dart run dartrunner_r build
+dart run build_runner build --config=others --delete-conflicting-outputs
+```
+
+Leave `build.yaml` as it is: `drr` reads it.
+
+**The asset graph.** `build_runner` remembers its outputs in `.dart_tool/build`.
+`drr` does not read or change that folder. What this means:
+
+- **`build_runner` without `--config`** still owns the files of `drr`. It writes them
+  again, with the same content, and you lose the time that `drr` saves.
+  `--build-filter` does not reliably prevent that.
+- **With an older `build_runner`** (seen with 2.4.13), that build also stops with
+  "conflicting outputs" when the files exist and `.dart_tool/build` does not. So a
+  CI job can pass with a cache and fail without one.
+  `--delete-conflicting-outputs` prevents that. Newer versions ignore the option.
+- **The first run with `--config=others`** after a normal one deletes the files of
+  the builders that are now off. Run `drr` once more after it.
+
+**A builder with a part in the same `.g.dart` file** (a `SharedPartBuilder` of
+source_gen) does not work together with `drr`, which refuses to write that file.
+Use `build_runner` for such a project.
 
 ## Cache
 

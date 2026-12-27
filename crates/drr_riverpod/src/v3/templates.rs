@@ -167,7 +167,10 @@ impl Template<'_> {
         let dependencies = provider.dependencies().unwrap_or_default().iter();
         let names: Vec<&str> = dependencies.map(|d| d.provider_name.as_str()).collect();
         let start = if self.is_new { "" } else { "const " };
-        format!("{start}<ProviderOrFamily>[{}]", names.join(","))
+        format!(
+            "{start}<\u{e000}ProviderOrFamily\u{e001}>[{}]",
+            names.join(",")
+        )
     }
 
     /// `allTransitiveDependencies`.
@@ -182,7 +185,7 @@ impl Template<'_> {
         let fields =
             (0..count).map(|i| format!("{}.$allTransitiveDependencies{i},", self.type_name));
         let fields: String = fields.collect();
-        format!("{start}<ProviderOrFamily>{open}{fields}{close}")
+        format!("{start}<\u{e000}ProviderOrFamily\u{e001}>{open}{fields}{close}")
     }
 
     /// `ProviderVariableTemplate`.
@@ -195,7 +198,7 @@ impl Template<'_> {
         };
         let _ = write!(
             out,
-            "{}\n@ProviderFor({})\n{}\n{} {} = {class}._();\n\n",
+            "{}\n@\u{e002}ProviderFor\u{e001}({})\n{}\n{} {} = {class}._();\n\n",
             p.docs,
             p.name(),
             p.metadata,
@@ -212,9 +215,9 @@ impl Template<'_> {
         let (generics, definition) = (&self.generics, self.definition);
         if p.is_class {
             let base = match p.kind {
-                Async::Future => "$AsyncNotifierProvider",
-                Async::Stream => "$StreamNotifierProvider",
-                Async::No => "$NotifierProvider",
+                Async::Future => "\u{e000}$AsyncNotifierProvider\u{e001}",
+                Async::Stream => "\u{e000}$StreamNotifierProvider\u{e001}",
+                Async::No => "\u{e000}$NotifierProvider\u{e001}",
             };
             let _ = writeln!(
                 out,
@@ -223,16 +226,20 @@ impl Template<'_> {
             );
         } else {
             let mixins = match p.kind {
-                Async::Future => format!("$FutureModifier<{value}>, $FutureProvider<{value}>"),
-                Async::Stream => format!("$FutureModifier<{value}>, $StreamProvider<{value}>"),
-                Async::No => format!("$Provider<{value}>"),
+                Async::Future => format!(
+                    "\u{e000}$FutureModifier\u{e001}<{value}>, \u{e000}$FutureProvider\u{e001}<{value}>"
+                ),
+                Async::Stream => format!(
+                    "\u{e000}$FutureModifier\u{e001}<{value}>, \u{e000}$StreamProvider\u{e001}<{value}>"
+                ),
+                Async::No => format!("\u{e000}$Provider\u{e001}<{value}>"),
             };
             let _ = write!(
                 out,
                 "{docs}
 {metadata}
 final class {name}{definition}
-    extends $FunctionalProvider<
+    extends \u{e000}$FunctionalProvider\u{e001}<
         {exposed},
         {value},
         {created}
@@ -264,25 +271,25 @@ final class {name}{definition}
         if p.is_class {
             let _ = write!(
                 out,
-                "  @$internal\n  @override\n  {0} create() => {0}();\n\n",
+                "  @\u{e002}$internal\u{e001}\n  @override\n  {0} create() => {0}();\n\n",
                 self.notifier
             );
         } else {
             let element = match p.kind {
-                Async::Future => "$FutureProviderElement",
-                Async::Stream => "$StreamProviderElement",
-                Async::No => "$ProviderElement",
+                Async::Future => "\u{e000}$FutureProviderElement\u{e001}",
+                Async::Stream => "\u{e000}$StreamProviderElement\u{e001}",
+                Async::No => "\u{e000}$ProviderElement\u{e001}",
             };
             let _ = write!(
                 out,
-                "  @$internal
+                "  @\u{e002}$internal\u{e001}
   @override
   {element}<{value}> $createElement(
-    $ProviderPointer pointer
+    \u{e000}$ProviderPointer\u{e001} pointer
   ) => {element}(pointer);
 
   @override
-  {created} create(Ref ref) {{
+  {created} create(\u{e000}Ref\u{e001} ref) {{
 "
             );
             if self.parameters.is_empty() {
@@ -314,10 +321,10 @@ final class {name}{definition}
             let _ = write!(
                 out,
                 "  /// {{@macro riverpod.override_with_value}}
-  Override overrideWithValue({exposed} value) {{
-    return $ProviderOverride(
+  \u{e000}Override\u{e001} overrideWithValue({exposed} value) {{
+    return \u{e000}$ProviderOverride\u{e001}(
       origin: this,
-      providerOverride: $SyncValueProvider<{value}>(value),
+      providerOverride: \u{e000}$SyncValueProvider\u{e001}<{value}>(value),
     );
   }}
 
@@ -438,12 +445,12 @@ String toString() {{
             String::new()
         } else if p.is_class {
             format!(
-                " with $ClassFamilyOverride<{}, {}, {}, {}, {}>",
+                " with \u{e000}$ClassFamilyOverride\u{e001}<{}, {}, {}, {}, {}>",
                 self.notifier, p.exposed, p.value, p.created, self.argument_type
             )
         } else {
             format!(
-                " with $FunctionalFamilyOverride<{}, {}>",
+                " with \u{e000}$FunctionalFamilyOverride\u{e001}<{}, {}>",
                 p.created, self.argument_type
             )
         };
@@ -456,7 +463,7 @@ String toString() {{
             out,
             "{docs}
 {metadata}
-final class {family} extends $Family {mixin} {{
+final class {family} extends \u{e000}$Family\u{e001} {mixin} {{
   {const_}{family}._()
       : super(
         retry: {retry},
@@ -499,10 +506,10 @@ final class {family} extends $Family {mixin} {{
         let create_type = if p.is_class {
             format!("{} Function{definition}()", self.notifier)
         } else if self.parameters.is_empty() {
-            format!("{created} Function{definition}(Ref ref)")
+            format!("{created} Function{definition}(\u{e000}Ref\u{e001} ref)")
         } else {
             format!(
-                "{created} Function{definition}(Ref ref, {} args,)",
+                "{created} Function{definition}(\u{e000}Ref\u{e001} ref, {} args,)",
                 self.argument_type
             )
         };
@@ -514,7 +521,7 @@ final class {family} extends $Family {mixin} {{
         let _ = write!(
             out,
             "/// {{@macro riverpod.override_with}}
-Override overrideWith({create_type} create) =>
+\u{e000}Override\u{e001} overrideWith({create_type} create) =>
   {};
 
 ",
@@ -524,8 +531,8 @@ Override overrideWith({create_type} create) =>
             let _ = write!(
                 out,
                 "/// {{@macro riverpod.override_with_build}}
-Override overrideWithBuild({created} Function{definition}(
-  Ref ref,
+\u{e000}Override\u{e001} overrideWithBuild({created} Function{definition}(
+  \u{e000}Ref\u{e001} ref,
   {} notifier
 ) build) =>
   {};
@@ -541,7 +548,7 @@ Override overrideWithBuild({created} Function{definition}(
         let p = self.provider;
         let has_generics = !p.generics.is_empty();
         let mut out = format!(
-            "$FamilyOverride(
+            "\u{e000}$FamilyOverride\u{e001}(
     from: this,
     createElement: 
 (pointer) {{
@@ -580,9 +587,9 @@ Override overrideWithBuild({created} Function{definition}(
         let base = if p.is_persisted { "Base" } else { "" };
         let base = format!("_${}{base}", public(p.name()));
         let extended = match p.kind {
-            Async::Future => "$AsyncNotifier",
-            Async::Stream => "$StreamNotifier",
-            Async::No => "$Notifier",
+            Async::Future => "\u{e000}$AsyncNotifier\u{e001}",
+            Async::Stream => "\u{e000}$StreamNotifier\u{e001}",
+            Async::No => "\u{e000}$Notifier\u{e001}",
         };
         let mut fields = String::new();
         let mut positional = 0;
@@ -610,7 +617,7 @@ Override overrideWithBuild({created} Function{definition}(
             format!("late final _$args = ref.$arg{};", self.argument_cast)
         };
         let missing = if p.is_abstract {
-            "=> throw MissingScopeException(ref);"
+            "=> throw \u{e002}MissingScopeException\u{e001}(ref);"
         } else {
             ";"
         };
@@ -654,17 +661,17 @@ abstract class {base}{definition} extends {extended}<{value}> {{
             (false, false) => format!("    final created = build({pass});\n"),
         };
         let returned = if version >= Version::V4_0_4 {
-            "WhenComplete"
+            "\u{e000}WhenComplete\u{e001}"
         } else {
             "void"
         };
         let _ = write!(
             out,
-            "  @$mustCallSuper
+            "  @\u{e002}$mustCallSuper\u{e001}
   @override
   {returned} runBuild() {{
-{first}    final ref = this.ref as $Ref<{exposed}, {value}>;
-    final element = ref.element as $ClassProviderElement<AnyNotifier<{exposed}, {value}>,
+{first}    final ref = this.ref as \u{e000}$Ref\u{e001}<{exposed}, {value}>;
+    final element = ref.element as \u{e000}$ClassProviderElement\u{e001}<\u{e000}AnyNotifier\u{e001}<{exposed}, {value}>,
           {exposed}, Object?, Object?>;
     {run}
   }}

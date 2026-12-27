@@ -7,8 +7,8 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use anyhow::{Context, Result, bail};
 use dartr_ast::ParameterKind;
 use dartr_element::{
-    Ctx, EId, ElemRef, ElementId, FunctionTypeData, InterfaceElement, LibraryElement, Nullability,
-    Tag, TypeId, TypeKind, TypeParameterElement,
+    Ctx, EId, ElemRef, ElementId, ExtensionTypeElement, FunctionTypeData, InterfaceElement,
+    LibraryElement, Nullability, Tag, TypeId, TypeKind, TypeParameterElement,
 };
 use dartr_link::dump;
 use dartr_resolver::element_metadata::{element_annotations, flags};
@@ -25,10 +25,11 @@ use crate::code::{call, reference, sequence, with_types};
 use crate::order::Order;
 use crate::revive::expression;
 use crate::targets::{Missing, Target, has_private_bound, is_private, name_of};
-use crate::uris::{Uris, to_string_method};
+use crate::uris::{Uris, direct_subtypes_of_sealed, to_string_method};
 
 const MOCKITO: &str = "package:mockito/mockito.dart";
 const DUMMIES: &str = "package:mockito/src/dummies.dart";
+const PROTOBUF: &str = "package:protobuf/src/protobuf/internal.dart";
 
 /// `_MockLibraryInfo`, and the present `_MockClassInfo`.
 pub struct Mocks<'c, 'a, 'x> {
@@ -307,7 +308,8 @@ where
             "/// A class which mocks [{class_name}].\n///\n/// See the documentation for Mockito's \
              code generation for more information.\n"
         );
-        if is_immutable {
+        // Only the ignore of the file since 5.8.1.
+        if is_immutable && self.version < V5_8_1 {
             out.push_str("// ignore: must_be_immutable\n");
         }
         let own: &[_] = if target.has_explicit_arguments {
@@ -478,16 +480,16 @@ where
         }
         let invocation = format!("{}.getter(#{name})", reference("Invocation", "dart:core"));
         let mut named = Vec::new();
-        let value = |this: &mut Self| match fallback {
+        let value = |this: &mut Self, for_stubbing| match fallback {
             Some(function) => this.fallback_code(getter, function),
-            None => this.dummy(returned, &invocation),
+            None => this.dummy(returned, &invocation, for_stubbing),
         };
         let is_needed = self.types.is_potentially_non_nullable(returned);
         if fallback.is_some() || is_needed {
-            named.push(("returnValue".to_owned(), value(self)?));
+            named.push(("returnValue".to_owned(), value(self, true)?));
         }
         if self.target().missing == Missing::ReturnDefault {
-            named.push(("returnValueForMissingStub".to_owned(), value(self)?));
+            named.push(("returnValueForMissingStub".to_owned(), value(self, false)?));
         }
         let code = call(
             "super.noSuchMethod",
@@ -581,7 +583,11 @@ where
         };
         let is_merged = self.uris.engine.merges_as_required
             && parameters.iter().any(is_optional)
-            && self.is_merged(method);
+            && self.merged_from(method).is_some();
+        let kept = (self.uris.engine.merged_keeps_defaults)
+            .then(|| self.merged_from(method))
+            .flatten();
+        let kept = kept.map(|m| member::formal_parameters(&ctx, m));
         for parameter in parameters {
             let element = member::base_element(&ctx, parameter);
             let formal = element.cast::<dartr_element::FormalParameterElement>();
@@ -596,10 +602,20 @@ where
             has_private |= self.has_private_name(member::type_(&ctx, parameter));
             let position = kind::is_positional(kind).then_some(positional_arguments.len());
             let ty = self.escape_covariance(method, parameter, position)?;
+            // Of the method that the merged one is made from.
+            let other = kept.as_ref().and_then(|others| {
+                if kind::is_named(kind) {
+                    let own = self.name(parameter);
+                    others.iter().find(|&&o| self.name(o) == own)
+                } else {
+                    others.get(positional_arguments.len())
+                }
+            });
+            let default = other.map_or(element, |&o| member::base_element(&ctx, o));
             let parameter = Parameter {
                 name: name.clone(),
                 kind,
-                element: Some(element),
+                element: Some(default),
             };
             let code = self.parameter(&parameter, ty, true)?;
             if kind::is_required_positional(kind) {
@@ -638,9 +654,9 @@ where
         Ok(out + &body + self.end)
     }
 
-    /// Whether the analyzer makes this method of the mocked class from several
-    /// inherited ones with other types.
-    fn is_merged(&self, method: ElemRef) -> bool {
+    /// When the analyzer makes this method of the mocked class from several
+    /// inherited ones with other types: the first one that it can stand for.
+    fn merged_from(&self, method: ElemRef) -> Option<ElemRef> {
         let ctx = &self.ctx;
         let base = member::base_element(ctx, method);
         let lookup = member::lookup_name(ctx, ElemRef::Base(base)).unwrap_or_default();
@@ -658,11 +674,11 @@ where
                 let types: Vec<TypeId> = types.collect();
                 let is_valid =
                     |t: &&TypeId| types.iter().all(|&o| self.types.is_subtype_of(**t, o));
-                let mut valid = types.iter().filter(is_valid);
-                if let Some(first) = valid.next()
-                    && !valid.all(|&t| ctx.dart_eq(t, *first))
+                let mut valid = candidates.iter().zip(&types).filter(|c| is_valid(&c.1));
+                if let Some((&candidate, first)) = valid.next()
+                    && !valid.all(|(_, &t)| ctx.dart_eq(t, *first))
                 {
-                    return true;
+                    return Some(candidate);
                 }
             }
             let supertype = ctx.element_supertype(class);
@@ -672,7 +688,7 @@ where
                 .chain(ctx.element_interfaces(class));
             todo.extend(parents.filter_map(|&p| ctx.interface_element(p)));
         }
-        false
+        None
     }
 
     /// The call of `noSuchMethod` for a method.
@@ -693,7 +709,7 @@ where
         } else if self.target().missing == Missing::ReturnDefault {
             Some(match fallback {
                 Some(function) => self.fallback_code(method, function)?,
-                None => self.dummy(returned, &invocation)?,
+                None => self.dummy(returned, &invocation, false)?,
             })
         } else {
             None
@@ -703,7 +719,7 @@ where
             let code = self.fallback_code(method, function)?;
             named.push(("returnValue".to_owned(), code));
         } else if self.types.is_potentially_non_nullable(returned) {
-            let code = self.dummy(returned, &invocation)?;
+            let code = self.dummy(returned, &invocation, true)?;
             named.push(("returnValue".to_owned(), code));
         }
         named.extend(missing.map(|m| ("returnValueForMissingStub".to_owned(), m)));
@@ -850,14 +866,17 @@ where
 
     // ---- dummy values ----
 
-    /// `_dummyValue`.
-    fn dummy(&mut self, ty: TypeId, invocation: &str) -> Result<String> {
+    /// `_dummyValue`. [for_stubbing]: the value is only the `returnValue`,
+    /// which may then be a subtype of a sealed class, since 5.9.0.
+    fn dummy(&mut self, ty: TypeId, invocation: &str, for_stubbing: bool) -> Result<String> {
         let ctx = self.ctx;
         if self.types.is_nullable(ty) {
             return Ok("null".to_owned());
         }
         let (class, arguments) = match *ctx.ty(ty) {
-            TypeKind::Function(function) => return self.dummy_function(&function, invocation),
+            TypeKind::Function(function) => {
+                return self.dummy_function(&function, invocation, for_stubbing);
+            }
             TypeKind::Record { .. } if self.version < V5_4_2 => {
                 return self.dummy_at_runtime(ty, invocation);
             }
@@ -866,11 +885,11 @@ where
             } => {
                 let mut fields = Vec::new();
                 for &field in ctx.list(positional) {
-                    fields.push(self.dummy(field, invocation)?);
+                    fields.push(self.dummy(field, invocation, for_stubbing)?);
                 }
                 let is_single = fields.len() == 1 && named.is_empty();
                 for field in ctx.list(named) {
-                    let value = self.dummy(field.ty, invocation)?;
+                    let value = self.dummy(field.ty, invocation, for_stubbing)?;
                     fields.push(format!("{}: {value}", ctx.name_str(field.name)));
                 }
                 let comma = if is_single { "," } else { "" };
@@ -889,7 +908,7 @@ where
         } else if ctx.is_dart_core_function(ty) {
             "() {}".to_owned()
         } else if ctx.is_dart_async_future(ty) || ctx.is_dart_async_future_or(ty) {
-            return self.dummy_future(arguments[0], invocation);
+            return self.dummy_future(arguments[0], invocation, for_stubbing);
         } else if ctx.is_dart_core_int(ty) || ctx.is_dart_core_num(ty) {
             "0".to_owned()
         } else if ctx.is_dart_core_iterable(ty) || ctx.is_dart_core_list(ty) {
@@ -899,6 +918,8 @@ where
         } else if ctx.is_dart_async_stream(ty) {
             let stream = reference("Stream", "dart:async");
             with_types(&stream, &types(self)?) + ".empty()"
+        } else if let Some(code) = self.protobuf(class)? {
+            code
         } else if self.version < V5_4_3 && ctx.is_dart_core_string(ty) {
             "''".to_owned()
         } else if self.is_typed_data(class) {
@@ -908,14 +929,85 @@ where
             format!("{}('')", reference("RegExp", "dart:core"))
         } else if self.version >= V5_6_1 && is_dart_core(&ctx, class, "MapEntry") {
             let entry = with_types(&reference("MapEntry", "dart:core"), &types(self)?);
-            let key = self.dummy(arguments[0], invocation)?;
+            let key = self.dummy(arguments[0], invocation, for_stubbing)?;
             format!(
                 "{entry}({key}, {}, )",
-                self.dummy(arguments[1], invocation)?
+                self.dummy(arguments[1], invocation, for_stubbing)?
             )
+        } else if self.version >= V5_7_0 && self.is_js_interop(class) {
+            return self.dummy_at_runtime(ty, invocation);
+        } else if self.version >= V5_9_0 && self.is_fixnum(class) {
+            let element = class.raw();
+            let target = if self.uris.knows(element) {
+                self.imported(element)?
+            } else {
+                let library = self.library_uri(element);
+                reference(name_of(&ctx, element), library)
+            };
+            format!("{target}.ZERO")
         } else {
-            return self.dummy_implementing(ty, class, invocation);
+            return self.dummy_implementing(ty, class, invocation, for_stubbing);
         })
+    }
+
+    fn library_uri(&self, element: ElementId) -> &'x str {
+        let library = self.ctx.element_data(element).and_then(|d| d.library);
+        library.map_or("", |l| dump::library_uri(&self.ctx, l))
+    }
+
+    /// `isProtobufEnum` and `isProtobufMessage`, since 5.9.0: the value of a
+    /// direct subclass of the classes of protobuf.
+    fn protobuf(&self, class: EId<InterfaceElement>) -> Result<Option<String>> {
+        let ctx = &self.ctx;
+        if self.version < V5_9_0 || class.raw().tag() != Tag::Class {
+            return Ok(None);
+        }
+        let supertype = ctx.element_supertype(class);
+        let Some(base) = supertype.and_then(|t| ctx.interface_element(t)) else {
+            return Ok(None);
+        };
+        let value = match name_of(ctx, base.raw()) {
+            "ProtobufEnum" => ".values.first",
+            "GeneratedMessage" => "()",
+            _ => return Ok(None),
+        };
+        if self.library_uri(base.raw()) != PROTOBUF {
+            return Ok(None);
+        }
+        let uri = self.library_uri(class.raw());
+        if uri.starts_with("file:") {
+            bail!("a protobuf class outside of `lib/` is not supported");
+        }
+        let target = reference(name_of(ctx, class.raw()), uri);
+        Ok(Some(target + value))
+    }
+
+    /// `_isFixnumType`.
+    fn is_fixnum(&self, class: EId<InterfaceElement>) -> bool {
+        matches!(name_of(&self.ctx, class.raw()), "Int32" | "Int64")
+            && self.library_uri(class.raw()).starts_with("package:fixnum/")
+    }
+
+    /// `isJSInteropType`: an extension type of `dart:js_interop`, or of such a
+    /// type.
+    fn is_js_interop(&self, class: EId<InterfaceElement>) -> bool {
+        let ctx = &self.ctx;
+        let mut next = Some(class);
+        let mut seen = HashSet::new();
+        while let Some(class) = next {
+            let Some(ty) = class.raw().cast::<ExtensionTypeElement>() else {
+                break;
+            };
+            if !seen.insert(class) {
+                break;
+            }
+            let uri = self.library_uri(class.raw());
+            if matches!(uri, "dart:js_interop" | "dart:js_interop_unsafe") {
+                return true;
+            }
+            next = ctx.interface_element(ctx.extension_type_representation(ty));
+        }
+        false
     }
 
     /// `isDartTypedDataSealed`.
@@ -940,7 +1032,12 @@ where
             )
     }
 
-    fn dummy_future(&mut self, argument: TypeId, invocation: &str) -> Result<String> {
+    fn dummy_future(
+        &mut self,
+        argument: TypeId,
+        invocation: &str,
+        for_stubbing: bool,
+    ) -> Result<String> {
         let ctx = self.ctx;
         let is_non_nullable = self.types.is_potentially_non_nullable(argument);
         let future = reference("Future", "dart:async");
@@ -949,7 +1046,8 @@ where
             return Ok(format!("{value}()"));
         }
         if self.version < V5_4_0 || !matches!(ctx.ty(argument), TypeKind::TypeParameter { .. }) {
-            return Ok(format!("{value}({})", self.dummy(argument, invocation)?));
+            let value_of = self.dummy(argument, invocation, for_stubbing)?;
+            return Ok(format!("{value}({value_of})"));
         }
         let class = exported(
             &ctx,
@@ -960,14 +1058,14 @@ where
         let class = class.context("no class Future")?;
         let future_type = ctx.interface_type(class, &[argument], Nullability::None);
         if self.version < V5_4_1 {
-            return self.dummy_implementing(future_type, class, invocation);
+            return self.dummy_implementing(future_type, class, invocation, false);
         }
         let ty = self.ty(argument)?;
         let or_null = reference("dummyValueOrNull", DUMMIES);
         let if_not_null = reference("ifNotNull", DUMMIES);
         Ok(format!(
             "{if_not_null}({or_null}<{ty}>(this, {invocation}, ), ({ty} v) => {value}(v), ) ?? {}",
-            self.dummy_implementing(future_type, class, invocation)?
+            self.dummy_implementing(future_type, class, invocation, false)?
         ))
     }
 
@@ -981,7 +1079,12 @@ where
     }
 
     /// `_dummyFunctionValue`.
-    fn dummy_function(&mut self, f: &FunctionTypeData, invocation: &str) -> Result<String> {
+    fn dummy_function(
+        &mut self,
+        f: &FunctionTypeData,
+        invocation: &str,
+        for_stubbing: bool,
+    ) -> Result<String> {
         let ctx = self.ctx;
         let type_parameters = ctx.list(f.type_params);
         let (names, bounded, _) = self.open_scope(type_parameters)?;
@@ -1014,7 +1117,8 @@ where
         let out = if matches!(ctx.ty(f.ret), TypeKind::Void) {
             format!("{head} {{  }} ")
         } else {
-            format!("{head} => {}", self.dummy(f.ret, invocation)?)
+            let value = self.dummy(f.ret, invocation, for_stubbing)?;
+            format!("{head} => {value}")
         };
         self.close_scope(&names);
         Ok(out)
@@ -1026,6 +1130,7 @@ where
         ty: TypeId,
         class: EId<InterfaceElement>,
         invocation: &str,
+        for_stubbing: bool,
     ) -> Result<String> {
         let ctx = self.ctx;
         let e = class.raw();
@@ -1035,6 +1140,17 @@ where
                 let first = fields.find(|f| dump::is_enum_constant(&ctx, f.raw()));
                 let first = first.context("an enum without values")?;
                 Ok(format!("{}.{}", self.ty(ty)?, name_of(&ctx, first.raw())))
+            }
+            Tag::Class if for_stubbing && self.version >= V5_9_0 && dump::is_sealed(&ctx, e) => {
+                let subtype = (self.implementable_subtype(ty, false, &[]))
+                    .or_else(|| self.implementable_subtype(ty, true, &[]));
+                match subtype {
+                    Some(subtype) => {
+                        let class = ctx.interface_element(subtype).context("a subtype")?;
+                        self.dummy_implementing(subtype, class, invocation, false)
+                    }
+                    None => self.dummy_at_runtime(ty, invocation),
+                }
             }
             Tag::Class
                 if self.version >= V5_4_2
@@ -1070,11 +1186,55 @@ where
                 if self.has_private_name(erased) {
                     self.dummy_at_runtime(ty, invocation)
                 } else {
-                    self.dummy(erased, invocation)
+                    let value = self.dummy(erased, invocation, for_stubbing)?;
+                    if self.version < V5_8_1 {
+                        return Ok(value);
+                    }
+                    Ok(format!("({value} as {})", self.ty(ty)?))
                 }
             }
             _ => bail!("{} is not an enum, a class or a mixin", display(&ctx, ty)),
         }
+    }
+
+    /// `_implementableSubtypeOfSealed`: a subtype that can be faked, or a
+    /// value of which exists.
+    fn implementable_subtype(
+        &self,
+        sealed: TypeId,
+        allow_enums: bool,
+        visited: &[EId<InterfaceElement>],
+    ) -> Option<TypeId> {
+        let ctx = &self.ctx;
+        let element = ctx.interface_element(sealed)?;
+        let visited = [visited, &[element]].concat();
+        for candidate in direct_subtypes_of_sealed(ctx, element) {
+            let e = candidate.raw();
+            if visited.contains(&candidate)
+                || is_private(name_of(ctx, e))
+                || !ctx.interface(candidate).type_params.is_empty()
+            {
+                continue;
+            }
+            let ty = dump::this_type(ctx, candidate);
+            if !self.types.is_subtype_of(ty, sealed) {
+                continue;
+            }
+            match e.tag() {
+                Tag::Enum if allow_enums => return Some(ty),
+                Tag::Class if dump::is_sealed(ctx, e) => {
+                    let subtype = self.implementable_subtype(ty, allow_enums, &visited);
+                    if subtype.is_some() {
+                        return subtype;
+                    }
+                }
+                Tag::Class if !dump::is_base(ctx, e) && !dump::is_final(ctx, e) => {
+                    return Some(ty);
+                }
+                _ => {}
+            }
+        }
+        None
     }
 
     // ---- types ----

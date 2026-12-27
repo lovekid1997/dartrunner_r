@@ -99,7 +99,53 @@ pub fn sort(all: &[Dep], version: Version) -> Result<Vec<Dep>> {
         open = rest;
     }
     sorted.sort_by_key(|d| d.order);
+    if version >= Version::V3_1_4 {
+        put_needed_before_eager(&mut sorted)?;
+    }
     Ok(sorted)
+}
+
+/// `_fixEagerDependencyOrder`, since 3.1.4: what a singleton or a
+/// pre-resolved dependency needs moves before it, also against `@Order`.
+fn put_needed_before_eager(all: &mut Vec<Dep>) -> Result<()> {
+    let before = all.clone();
+    // The last one of the same type, as in a map.
+    let by_type = |ty: &Type| before.iter().rfind(|d| is_key((&d.ty, &None), (ty, &None)));
+    let has = |seen: &[Type], ty: &Type| (seen.iter()).any(|s| is_key((s, &None), (ty, &None)));
+    // The original does not end when two such need each other.
+    let mut moves = all.len() * all.len();
+    let mut i = 0;
+    while i < all.len() {
+        let dependent = all[i].clone();
+        i += 1;
+        if !(dependent.kind == Kind::Singleton || dependent.pre_resolve) {
+            continue;
+        }
+        let mut needed: Vec<Type> = Vec::new();
+        let mut open = vec![dependent];
+        while let Some(dep) = open.pop() {
+            for injected in &dep.dependencies {
+                if let Some(found) = by_type(&injected.ty)
+                    && !has(&needed, &injected.ty)
+                {
+                    needed.push(injected.ty.clone());
+                    open.push(found.clone());
+                }
+            }
+        }
+        let at = i - 1;
+        if let Some(j) = (i..all.len()).find(|&j| has(&needed, &all[j].ty)) {
+            ensure!(
+                moves > 0,
+                "singletons that need each other: injectable_generator does not end"
+            );
+            moves -= 1;
+            let dependency = all.remove(j);
+            all.insert(at, dependency);
+            i = 0;
+        }
+    }
+    Ok(())
 }
 
 /// `DependencyList`: which dependencies are async.

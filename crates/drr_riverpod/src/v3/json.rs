@@ -75,19 +75,19 @@ pub fn notifier(parser: &Parser<'_, '_>, provider: &Provider) -> Result<String> 
   /// A variant of [persist], for JSON-specific encoding.
   ///
   /// You can override [key] to customize the key used for storage.
-  PersistResult persist(
-    FutureOr<Storage<String, String>> storage, {{
+  \u{e000}PersistResult\u{e001} persist(
+    \u{e003}FutureOr\u{e001}<\u{e000}Storage\u{e001}<String, String>> storage, {{
     String? key,
     String Function({value} state)? encode,
     {value} Function(String encoded)? decode,
-    StorageOptions options = const StorageOptions(),
+    \u{e000}StorageOptions\u{e001} options = const \u{e000}StorageOptions\u{e001}(),
   }}) {{
-    return NotifierPersistX(this).persist<String, String>(
+    return \u{e000}NotifierPersistX\u{e001}(this).persist<String, String>(
       storage,
       key: key ?? this.key,
-      encode: encode ?? $jsonCodex.encode,
+      encode: encode ?? \u{e002}$jsonCodex\u{e001}.encode,
       decode: decode ?? (encoded) {{
-        final e = $jsonCodex.decode(encoded);
+        final e = \u{e002}$jsonCodex\u{e001}.decode(encoded);
         return {decoded};
       }},
       options: options,

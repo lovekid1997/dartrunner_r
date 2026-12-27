@@ -37,6 +37,15 @@ Only in some versions:
 - **2.4.8 skips classes in part files.** 2.5.0 reads only the file of the first
   class.
 - **Before 2.5.0**, `format: false` in `build.yaml` has no effect.
+- **Since 4.0.0, `//` and `/* */` comments** before a parameter are not copied, and
+  a parameter with a default loses its doc comment.
+- **Since 4.0.0, `copyWith` of a class with one named factory** and a constructor
+  `MyClass._()` calls `MyClass._()` and drops the arguments.
+- **4.0.0 checks that parameters can be copied** even with `copyWith: false`.
+- **Since 4.0.0, types are written from the resolved type:** `List` becomes
+  `List<dynamic>`, and a record gets a comma at the end, as in `(int, String,)`.
+- **A default value `(1,)` with analyzer 13** is written as `(1)`, which does not
+  parse. `drr` refuses it, and the original fails.
 
 ## retrofit_generator
 
@@ -74,6 +83,8 @@ Only in some versions:
 - **Before 9.0.0**, every `?` of a type is dropped, so `@Part() List<int?>`
   counts as bytes.
 - **Before 9.1.3**, only the first `@TypedExtras` counts.
+- **10.2.11 writes `Page<Entry>Mapper`** for a generic return type of
+  dart_mappable. That does not parse, so the build fails.
 
 ## envied_generator 1.1.1
 
@@ -107,6 +118,8 @@ Only in some versions:
 - **It runs after freezed**: the classes in a `.freezed.dart` part also get
   their functions in the `.g.dart` file.
 - **6.6.0 reads `includeFromJson` for `toJson`** instead of `includeToJson`.
+- **6.15.0 and 6.15.1 refuse two fields with one key,** also when one of them is
+  not in `toJson`.
 
 ## source_gen 1.5.0
 
@@ -130,6 +143,10 @@ Only in some versions:
   several providers, it reports an error.
 - **A provider written by hand** as `prefix.Provider.autoDispose.family` makes the
   original fail for the whole library.
+- **4.0.10 needs an import that shows each type that it writes.** After an import
+  with `show`, it can fail for a type that the code does not name.
+- **With analyzer 13, a parameter `int f()`** is written with the type `int`. `drr`
+  refuses it.
 
 ## mockito
 
@@ -153,6 +170,8 @@ for with an internal error.
 - **From analyzer 7.3 to 12.0, optional positional parameters can become
   required**: when a class gets a method from two supertypes with other types, such
   as `Future f([int? a])` and `Future<void> f([int? a])`.
+- **5.9.0 fails with "Asset URI is missing"** for a sealed class that is only in a
+  type argument of a supertype. 5.9.1 fixes this.
 
 ## flutter_gen_runner
 
@@ -220,3 +239,8 @@ such a file is then an error, `drr` writes the code.
 
 With build_resolvers 2.0 and a newer Dart SDK, the original does not know the
 types of `dart:ui` and writes `dynamic`. `drr` writes the types.
+- **Before 3.1.0, a private named `super._x`** can be written as
+  `_x: gh<dynamic>()`, which does not compile.
+- **Before 3.1.4, a micro package with `usesConstructorCallback`** uses
+  `constructorCallback` and does not declare it.
+
