@@ -42,6 +42,58 @@ Keep the generators, such as `freezed`, in your `pubspec.yaml`: their locked ver
 select the output. `build.yaml` is used as before
 ([all options](example/build.yaml)).
 
+## What it prints
+
+```
+drr 1.4.1 · my_app
+freezed 4.0.3 · json_serializable 6.15.2
+
+  ✓ Read       168 files        21 ms
+  ✓ Analyzed   53 libraries     145 ms
+  ✓ Generated  53 libraries     160 ms
+  ✓ Analyzed   5 libraries      206 ms  with generated code
+  ✓ Generated  5 libraries      126 ms  with generated code
+
+  ~ lib/own/mixed.freezed.dart
+  + lib/own/unions.freezed.dart
+
+✓ 1 changed, 1 new, 56 unchanged in 714 ms
+```
+
+- **The generators** of your project, with the versions from `pubspec.lock`.
+- **Each step** with its time, so that you see what is slow. `--verbose` also lists the
+  slowest libraries.
+- **Only the files that changed:** 🟢 `+` is new, 🟡 `~` has other content.
+- **One line at the end.** The next run without changes: `✓ Up to date · 58 files in 60 ms`.
+
+An error names the file and the reason. The other files are still written:
+
+```
+✗ lib/inner.freezed.dart
+  lib/inner.dart, line 3: primary constructors are not supported yet
+
+✗ lib/json.g.dart
+  class K: a field of a primary constructor is not supported
+
+✗ 2 failed, 2 new in 248 ms
+```
+
+## Compared with build_runner
+
+| | build_runner | dartrunner_r |
+|---|---|---|
+| Generated code | the original | ✅ the same files |
+| A build script to compile first | yes | ✅ none: a native program |
+| Compare without writing | `--only-check`, in new versions | ✅ `check`, with all versions |
+| Generators | all | the 8 below |
+| `watch` | ✅ yes | ❌ not yet |
+| Outputs of a Dart file that you delete | deleted | they stay |
+| Code that is not supported | — | an error, and the file is not changed |
+| `.g.dart` shared with [another builder](docs/OTHER_BUILDERS.md) | ✅ merged | an error, so that no code is lost |
+
+[Smaller differences](docs/HOW_IT_WORKS.md#differences-from-build_runner), such as line
+breaks with an old dart_style.
+
 ## Supported
 
 | Generator | Versions |
