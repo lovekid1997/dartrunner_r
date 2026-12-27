@@ -3,6 +3,12 @@
 One program supports several versions of a generator: it reads the version
 from `pubspec.lock`. Each release is a git tag.
 
+## 1.4.1
+
+A shorter readme. The details are now in
+[docs](https://github.com/lovekid1997/dartrunner_r/tree/main/docs). The generated
+code is the same as with 1.4.0.
+
 ## 1.4.0
 
 **The newest generators**, up to Flutter 3.50 and Dart 3.14:
