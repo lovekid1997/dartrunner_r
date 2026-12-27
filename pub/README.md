@@ -10,14 +10,20 @@
 to Rust and write the same files as the originals, compared on more than 300 open
 source packages.
 
+### 🏆 761 s → 13.6 s in the CI of a real production app
+
+A Flutter app with about 400 generated files. The code generation step of its Docker
+build went from **almost 13 minutes to 14 seconds**, without a cache.
+
 | | build_runner | dartrunner_r | |
 |---|---:|---:|---|
+| **Real production app, in CI** | 761 s | **13.6 s** | 🏆 **56x** |
 | Package with 511 generated files | 22.5 s | **0.6 s** | 🚀 over 30x |
 | Sample with 1637 libraries | 75.6 s | **3.9 s** | 🚀 20x |
 | One class changed in that sample | 5.9 s | **0.8 s** | ⚡ 7x |
 
-Median of 3 runs on an Apple M1 Pro. The last two rows are with `build_runner` 2.4.
-[How this was measured](https://github.com/lovekid1997/dartrunner_r/blob/main/docs/BENCHMARK.md), with RAM and a real app in CI.
+CI: one run of each on 4 vCPU. The others: median of 3 runs on an Apple M1 Pro.
+[How this was measured](https://github.com/lovekid1997/dartrunner_r/blob/main/docs/BENCHMARK.md), with versions and RAM.
 
 ## Start
 

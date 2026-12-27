@@ -3,6 +3,11 @@
 One program supports several versions of a generator: it reads the version
 from `pubspec.lock`. Each release is a git tag.
 
+## 1.4.2
+
+Only the readme: the measurement in the CI of a real app is back at the top. The
+program is the one of 1.4.1, and shows that version.
+
 ## 1.4.1
 
 A shorter readme. The details are now in
