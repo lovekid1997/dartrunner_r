@@ -54,6 +54,9 @@ Check all of these before you add it or replace `build_runner`:
    are not supported yet: a library that declares one is refused.
 4. **Other generators:** auto_route_generator, hive_generator, drift_dev,
    go_router_builder and all others still need `build_runner`. Keep it for them.
+   Run it with a configuration in which the generators above are off, see
+   "Together with other builders" in the readme. Otherwise it writes their files
+   again.
 
 pub does not check any of this: `pub get` also succeeds in a project that the
 program then refuses.

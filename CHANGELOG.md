@@ -22,6 +22,10 @@ compared with the original.
 Fixed: a record in a default value, as in `@Default((1,))`, with analyzer 14.7 and
 later.
 
+The readme has a better way to use `drr` together with other builders: a
+`build.others.yaml` for `build_runner`. The former advice, `--build-filter`, does
+not keep it from writing the files of `drr`.
+
 ## 1.3.0
 
 **flutter_gen**, the eighth generator: `flutter_gen_runner` 5.11.0 to 5.15.1.
