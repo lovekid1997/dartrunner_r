@@ -31,18 +31,22 @@ get_sdk() {
 }
 for version in 2.18.5 3.5.4 3.10.9 3.13.7; do get_sdk $version & done
 for job in $(jobs -p); do wait "$job"; done
-for lock in fixtures/*/pubspec.lock; do
-  folder=$(dirname "$lock")
-  need=$(grep -A1 '^sdks' "$lock" | tail -1 | sed 's/.*">=\([0-9]*\.[0-9]*\).*/\1/')
+get_packages() {
+  need=$(grep -A1 '^sdks' "fixtures/$1/pubspec.lock" | tail -1 | sed 's/.*">=\([0-9]*\.[0-9]*\).*/\1/')
   case $need in
     2.*) version=2.18.5 ;;
     3.[0-5]) version=3.5.4 ;;
     3.1[1-9]) version=3.13.7 ;;
     *) version=3.10.9 ;;
   esac
-  (cd "$folder" && "$sdks/$version/dart-sdk/bin/dart" pub get >/dev/null) || {
-    echo "pub get failed: $folder" >&2
+  cd "fixtures/$1"
+  "$sdks/$version/dart-sdk/bin/dart" pub get >/dev/null || {
+    echo "pub get failed: $1" >&2
     exit 1
   }
-done
+}
+export -f get_packages
+export sdks
+# xargs fails when one of them fails.
+ls fixtures/*/pubspec.lock | xargs -n1 dirname | xargs -n1 basename | xargs -P 4 -I{} bash -c 'get_packages {}'
 git diff --exit-code --stat -- fixtures
