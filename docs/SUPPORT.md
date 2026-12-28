@@ -17,6 +17,8 @@ else is not supported, even if it seems to work.
 | `riverpod_generator` | 2.3.0, 2.3.1, 2.3.2, 2.3.3, 2.3.5, 2.3.6, 2.3.7, 2.3.8, 2.3.9, 2.3.10, 2.3.11, 2.4.0, 2.4.2, 2.4.3, 2.4.4, 2.6.1, 2.6.2, 2.6.3, 2.6.4, 2.6.5, 3.0.0, 3.0.1, 3.0.2, 3.0.3, 4.0.0+1, 4.0.2, 4.0.3, 4.0.4, 4.0.7, 4.0.8, 4.0.9, 4.0.10 |
 | `mockito` | 5.3.2, 5.4.0, 5.4.1, 5.4.2, 5.4.3, 5.4.4, 5.4.5, 5.4.6, 5.5.0, 5.5.1, 5.6.1, 5.6.3, 5.6.4, 5.6.5, 5.7.0, 5.8.0, 5.8.1, 5.9.0, 5.9.1 |
 | `injectable_generator` | 2.2.0, 2.3.0, 2.4.0, 2.4.1, 2.4.2, 2.5.0, 2.5.1, 2.6.0, 2.6.1, 2.6.2, 2.7.0, 2.8.0, 2.8.1, 2.9.0, 2.9.1, 2.10.0, 2.11.0, 2.11.1, 2.12.0, 2.12.1, 3.0.0, 3.0.1, 3.0.2, 3.1.0, 3.1.1, 3.1.2, 3.1.3, 3.1.4 |
+| `hive_generator` | 2.0.0, 2.0.1 |
+| `hive_ce_generator` | 1.8.0, 1.8.1, 1.9.2, 1.9.3, 1.9.5, 1.10.0, 1.10.1, 1.11.0, 1.11.1, 1.11.2, 1.11.3, 1.12.0, 1.12.1, 1.12.2, 1.13.0, 1.13.1, 1.13.2 |
 | `flutter_gen_runner` | 5.11.0, 5.12.0, 5.13.0, 5.13.0+1, 5.14.0, 5.14.1, 5.15.0, 5.15.1 |
 
 riverpod_generator 2.6.0, 4.0.1 and 4.0.6 are not supported. 4.0.6 cannot be
@@ -57,6 +59,12 @@ installed: its dependencies exclude each other.
 | injectable_generator | 3.1.0 to 3.1.4 | 3.13, the last also 3.14 |
 | retrofit_generator | 10.2.10, 10.2.11 and 10.3.4 | 3.13 and 3.14 |
 | envied_generator, flutter_gen_runner | 1.3.11 and 5.15.1 | also 3.13 and 3.14 |
+| hive_generator | 2.0.0 | 2.18 |
+| hive_generator | 2.0.1 | 2.18 and 3.5 |
+| hive_ce_generator | 1.8.0 and 1.8.1 | 3.5 |
+| hive_ce_generator | 1.9.2 to 1.9.5 | 3.7 or 3.8 |
+| hive_ce_generator | 1.10.0 to 1.11.2 | 3.10 |
+| hive_ce_generator | 1.11.3 to 1.13.2 | 3.13, the last also 3.14 |
 
 A range means the versions of the first table that are in it. Some fixture
 files use features that a version does not have. They are left out for that
@@ -191,6 +199,46 @@ original also uses random numbers from 24 services on.
 From 3.1.4 also refused: eager singletons that need each other. The original does
 not end then.
 
+### hive_generator
+
+All of `@HiveType` and `@HiveField`: classes, enums, inheritance, accessors,
+`HiveList`, `adapterName` and `defaultValue`. The last version of the original is
+2.0.1.
+
+Refused with an error:
+
+- What the original also refuses, such as two fields with one number, a class
+  without an unnamed constructor, or `@HiveType` on a mixin.
+- `Iterable<List<int>>?` and other nullable iterables of collections, with Dart 3.0
+  to 3.11: the original writes code there that does not parse. A `List` or `Set`
+  works.
+- A type that is not resolved, and a library without null safety.
+- A default value that is an object with more than one named argument, when the
+  object is not created in the annotation.
+
+### hive_ce_generator
+
+`@HiveType`, `@HiveField` and `@GenerateAdapters`, with `firstTypeId`,
+`reservedTypeIds`, `ignoredFields` and `converters`, each from the version that has
+it. `drr` writes three kinds of files:
+
+- the adapters, in the `.g.dart` files,
+- the schema next to the library with `@GenerateAdapters`, such as
+  `hive_adapters.g.yaml`. It is also an input: `drr` keeps the numbers of all types
+  and fields that are in it. Check it in.
+- `hive_registrar.g.dart`.
+
+1.8.2, 1.9.0 and 1.9.1 are not supported: with some versions of the analyzer, they
+leave out fields. Older versions, and the schema migrator, are not ported.
+
+Refused with an error, among others:
+
+- What the original also refuses, such as a schema with a number that is there twice,
+  `@GenerateAdapters` in more than one file, or two converters for one type.
+- A type that is not resolved, and a library without null safety.
+- With an error in one library, also the registrar. The original writes it without
+  that library.
+
 ### flutter_gen_runner
 
 All options of `flutter_gen` in `pubspec.yaml` and `build.yaml`, with the three
@@ -207,8 +255,8 @@ images, SVG, Rive and Lottie.
 
 ## Shared .g.dart files
 
-json_serializable, retrofit_generator, riverpod_generator and envied_generator
-can write to one `.g.dart` file, and `drr` runs them together. Of the options of
+json_serializable, retrofit_generator, riverpod_generator, envied_generator,
+hive_generator and hive_ce_generator can write to one `.g.dart` file, and `drr` runs them together. Of the options of
 `source_gen:combining_builder`, `ignore_for_file`, `preamble` and
 `include_part_name` are supported, and `build_extensions` (another folder for
 the output) is refused with an error.

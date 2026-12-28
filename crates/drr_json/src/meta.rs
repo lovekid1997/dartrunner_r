@@ -2,12 +2,10 @@
 //! finds them.
 
 use anyhow::{Context, Result};
-use dartr_element::{Ctx, EId, ElementId, InterfaceElement, Tag};
-use dartr_link::dump;
-use dartr_resolver::element_metadata::{AnnotationRef, element_annotations};
+use dartr_element::{Ctx, EId, ElementId, InterfaceElement};
 use dartr_typesystem::TypeExt;
 use drr_core::constants::{Constants, Value, class_of};
-use drr_core::element::{all_supertypes, annotation_class, is_named};
+use drr_core::element::{all_supertypes, annotation_class, is_named, metadata};
 
 /// Whether [class] is, or extends, the class [name] of
 /// `package:json_annotation/src/[file].dart`.
@@ -17,20 +15,6 @@ pub fn is_json_class(ctx: &Ctx<'_>, class: EId<InterfaceElement>, file: &str, na
         || all_supertypes(ctx, class)
             .iter()
             .any(|s| is_named(ctx, s.raw(), &uri, name))
-}
-
-/// `Element.metadata`. A field or accessor that only stands for another
-/// declaration has none; dartr gives it the metadata of that one.
-fn metadata<'a>(ctx: &Ctx<'a>, element: ElementId) -> Vec<AnnotationRef<'a>> {
-    let synthetic = match element.tag() {
-        Tag::Field => dump::is_origin_getter_setter(ctx, element),
-        Tag::Getter | Tag::Setter => dump::is_origin_variable(ctx, element),
-        _ => false,
-    };
-    if synthetic {
-        return Vec::new();
-    }
-    element_annotations(ctx, element, None)
 }
 
 /// The classes of the annotations of [element].

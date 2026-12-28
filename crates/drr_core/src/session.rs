@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use anyhow::{Context, Result, bail};
 use dartr_ast::to_source::to_source;
-use dartr_ast::{ExportDirective, ImportDirective};
+use dartr_ast::{ExportDirective, ImportDirective, PartDirective};
 use dartr_ast_builder::ParsedUnit;
 use dartr_driver::cache_store::Hash128;
 use dartr_driver::driver::Driver;
@@ -23,7 +23,7 @@ use dartr_resolver::library_analyzer::{
 use dartr_resolver::options::AnalysisOptions;
 use rayon::prelude::*;
 
-use crate::constants::{Constants, Source, Units, Value, no_variables};
+use crate::constants::{Constants, Source, Units, Value, correct_named, no_variables};
 use crate::graph::{Exporters, Graph, Reach, Rules};
 use crate::index::Index;
 
@@ -317,22 +317,26 @@ impl Session {
     }
 
     /// Runs [f] with the annotations of the directives of [library] whose code
-    /// is [wanted]: exports first, then imports. Resolves the whole library,
-    /// which is slow, but only when there is such an annotation.
+    /// is [wanted]: exports first, then imports, and [with_parts] then parts.
+    /// Resolves the whole library, which is slow, but only when there is such an
+    /// annotation.
     pub fn with_directive_annotations<T>(
         &self,
         library: &Library,
+        with_parts: bool,
         wanted: impl Fn(&str) -> bool,
-        f: impl FnOnce(&Constants<'_>, Vec<(Option<Value>, Source<'_>)>) -> T,
+        f: impl for<'c> FnOnce(&Constants<'c>, Vec<(Option<Value>, Source<'c>)>) -> T,
     ) -> Option<T> {
         let parsed = &library.units[0];
         let ast = &parsed.ast;
-        let (mut exports, mut imports) = (Vec::new(), Vec::new());
+        let (mut exports, mut imports, mut parts) = (Vec::new(), Vec::new(), Vec::new());
         for &directive in ast.list(ast[parsed.unit].directives) {
             let (metadata, nodes) = if let Some(d) = ast.cast::<ExportDirective>(directive) {
                 (ast[d].metadata, &mut exports)
             } else if let Some(d) = ast.cast::<ImportDirective>(directive) {
                 (ast[d].metadata, &mut imports)
+            } else if with_parts && let Some(d) = ast.cast::<PartDirective>(directive) {
+                (ast[d].metadata, &mut parts)
             } else {
                 continue;
             };
@@ -344,6 +348,7 @@ impl Session {
             );
         }
         exports.append(&mut imports);
+        exports.append(&mut parts);
         if exports.is_empty() {
             return None;
         }
@@ -378,7 +383,8 @@ impl Session {
             external: Some(&external),
             doc_import_libraries: Vec::new(),
         };
-        let resolved = analyze_library_with_unignorable_mode(&input, &[], false);
+        let mut resolved = analyze_library_with_unignorable_mode(&input, &[], false);
+        correct_named(world, &tp, &mut resolved.units[0], &exports);
         let engine = ConstantEvaluationEngine::new(
             world,
             &tp,

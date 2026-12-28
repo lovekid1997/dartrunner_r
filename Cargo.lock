@@ -457,6 +457,8 @@ dependencies = [
  "drr_envied",
  "drr_flutter_gen",
  "drr_freezed",
+ "drr_hive",
+ "drr_hive_ce",
  "drr_injectable",
  "drr_json",
  "drr_mockito",
@@ -535,6 +537,40 @@ dependencies = [
  "drr_core",
  "drr_testing",
  "regex",
+ "serde_yaml_ng",
+]
+
+[[package]]
+name = "drr_hive"
+version = "1.4.1"
+dependencies = [
+ "anyhow",
+ "dartr_element",
+ "dartr_link",
+ "dartr_resolver",
+ "dartr_typesystem",
+ "drr_core",
+ "drr_json",
+ "drr_testing",
+]
+
+[[package]]
+name = "drr_hive_ce"
+version = "1.4.1"
+dependencies = [
+ "anyhow",
+ "dartr_ast",
+ "dartr_element",
+ "dartr_link",
+ "dartr_resolver",
+ "dartr_typesystem",
+ "drr_core",
+ "drr_freezed",
+ "drr_hive",
+ "drr_json",
+ "drr_testing",
+ "serde",
+ "serde_json",
  "serde_yaml_ng",
 ]
 

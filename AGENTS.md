@@ -47,12 +47,14 @@ Check all of these before you add it or replace `build_runner`:
    | riverpod_generator | 2.3.0 to 4.0.10, not 2.6.0, 4.0.1 and 4.0.6 |
    | mockito | 5.3.2 to 5.9.1 |
    | injectable_generator | 2.2.0 to 3.1.4 |
+   | hive_generator | 2.0.0 and 2.0.1 |
+   | hive_ce_generator | 1.8.0 to 1.13.2, not 1.8.2, 1.9.0 and 1.9.1 |
    | flutter_gen_runner | 5.11.0 to 5.15.1 |
 
    A few versions in these ranges are not supported. The program then stops and
    prints the full list. Primary constructors (`class User(final String name);`)
    are not supported yet: a library that declares one is refused.
-4. **Other generators:** auto_route_generator, hive_generator, drift_dev,
+4. **Other generators:** auto_route_generator, built_value_generator, drift_dev,
    go_router_builder and all others still need `build_runner`. Keep it for them.
    Run it with a configuration in which the generators above are off, see
    [docs/OTHER_BUILDERS.md](https://github.com/lovekid1997/dartrunner_r/blob/main/docs/OTHER_BUILDERS.md).

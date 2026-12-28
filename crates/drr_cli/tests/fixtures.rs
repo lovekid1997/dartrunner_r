@@ -25,7 +25,13 @@ fn copy(name: &str) -> PathBuf {
 
 #[test]
 fn check_accepts_the_files_of_the_originals() {
-    for name in ["freezed_2_5", "retrofit_7_0", "retrofit_4_2", "envied_1_1"] {
+    for name in [
+        "freezed_2_5",
+        "retrofit_7_0",
+        "retrofit_4_2",
+        "envied_1_1",
+        "hive_2_0",
+    ] {
         let run = drr(&["check"], &fixture(name));
         assert!(run.status.success(), "{name}: {run:?}");
     }
@@ -612,4 +618,24 @@ fn an_old_flutter_gen_is_a_warning() {
         "{errors}"
     );
     assert!(!package.join("lib/gen").exists());
+}
+
+/// hive_generator and hive_ce_generator write sections with the same name. A
+/// package without both can have files of a fork.
+#[test]
+fn hive_sections_of_others_stay() {
+    let line = format!("// {}\n", "*".repeat(74));
+    let code = format!(
+        "// GENERATED CODE - DO NOT MODIFY BY HAND\n\npart of 'a.dart';\n\n\
+         {line}// TypeAdapterGenerator\n{line}\nclass AAdapter {{}}\n"
+    );
+    for (name, fixture, stays) in [("other", "json_6_9", true), ("hive", "hive_2_0", false)] {
+        let package = copy(&format!("section_{name}"));
+        empty_copy(fixture, &package);
+        fs::write(package.join("lib/a.dart"), "part 'a.g.dart';\nclass A {}\n").unwrap();
+        let output = package.join("lib/a.g.dart");
+        fs::write(&output, &code).unwrap();
+        let run = drr(&["build"], &package);
+        assert_eq!(output.exists(), stays, "{name}: {run:?}");
+    }
 }

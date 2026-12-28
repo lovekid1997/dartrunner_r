@@ -55,7 +55,7 @@ pub fn gather(input: &Input<'_, '_>, version: Version, engine: Engine) -> Result
     let of_directives: Option<Result<()>> =
         input
             .session
-            .with_directive_annotations(input.library, is_wanted, |c, all| {
+            .with_directive_annotations(input.library, false, is_wanted, |c, all| {
                 for (value, source) in all {
                     // Only constructor calls count.
                     if source.arguments().is_none() {

@@ -278,36 +278,47 @@ impl<'w> Units<'w> {
         let (unit, library, nodes) =
             Self::cache(self.world, self.tp).resolved_metadata_annotations(element)?;
         let mut unit = Arc::into_inner(unit)?;
-        let features = dartr_element::FeatureSet::default();
-        let ctx = Ctx {
-            world: self.world,
-            current: None,
-            // A type argument such as `void Function(int)` is only there.
-            local: Some(&unit.local),
-            tp: self.tp,
-            features: &features,
-            req: &dartr_element::NoopSink,
-        };
-        for (name, value) in named_arguments(&unit.ast, &nodes) {
-            let recorded = unit.tables.param_element.get(value).copied();
-            let parameter = recorded
-                .map(|p| dartr_typesystem::member::base_element(&ctx, p))
-                .and_then(|p| ctx.element_data(p)?.enclosing)
-                .and_then(|c| c.cast::<ConstructorElement>())
-                .and_then(|c| {
-                    let parameters = &ctx.get(c).formal_params;
-                    let is_named = |p: ElementId| ctx.element_name(p) == Some(name.as_str());
-                    parameters.iter().map(|p| p.raw()).find(|&p| is_named(p))
-                });
-            // The original ignores an argument that does not exist.
-            let Some(parameter) = parameter else {
-                continue;
-            };
-            unit.tables
-                .param_element
-                .insert(value, ElemRef::Base(parameter));
-        }
+        correct_named(self.world, self.tp, &mut unit, &nodes);
         Some((Arc::new(unit), library, nodes))
+    }
+}
+
+/// Pairs the named arguments of the annotations at [nodes] with their parameters,
+/// see [Units].
+pub(crate) fn correct_named(
+    world: &WorldSnapshot,
+    tp: &TypeProvider,
+    unit: &mut ResolvedUnit,
+    nodes: &[NodeId],
+) {
+    let features = dartr_element::FeatureSet::default();
+    let ctx = Ctx {
+        world,
+        current: None,
+        // A type argument such as `void Function(int)` is only there.
+        local: Some(&unit.local),
+        tp,
+        features: &features,
+        req: &dartr_element::NoopSink,
+    };
+    for (name, value) in named_arguments(&unit.ast, nodes) {
+        let recorded = unit.tables.param_element.get(value).copied();
+        let parameter = recorded
+            .map(|p| dartr_typesystem::member::base_element(&ctx, p))
+            .and_then(|p| ctx.element_data(p)?.enclosing)
+            .and_then(|c| c.cast::<ConstructorElement>())
+            .and_then(|c| {
+                let parameters = &ctx.get(c).formal_params;
+                let is_named = |p: ElementId| ctx.element_name(p) == Some(name.as_str());
+                parameters.iter().map(|p| p.raw()).find(|&p| is_named(p))
+            });
+        // The original ignores an argument that does not exist.
+        let Some(parameter) = parameter else {
+            continue;
+        };
+        unit.tables
+            .param_element
+            .insert(value, ElemRef::Base(parameter));
     }
 }
 
