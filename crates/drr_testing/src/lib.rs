@@ -121,6 +121,44 @@ pub fn compare(name: &str, extension: &str, load: &[Load], line_breaks: LineBrea
     );
 }
 
+/// As [compare], for a generator that changes its own inputs: from a copy of the
+/// package at [folder] without the outputs. A file `x.in` is `x` before the first
+/// run. Gives what is wrong.
+pub fn differences_from_inputs(
+    package: &Path,
+    folder: &Path,
+    extension: &str,
+    load: &[Load],
+) -> Vec<String> {
+    let _ = fs::remove_dir_all(folder);
+    copy_inputs(package, folder, extension);
+    let results = generate(folder, folder, load);
+    let (files, mut problems) = compare_files(package, extension, results, &[]);
+    if files == 0 {
+        problems.push("no expected files".to_owned());
+    }
+    problems
+}
+
+fn copy_inputs(from: &Path, to: &Path, extension: &str) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        if path.is_dir() {
+            // The files of build_runner.
+            if from.ends_with(".dart_tool") && name != "package_config_subset" {
+                continue;
+            }
+            copy_inputs(&path, &to.join(name), extension);
+        } else if let Some(output) = name.strip_suffix(".in") {
+            fs::copy(&path, to.join(output)).unwrap();
+        } else if !has_extension(&name, extension) {
+            fs::copy(&path, to.join(name)).unwrap();
+        }
+    }
+}
+
 /// The main function of the example `check` of a generator crate, which
 /// `tools/matrix.py` runs. Arguments: an extension, a package folder, then the
 /// files where only line breaks may differ.

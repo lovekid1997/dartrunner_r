@@ -1,0 +1,18 @@
+[
+  {"versions": ["1.8.0", "1.8.1"], "dart": ["3.5"], "fixture": "hive_ce_types"},
+  {"versions": ["1.8.0", "1.8.1"], "dart": ["3.5"], "fixture": "hive_ce_adapters", "pins": {"freezed": "2.5.7"}},
+  {"versions": ["1.9.2"], "dart": ["3.7"], "fixture": "hive_ce_types"},
+  {"versions": ["1.9.2"], "dart": ["3.7"], "fixture": "hive_ce_adapters"},
+  {"versions": ["1.9.3", "1.9.5"], "dart": ["3.8"], "fixture": "hive_ce_types"},
+  {"versions": ["1.9.3", "1.9.5"], "dart": ["3.8"], "fixture": "hive_ce_adapters"},
+  {"versions": ["1.10.0", "1.10.1", "1.11.0"], "dart": ["3.10"], "fixture": "hive_ce_types"},
+  {"versions": ["1.11.1", "1.11.2"], "dart": ["3.10"], "fixture": "hive_ce_types", "pins": {"source_helper": "'>=1.3.10 <1.4.0'"}},
+  {"versions": ["1.10.0", "1.10.1", "1.11.0", "1.11.1"], "dart": ["3.10"], "fixture": "hive_ce_adapters"},
+  {"versions": ["1.10.0", "1.11.0", "1.11.2"], "dart": ["3.10"], "fixture": "hive_ce_options"},
+  {"versions": ["1.11.3", "1.12.0", "1.12.1", "1.12.2", "1.13.0", "1.13.1", "1.13.2"], "dart": ["3.13"], "fixture": "hive_ce_types"},
+  {"versions": ["1.11.3", "1.12.0", "1.12.1", "1.12.2", "1.13.0", "1.13.1", "1.13.2"], "dart": ["3.13"], "fixture": "hive_ce_adapters"},
+  {"versions": ["1.12.2", "1.13.2"], "dart": ["3.13"], "fixture": "hive_ce_options"},
+  {"versions": ["1.13.0", "1.13.1", "1.13.2"], "dart": ["3.13"], "fixture": "hive_ce_converters"},
+  {"versions": ["1.13.2"], "dart": ["3.14"], "fixture": "hive_ce_types"},
+  {"versions": ["1.13.2"], "dart": ["3.14"], "fixture": "hive_ce_adapters"}
+]

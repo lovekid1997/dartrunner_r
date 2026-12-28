@@ -3,8 +3,33 @@
 The original generator is the specification. These look odd, but the output
 must stay the same.
 
+## hive_generator
+
+- **Dart 3.0 to 3.11 count as versions without null safety**, because only the minor
+  version is compared with 12. So `List<List<int>>?` gives `?.map(...)?.toList()`,
+  where the second `?` has no effect.
+- **Fields of interfaces are not saved**, only those of the class, its mixins and
+  its super classes. An override without `@HiveField` is not saved either.
+- **Only the outermost `?` of a type stays**: `List<int?>` gives `.cast<int>()` when
+  it is in another collection.
+- **Options in `build.yaml` have no effect.**
+
+## hive_ce_generator
+
+- **A final field without a constructor parameter is not saved**, also with
+  `@HiveField`.
+- **1.8.0 to 1.9.2 lose the type arguments of an imported class**: `Box<int>` gives
+  `as Box`.
+- **Before 1.12.0, a generic type moves behind the others** in the build after the
+  one that added new types to the schema.
+- **Files in `test/` are in the registrar too**, with an `asset:` URI.
+- **Only `source_gen|combining_builder` counts** for `ignore_for_file` in the
+  registrar, not the spelling with `:`.
+
 ## freezed
 
+- **`@Default` as a constant** (`static const d = Default(1);` and `@d int a`) is an
+  error: the original takes the code between `@Default(` and `)`, and fails.
 - **Unknown types come from the source text.** A type that is not generated
   yet is unknown to the analyzer, so freezed takes the last word before the
   parameter name. For a parameter without a type, that word can be something

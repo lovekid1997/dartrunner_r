@@ -32,6 +32,8 @@ const SOURCE_FOLDERS: &[&str] = &[
 /// The packages with a ported builder of shared parts.
 const PORTED_SHARED: &[&str] = &[
     "envied_generator",
+    "hive_ce_generator",
+    "hive_generator",
     "json_serializable",
     "retrofit_generator",
     "riverpod_generator",

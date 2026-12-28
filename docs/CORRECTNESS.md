@@ -133,11 +133,10 @@ where A2 covers the bodies. ∎
 The closure is computed again in each run, from the present files. So a new
 declaration anywhere in the program that has a used name changes the key.
 
-Outputs that depend on something else are never saved: envied (`.env` files, the
-environment, random keys), `@JsonLiteral` (a JSON file), and classes for which
-json_serializable orders fields by their offsets in files of other libraries,
-which are not in the key. Errors are not saved
-either. A result is also not saved when a file of the library or the
+Outputs that depend on something else are never saved: `@GenerateAdapters` of hive_ce (its
+schema), envied (`.env` files, the environment, random keys), `@JsonLiteral` (a JSON
+file), and classes for which json_serializable orders fields by their offsets in
+files of other libraries, which are not in the key. Errors are not saved either. A result is also not saved when a file of the library or the
 configuration of the package changed during the run.
 
 The index of names is reused for a file only when A3 says that it is unchanged.
@@ -148,6 +147,7 @@ The config file of injectable depends on the services of all libraries. `drr`
 saves one result for each library, with the rules above: its services, and for
 each type the element and not the import. The config file itself is made anew in
 each run, from these results.
+The registrar of hive_ce is made in the same way.
 
 An import is the first library in the order of the whole program that exports
 the element. A slice does not have that order, so it comes from the directives

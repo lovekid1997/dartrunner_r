@@ -12,6 +12,10 @@ targets:
       freezed: {enabled: false}
       json_serializable: {enabled: false}
       # retrofit_generator, riverpod_generator, envied_generator:envied,
+      # hive_generator, hive_ce_generator:hive_type_adapter_generator,
+      # hive_ce_generator:hive_adapters_generator,
+      # hive_ce_generator:hive_registrar_intermediate_generator,
+      # hive_ce_generator:hive_registrar_generator,
       # mockito:mockBuilder, injectable_generator:injectable_builder,
       # injectable_generator:injectable_config_builder, flutter_gen_runner
 

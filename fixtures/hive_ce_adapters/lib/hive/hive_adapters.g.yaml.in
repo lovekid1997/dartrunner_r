@@ -1,0 +1,33 @@
+# A comment, and types in another order
+nextTypeId: 12
+types:
+  Removed:
+    typeId: 2
+    nextIndex: 3
+    fields:
+      a:
+        index: 0
+  Status:
+    typeId: 9
+    nextIndex: 4
+    fields:
+      gone:
+        index: 0
+      active:
+        index: 3
+  Person:
+    typeId: 1
+    nextIndex: 7
+    fields:
+      name:
+        index: 5
+      removed:
+        index: 6
+      age:
+        index: 0
+  Generic:
+    typeId: 4
+    nextIndex: 1
+    fields:
+      value:
+        index: 0

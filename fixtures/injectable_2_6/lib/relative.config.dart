@@ -17,6 +17,7 @@ import 'package:injectable/injectable.dart' as _i526;
 import 'package:injectable_2_6_fixtures/src/api.dart' as _i117;
 import 'package:injectable_2_6_fixtures/src/micro.dart' as _i611;
 
+import 'class_constants/class_constants.dart' as _i168;
 import 'small/small.dart' as _i87;
 import 'src/api.dart' as _i125;
 import 'src/barrel.dart' as _i349;
@@ -48,6 +49,7 @@ Future<_i174.GetIt> $configure(
   );
   final ccb = constructorCallback ?? <T>(_) => _;
   await _i611.FirstModule().init(gh);
+  final names = _$Names();
   final registerModule = _$RegisterModule(getIt);
   final simpleModule = _$SimpleModule();
   final fieldModule = _$FieldModule();
@@ -57,6 +59,8 @@ Future<_i174.GetIt> $configure(
     signalsReady: true,
   );
   gh.factory<_i87.Small>(() => ccb(_i87.Small()));
+  gh.factory<_i526.Named>(() => ccb(names.first));
+  gh.factory<_i526.LazySingleton>(() => ccb(names.lazy));
   await gh.factoryAsync<_i497.Directory>(
     () => ccb(registerModule.folder),
     preResolve: true,
@@ -80,6 +84,7 @@ Future<_i174.GetIt> $configure(
     () => ccb(_i151.StartedSelf()).start(),
     preResolve: true,
   );
+  gh.lazySingleton<_i168.Service>(() => ccb(names.service()));
   gh.lazySingleton<_i151.Closed>(
     () => ccb(_i151.Closed()),
     dispose: _i151.Closers.close,
@@ -121,6 +126,10 @@ Future<_i174.GetIt> $configure(
   );
   gh.factory<_i151.Factories>(() => ccb(
       _i151.Factories.from(gh<_i151.Service>(instanceName: 'ProdService'))));
+  gh.factory<String>(
+    () => ccb(names.a),
+    instanceName: 'first',
+  );
   gh.factoryParam<String, int?, dynamic>(
     (
       id,
@@ -191,6 +200,8 @@ Future<_i174.GetIt> $configure(
       _test,
     },
   );
+  gh.factory<_i168.User>(
+      () => ccb(_i168.User.create(gh<String>(instanceName: 'first'))));
   gh.factory<_i151.FileUser>(() => ccb(_i151.FileUser(
         gh<_i497.File>(),
         gh<_i497.HttpClient>(),
@@ -240,6 +251,8 @@ _i174.GetIt initOtherscopeScope(
     },
   );
 }
+
+class _$Names extends _i168.Names {}
 
 class _$RegisterModule extends _i370.RegisterModule {
   _$RegisterModule(this._getIt);

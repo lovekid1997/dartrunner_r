@@ -42,6 +42,8 @@ PACKAGES = {
     "mockito": ("mockito", "drr_mockito", ".mocks.dart"),
     "json": ("json_serializable", "drr_json", ".g.dart"),
     "flutter_gen": ("flutter_gen_runner", "drr_flutter_gen", ".gen.dart"),
+    "hive": ("hive_generator", "drr_hive", ".g.dart"),
+    "hive_ce": ("hive_ce_generator", "drr_hive_ce", ".g.dart,.g.yaml"),
     "injectable": ("injectable_generator", "drr_injectable", ".config.dart,.module.dart"),
 }
 # What the Flutter SDK with this Dart version pins.
@@ -50,7 +52,7 @@ FLUTTER_PINS = {
     "3.5": {"meta": "1.15.0", "collection": "1.18.0"},
 }
 LOCKS = ("build_runner.lock", "build_runner_2.lock")
-GENERATED = (".g.dart", ".freezed.dart", ".mocks.dart", ".config.dart", ".module.dart", ".gen.dart")
+GENERATED = (".g.dart", ".freezed.dart", ".mocks.dart", ".config.dart", ".module.dart", ".gen.dart", ".g.yaml")
 ENVIRONMENT = {**os.environ, "DRR_FIXTURE_VAR": "from the system"}
 
 
@@ -157,6 +159,9 @@ def original(folder, fixture, spec, dart, exclude=()):
         target = folder / file.relative_to(fixture)
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(file, target)
+        if target.suffix == ".in":
+            # An output that is also an input, as it was before.
+            shutil.copy(file, target.with_suffix(""))
     (folder / "pubspec.yaml").write_text(spec)
     log = folder / "build.log"
     if not run([dart, "pub", "get"], folder, log):

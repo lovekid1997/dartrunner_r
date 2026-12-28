@@ -15,7 +15,6 @@ use dartr_element::{
     ClassElement, ConstructorElement, DirectiveUri, EId, TypeAliasElement, TypeId,
 };
 use dartr_link::dump;
-use dartr_resolver::element_metadata::element_annotations;
 use dartr_syntax::TokenId;
 use dartr_typesystem::{TypeExt, TypeSystem};
 use drr_core::constants::{Value, is_instance};
@@ -549,7 +548,7 @@ impl Parser<'_, '_, '_> {
             deep.extend(self.deep_cloneable(&property.name, ty)?);
         }
 
-        let annotations = element_annotations(ctx, c.element.raw(), None);
+        let annotations = drr_core::element::annotations(ctx, c.element.raw());
         let values = self.constants.annotations(c.element.raw())?;
         let freezed = |name: &'static str| {
             (values.iter()).filter(move |v| is_instance(ctx, v, FREEZED_ANNOTATION, name))

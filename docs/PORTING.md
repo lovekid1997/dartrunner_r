@@ -12,6 +12,8 @@ The original generator is the specification. `drr` must write the same bytes.
 - `fixtures/<generator>_<version>` and `fixtures/<generator>_options`: inputs,
   and the files that the original wrote. Each generator crate compares them in
   `tests/fixtures.rs`, with the slice and with all code linked.
+- A file `x.in` in a fixture is `x` before the first run, for an output
+  that is also an input.
 - `fixtures/<generator>.json`: which versions run on which fixture and with
   which Dart versions, for `tools/matrix.py`. The name is `json.json` for
   json_serializable. An entry can also have `pins`, `exclude` and

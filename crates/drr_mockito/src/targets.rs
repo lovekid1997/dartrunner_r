@@ -7,7 +7,6 @@ use dartr_element::{
     TypeId, TypeKind, TypeProvider,
 };
 use dartr_link::dump;
-use dartr_resolver::element_metadata::element_annotations;
 use dartr_typesystem::TypeExt;
 use drr_core::constants::{Constants, Source, Value, class_of, peek, type_value};
 use drr_core::element::{display, interface_of};
@@ -55,7 +54,7 @@ pub fn gather(input: &Input<'_, '_>, version: Version, engine: Engine) -> Result
     let of_directives: Option<Result<()>> =
         input
             .session
-            .with_directive_annotations(input.library, is_wanted, |c, all| {
+            .with_directive_annotations(input.library, false, is_wanted, |c, all| {
                 for (value, source) in all {
                     // Only constructor calls count.
                     if source.arguments().is_none() {
@@ -82,7 +81,7 @@ pub fn gather(input: &Input<'_, '_>, version: Version, engine: Engine) -> Result
             top_level_elements(&ctx, input)
         };
         for element in elements {
-            let annotations = element_annotations(&ctx, element, None);
+            let annotations = drr_core::element::annotations(&ctx, element);
             for (i, annotation) in annotations.iter().enumerate() {
                 let constructor = annotation.element.filter(|e| e.tag() == Tag::Constructor);
                 let class = constructor.and_then(|e| ctx.element_data(e)?.enclosing);

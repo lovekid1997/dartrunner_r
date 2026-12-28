@@ -19,7 +19,7 @@ use dartr_element::{
     LibraryElement, TypeId, TypeKind, type_parameter_display_string,
 };
 use dartr_link::dump;
-use dartr_resolver::element_metadata::{AnnotationRef, element_annotations, flags};
+use dartr_resolver::element_metadata::{AnnotationRef, flags};
 use dartr_typesystem::{TypeExt, TypeSystem};
 use drr_core::constants::{Constants, Value, is_instance};
 use drr_core::package::to_os;
@@ -208,7 +208,10 @@ impl<'c, 'a, 'e> Parser<'c, 'a, 'e> {
     /// `typeChecker.firstAnnotationOf`: the value of the first `@Freezed`.
     fn freezed_annotation(&self, element: ElementId) -> Result<Option<Value>> {
         let ctx = self.ctx;
-        for (i, a) in element_annotations(ctx, element, None).iter().enumerate() {
+        for (i, a) in drr_core::element::annotations(ctx, element)
+            .iter()
+            .enumerate()
+        {
             // The type of a constant can be a superclass, which has no name to
             // look for. A type that is not known is not `Freezed`.
             if a.element.is_none() {
@@ -443,7 +446,7 @@ impl<'c, 'a, 'e> Parser<'c, 'a, 'e> {
             typed.push(parameter);
         }
 
-        let annotations = element_annotations(ctx, element.raw(), None);
+        let annotations = drr_core::element::annotations(ctx, element.raw());
         // The original also fails when any of them is not valid.
         let values = self.constants.annotations(element.raw())?;
         let freezed = |name: &'static str| {
@@ -673,7 +676,7 @@ impl<'c, 'a, 'e> Parser<'c, 'a, 'e> {
         let mut decorators = Vec::new();
         let mut has_required = false;
         let mut has_json_key = false;
-        for (i, a) in element_annotations(ctx, element.raw(), None)
+        for (i, a) in drr_core::element::annotations(ctx, element.raw())
             .into_iter()
             .enumerate()
         {

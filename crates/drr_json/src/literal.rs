@@ -2,6 +2,7 @@
 //! `lib/src/escape_dart_string.dart` and `string_utils.dart`.
 
 use anyhow::{Context, Result};
+pub use drr_core::emit::escape;
 
 /// A value that has a literal in Dart.
 #[derive(Clone, Debug, PartialEq)]
@@ -88,61 +89,6 @@ fn double(value: f64) -> String {
     } else {
         format!("{text}.0")
     }
-}
-
-/// `escapeDartString`.
-pub fn escape(value: &str) -> String {
-    let (mut single, mut double, mut dollar, mut can_be_raw) = (false, false, false, true);
-    let mut out = String::new();
-    for c in value.chars() {
-        let escaped = match c {
-            '\'' => {
-                single = true;
-                None
-            }
-            '"' => {
-                double = true;
-                None
-            }
-            '$' => {
-                dollar = true;
-                None
-            }
-            '\u{8}' => Some(r"\b".to_owned()),
-            '\t' => Some(r"\t".to_owned()),
-            '\n' => Some(r"\n".to_owned()),
-            '\u{b}' => Some(r"\v".to_owned()),
-            '\u{c}' => Some(r"\f".to_owned()),
-            '\r' => Some(r"\r".to_owned()),
-            '\u{7f}' => Some(r"\x7F".to_owned()),
-            '\\' => Some(r"\\".to_owned()),
-            '\0'..='\u{7}' | '\u{e}'..='\u{1f}' => Some(format!("\\x{:02X}", u32::from(c))),
-            _ => None,
-        };
-        match escaped {
-            Some(text) => {
-                can_be_raw = false;
-                out.push_str(&text);
-            }
-            None => out.push(c),
-        }
-    }
-    if !dollar {
-        if !single {
-            return format!("'{out}'");
-        }
-        if !double {
-            return format!("\"{out}\"");
-        }
-    } else if can_be_raw {
-        if !single {
-            return format!("r'{out}'");
-        }
-        if !double {
-            return format!("r\"{out}\"");
-        }
-    }
-    format!("'{}'", out.replace('$', "\\$").replace('\'', "\\'"))
 }
 
 fn fix_case(name: &str, separator: char) -> String {

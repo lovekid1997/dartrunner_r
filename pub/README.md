@@ -45,7 +45,7 @@ select the output. `build.yaml` is used as before
 ## What it prints
 
 ```
-drr 1.4.1 · my_app
+drr 1.5.0 · my_app
 freezed 4.0.3 · json_serializable 6.15.2
 
   ✓ Read       168 files        21 ms
@@ -85,7 +85,7 @@ An error names the file and the reason. The other files are still written:
 | Generated code | the original | ✅ the same files |
 | A build script to compile first | yes | ✅ none: a native program |
 | Compare without writing | `--only-check`, in new versions | ✅ `check`, with all versions |
-| Generators | all | the 8 below |
+| Generators | all | the 10 below |
 | `watch` | ✅ yes | ❌ not yet |
 | Outputs of a Dart file that you delete | deleted | they stay |
 | Code that is not supported | — | an error, and the file is not changed |
@@ -105,6 +105,8 @@ breaks with an old dart_style.
 | [mockito](https://pub.dev/packages/mockito) | 5.3.2 to 5.9.1 |
 | [injectable_generator](https://pub.dev/packages/injectable_generator) | 2.2.0 to 3.1.4 |
 | [envied_generator](https://pub.dev/packages/envied_generator) | 0.3.0+1 to 1.3.11 |
+| [hive_generator](https://pub.dev/packages/hive_generator) | 2.0.0 and 2.0.1 |
+| [hive_ce_generator](https://pub.dev/packages/hive_ce_generator) | 1.8.0 to 1.13.2 |
 | [flutter_gen_runner](https://pub.dev/packages/flutter_gen_runner) | 5.11.0 to 5.15.1 |
 
 A few versions in these ranges are missing: see the
@@ -115,7 +117,7 @@ A few versions in these ranges are missing: see the
 
 > [!WARNING]
 > **Primary constructors** (Dart 3.13, `class User(final String name);`) are not
-> supported yet, also with freezed 4. They are planned for 1.5.0.
+> supported yet, also with freezed 4. They are planned for a later version.
 
 Code or a version that is not supported is an error, and its file is not changed.
 `drr` never guesses.

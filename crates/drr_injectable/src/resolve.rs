@@ -8,7 +8,6 @@ use dartr_element::{
     FormalParameterElement, InterfaceElement, LibraryElement, Tag, TypeId, TypeKind,
 };
 use dartr_link::dump;
-use dartr_resolver::element_metadata::element_annotations;
 use dartr_typesystem::type_algebra::MapSubstitution;
 use dartr_typesystem::{TypeExt, member};
 use drr_core::constants::{Constants, Value, class_of, is_instance, peek, type_value};
@@ -79,7 +78,10 @@ impl Resolver<'_, '_> {
         {
             return Ok(out);
         }
-        for (i, annotation) in element_annotations(&ctx, element, None).iter().enumerate() {
+        for (i, annotation) in drr_core::element::annotations(&ctx, element)
+            .iter()
+            .enumerate()
+        {
             let value = match annotation.element {
                 Some(_) => self.constants.annotation(element, i).ok(),
                 None => None,

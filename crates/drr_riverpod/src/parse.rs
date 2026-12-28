@@ -18,7 +18,6 @@ use dartr_element::{
     LibraryElement, TypeId, TypeKind,
 };
 use dartr_link::dump;
-use dartr_resolver::element_metadata::element_annotations;
 use dartr_typesystem::TypeExt;
 use drr_core::constants::{Constants, Value};
 use drr_core::element::{
@@ -161,7 +160,10 @@ pub fn providers(
 /// before it is not a valid constant.
 fn annotation_index(constants: &Constants<'_>, element: ElementId) -> Result<Option<usize>> {
     let ctx = &constants.ctx();
-    for (i, annotation) in element_annotations(ctx, element, None).iter().enumerate() {
+    for (i, annotation) in drr_core::element::annotations(ctx, element)
+        .iter()
+        .enumerate()
+    {
         constants.annotation(element, i)?;
         if annotation_class(ctx, annotation)
             .is_some_and(|c| is_named(ctx, c.raw(), URI, "Riverpod"))

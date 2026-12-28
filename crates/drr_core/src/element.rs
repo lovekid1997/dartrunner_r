@@ -2,6 +2,7 @@
 
 use anyhow::{Context, Result, bail};
 use dartr_ast::to_source::to_source;
+use dartr_ast::{Ast, NodeId, SimpleIdentifier};
 use dartr_element::{
     Ctx, DisplayOptions, EId, ElementId, FormalParameterElement, InterfaceElement, LibraryElement,
     MixinElement, Nullability, PropertyAccessorElement, Tag, TypeId, TypeKind,
@@ -12,6 +13,7 @@ use dartr_resolver::element_metadata::{AnnotationRef, annotation_element, elemen
 use dartr_typesystem::TypeExt;
 
 use crate::constants::Constants;
+use crate::source::{Writes, source};
 
 /// `getDisplayString(withNullability: true)`.
 pub fn display(ctx: &Ctx<'_>, ty: TypeId) -> String {
@@ -25,6 +27,49 @@ pub fn is_named(ctx: &Ctx<'_>, e: ElementId, library: &str, name: &str) -> bool 
             .element_data(e)
             .and_then(|d| d.library)
             .is_some_and(|l| dump::library_uri(ctx, l) == library)
+}
+
+/// The annotations of [element] with their elements. dartr looks for a name only
+/// in the library, but `@key` can also be a constant of the class around it.
+pub fn annotations<'a>(ctx: &Ctx<'a>, element: ElementId) -> Vec<AnnotationRef<'a>> {
+    let mut out = element_annotations(ctx, element, None);
+    if out.is_empty() {
+        return out;
+    }
+    let enclosing = |e: ElementId| ctx.element_data(e).and_then(|d| d.enclosing);
+    // The class of a member, or of a parameter of a member.
+    let class = std::iter::successors(enclosing(element), |&e| enclosing(e))
+        .find_map(|e| e.cast::<InterfaceElement>());
+    let Some(class) = class else {
+        return out;
+    };
+    for annotation in &mut out {
+        let node = &annotation.ast[annotation.node];
+        let name = annotation.ast.cast::<SimpleIdentifier>(node.name.raw());
+        let Some(name) = name.filter(|_| node.arguments.is_none()) else {
+            continue;
+        };
+        let name = annotation.ast.tokens.lexeme(annotation.ast[name].token);
+        let mut getters = ctx.interface(class).getters.iter().map(|e| e.raw());
+        if let Some(own) = getters.find(|&e| ctx.element_name(e) == Some(name)) {
+            annotation.element = Some(own);
+        }
+    }
+    out
+}
+
+/// `Element.metadata`. A field or accessor that only stands for another
+/// declaration has none; dartr gives it the metadata of that one.
+pub fn metadata<'a>(ctx: &Ctx<'a>, element: ElementId) -> Vec<AnnotationRef<'a>> {
+    let synthetic = match element.tag() {
+        Tag::Field => dump::is_origin_getter_setter(ctx, element),
+        Tag::Getter | Tag::Setter => dump::is_origin_variable(ctx, element),
+        _ => false,
+    };
+    if synthetic {
+        return Vec::new();
+    }
+    annotations(ctx, element)
 }
 
 /// The class that declares the value of an annotation: `Default` for
@@ -99,6 +144,39 @@ pub fn accessors(ctx: &Ctx<'_>, class: EId<InterfaceElement>) -> Vec<ElementId> 
     implicit
 }
 
+/// `lookUpGetter` and `lookUpSetter` for code in [library]: of the class, its
+/// mixins and its super classes, not of interfaces.
+pub fn look_up_accessor(
+    ctx: &Ctx<'_>,
+    class: EId<InterfaceElement>,
+    name: &str,
+    tag: Tag,
+    library: EId<LibraryElement>,
+) -> Option<ElementId> {
+    let own = |class: EId<InterfaceElement>| {
+        let is_visible = |e: ElementId| {
+            !name.starts_with('_') || ctx.element_data(e).and_then(|d| d.library) == Some(library)
+        };
+        let data = ctx.interface(class);
+        let getters = data.getters.iter().map(|e| e.raw());
+        let mut all = getters.chain(data.setters.iter().map(|e| e.raw()));
+        all.find(|&e| e.tag() == tag && ctx.element_name(e) == Some(name) && is_visible(e))
+    };
+    let mut seen = Vec::new();
+    let mut current = Some(class);
+    while let Some(class) = current.filter(|c| !seen.contains(c)) {
+        seen.push(class);
+        let mixins = ctx.element_mixins(class).iter().rev();
+        let mixins = mixins.filter_map(|&t| interface_of(ctx, t));
+        if let Some(found) = std::iter::once(class).chain(mixins).find_map(own) {
+            return Some(found);
+        }
+        let parent = ctx.element_supertype(class);
+        current = parent.and_then(|t| interface_of(ctx, t));
+    }
+    None
+}
+
 pub fn is_dart_core(ctx: &Ctx<'_>, class: EId<InterfaceElement>, name: &str) -> bool {
     is_named(ctx, class.raw(), "dart:core", name)
 }
@@ -156,7 +234,7 @@ pub fn annotated_classes(
     };
     let mut out = Vec::new();
     for element in top_level_elements(ctx, library) {
-        let annotations = element_annotations(ctx, element, None);
+        let annotations = annotations(ctx, element);
         let mut classes = annotations.iter().filter_map(|a| annotation_class(ctx, a));
         if !classes.any(is_wanted) {
             continue;
@@ -190,7 +268,7 @@ pub fn has_unresolved_annotation(ctx: &Ctx<'_>, library: EId<LibraryElement>) ->
     let elements = std::iter::once(library.raw())
         .chain(data.getters.iter().map(|e| e.raw()))
         .chain(data.setters.iter().map(|e| e.raw()));
-    let is_unresolved = |e| (element_annotations(ctx, e, None).iter()).any(|a| a.element.is_none());
+    let is_unresolved = |e| (annotations(ctx, e).iter()).any(|a| a.element.is_none());
     if { elements }.any(is_unresolved) {
         return true;
     }
@@ -229,7 +307,7 @@ pub fn other_annotation_classes(
         .chain(data.setters.iter().map(|e| e.raw()))
         .filter(|&e| !dump::is_origin_variable(ctx, e));
     let mut elements: Vec<Option<ElementId>> = (std::iter::once(library.raw()).chain(accessors))
-        .flat_map(|e| element_annotations(ctx, e, None))
+        .flat_map(|e| annotations(ctx, e))
         .map(|a| a.element)
         .collect();
     elements.extend(directive_annotations(ctx, library));
@@ -256,7 +334,7 @@ pub fn check_annotations(
 ) -> Result<()> {
     let ctx = constants.ctx();
     for element in top_level_elements(&ctx, library) {
-        let annotations = element_annotations(&ctx, element, None);
+        let annotations = annotations(&ctx, element);
         for (i, annotation) in annotations.iter().enumerate() {
             let class = annotation_class(&ctx, annotation);
             let class = class.and_then(|c| ctx.element_name(c.raw()));
@@ -293,12 +371,32 @@ pub fn default_value_code(
     parameter: EId<FormalParameterElement>,
     is_old: bool,
 ) -> Result<Option<String>> {
+    default_value(ctx, parameter, is_old, &|ast, node| to_source(ast, node))
+}
+
+/// As [default_value_code], of the locked analyzer, 6.5.0 or later.
+pub fn default_value_source(
+    ctx: &Ctx<'_>,
+    parameter: EId<FormalParameterElement>,
+    writes: Writes,
+) -> Result<Option<String>> {
+    default_value(ctx, parameter, false, &|ast, node| {
+        source(ast, node, writes)
+    })
+}
+
+fn default_value(
+    ctx: &Ctx<'_>,
+    parameter: EId<FormalParameterElement>,
+    is_old: bool,
+    write: &dyn Fn(&Ast, NodeId) -> String,
+) -> Result<Option<String>> {
     let Some(initializer) = dump::constant_initializer2(ctx, parameter.raw()) else {
         if parameter.raw().tag() == Tag::SuperFormalParameter
             && (is_old || !ctx.get(parameter).kind.is_required())
             && let Some(inherited) = outline::super_constructor_parameter(ctx, parameter)
         {
-            return default_value_code(ctx, inherited, is_old);
+            return default_value(ctx, inherited, is_old, write);
         }
         return Ok(None);
     };
@@ -308,5 +406,5 @@ pub fn default_value_code(
         .try_get()
         .context("a default value has no syntax tree")?
         .ast();
-    Ok(Some(to_source(ast, initializer.expression.0)))
+    Ok(Some(write(ast, initializer.expression.0)))
 }

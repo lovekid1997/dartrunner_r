@@ -448,7 +448,7 @@ dependencies = [
 
 [[package]]
 name = "drr_cli"
-version = "1.4.1"
+version = "1.5.0"
 dependencies = [
  "anstyle-query",
  "anyhow",
@@ -457,6 +457,8 @@ dependencies = [
  "drr_envied",
  "drr_flutter_gen",
  "drr_freezed",
+ "drr_hive",
+ "drr_hive_ce",
  "drr_injectable",
  "drr_json",
  "drr_mockito",
@@ -469,7 +471,7 @@ dependencies = [
 
 [[package]]
 name = "drr_core"
-version = "1.4.1"
+version = "1.5.0"
 dependencies = [
  "anyhow",
  "dartr_ast",
@@ -492,7 +494,7 @@ dependencies = [
 
 [[package]]
 name = "drr_envied"
-version = "1.4.1"
+version = "1.5.0"
 dependencies = [
  "anyhow",
  "dartr_element",
@@ -508,7 +510,7 @@ dependencies = [
 
 [[package]]
 name = "drr_flutter_gen"
-version = "1.4.1"
+version = "1.5.0"
 dependencies = [
  "anyhow",
  "dartr_project",
@@ -522,7 +524,7 @@ dependencies = [
 
 [[package]]
 name = "drr_freezed"
-version = "1.4.1"
+version = "1.5.0"
 dependencies = [
  "anyhow",
  "dartr_ast",
@@ -539,8 +541,42 @@ dependencies = [
 ]
 
 [[package]]
+name = "drr_hive"
+version = "1.5.0"
+dependencies = [
+ "anyhow",
+ "dartr_element",
+ "dartr_link",
+ "dartr_resolver",
+ "dartr_typesystem",
+ "drr_core",
+ "drr_json",
+ "drr_testing",
+]
+
+[[package]]
+name = "drr_hive_ce"
+version = "1.5.0"
+dependencies = [
+ "anyhow",
+ "dartr_ast",
+ "dartr_element",
+ "dartr_link",
+ "dartr_resolver",
+ "dartr_typesystem",
+ "drr_core",
+ "drr_freezed",
+ "drr_hive",
+ "drr_json",
+ "drr_testing",
+ "serde",
+ "serde_json",
+ "serde_yaml_ng",
+]
+
+[[package]]
 name = "drr_injectable"
-version = "1.4.1"
+version = "1.5.0"
 dependencies = [
  "anyhow",
  "dartr_element",
@@ -559,7 +595,7 @@ dependencies = [
 
 [[package]]
 name = "drr_json"
-version = "1.4.1"
+version = "1.5.0"
 dependencies = [
  "anyhow",
  "dartr_ast",
@@ -579,7 +615,7 @@ dependencies = [
 
 [[package]]
 name = "drr_mockito"
-version = "1.4.1"
+version = "1.5.0"
 dependencies = [
  "anyhow",
  "dartr_ast",
@@ -598,7 +634,7 @@ dependencies = [
 
 [[package]]
 name = "drr_retrofit"
-version = "1.4.1"
+version = "1.5.0"
 dependencies = [
  "anyhow",
  "dartr_ast",
@@ -613,7 +649,7 @@ dependencies = [
 
 [[package]]
 name = "drr_riverpod"
-version = "1.4.1"
+version = "1.5.0"
 dependencies = [
  "anyhow",
  "dartr_ast",
@@ -633,7 +669,7 @@ dependencies = [
 
 [[package]]
 name = "drr_testing"
-version = "1.4.1"
+version = "1.5.0"
 dependencies = [
  "anyhow",
  "drr_core",

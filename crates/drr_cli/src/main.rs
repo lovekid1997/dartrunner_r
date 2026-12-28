@@ -84,8 +84,12 @@ fn generators(package: &Package) -> Result<Vec<Box<dyn Generator>>> {
         drr_mockito::load(package)?,
         drr_injectable::load(package)?,
         drr_envied::load(package)?,
+        drr_hive::load(package)?,
     ];
     let mut out: Vec<_> = all.into_iter().flatten().collect();
+    for load in drr_hive_ce::LOAD {
+        out.extend(load(package)?);
+    }
     out.retain(|g| package.has_builder(&g.builder().key));
     if out.is_empty() && !drr_flutter_gen::is_used(package) {
         bail!("this package uses none of the supported generators");
@@ -189,16 +193,20 @@ fn finish(
         }
         let result = result.and_then(|content| {
             let Some(content) = content else {
-                return remove(&target.join(&output), &output, check);
+                return remove(package, &target.join(&output), &output, check);
             };
             let change = apply(&target.join(&output), &content, check)?;
             // Only `.g.dart` files can have parts of several generators.
             let is_shared = output.ends_with(SHARED_EXTENSION);
-            for (count, (_, _, mark)) in counts.iter_mut().zip(GENERATORS) {
+            for (count, (_, name, mark)) in counts.iter_mut().zip(GENERATORS) {
+                let has_section = |mark: &str| content.contains(&format!("\n// {mark}\n"));
                 *count += usize::from(if mark.starts_with('.') {
                     output.ends_with(mark)
                 } else {
-                    is_shared && content.contains(&format!("\n// {mark}\n"))
+                    // hive and hive_ce write sections with the same name.
+                    is_shared
+                        && package.locked_version(name).is_some()
+                        && mark.split('|').any(has_section)
                 });
             }
             Ok(Some(change))
@@ -219,8 +227,8 @@ fn finish(
 
 /// Removes the file at [path] of a library that has nothing to generate any
 /// more, as the original.
-fn remove(path: &Path, output: &str, check: bool) -> Result<Option<Change>> {
-    let is_old = |text: String| drr_core::run::is_generated(output, &text);
+fn remove(package: &Package, path: &Path, output: &str, check: bool) -> Result<Option<Change>> {
+    let is_old = |text: String| drr_core::run::is_generated(package, output, &text);
     if !std::fs::read_to_string(path).is_ok_and(is_old) {
         return Ok(None);
     }
@@ -264,7 +272,7 @@ fn build_filter(filter: &str, package: &Package) -> Result<Option<regex::Regex>>
 
 /// The name of each generator, its package, and how to know its code: the end
 /// of the file name, or the header of its part of a file.
-const GENERATORS: [(&str, &str, &str); 8] = [
+const GENERATORS: [(&str, &str, &str); 10] = [
     ("flutter_gen", "flutter_gen_runner", ".gen.dart"),
     ("freezed", "freezed", ".freezed.dart"),
     ("json", "json_serializable", "JsonSerializableGenerator"),
@@ -273,6 +281,12 @@ const GENERATORS: [(&str, &str, &str); 8] = [
     ("mockito", "mockito", ".mocks.dart"),
     ("injectable", "injectable_generator", ".config.dart"),
     ("envied", "envied_generator", "EnviedGenerator"),
+    ("hive", "hive_generator", "TypeAdapterGenerator"),
+    (
+        "hive_ce",
+        "hive_ce_generator",
+        "TypeAdapterGenerator|AdaptersGenerator",
+    ),
 ];
 
 /// What runs, and for which package.

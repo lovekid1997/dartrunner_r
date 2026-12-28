@@ -1,0 +1,4 @@
+[
+  {"versions": ["2.0.0", "2.0.1"], "dart": ["2.18"], "fixture": "hive_2_0", "exclude": ["lib/newer/records.dart"]},
+  {"versions": ["2.0.1"], "dart": ["3.5"], "fixture": "hive_2_0"}
+]
