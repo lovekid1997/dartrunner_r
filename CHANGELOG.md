@@ -3,7 +3,7 @@
 One program supports several versions of a generator: it reads the version
 from `pubspec.lock`. Each release is a git tag.
 
-## Unreleased
+## 1.5.0
 
 **hive_generator 2.0.0 and 2.0.1**, and its fork **hive_ce_generator 1.8.0 to
 1.13.2**, also in one `.g.dart` file with json_serializable. For hive_ce, `drr` also

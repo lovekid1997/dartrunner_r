@@ -448,7 +448,7 @@ dependencies = [
 
 [[package]]
 name = "drr_cli"
-version = "1.4.1"
+version = "1.5.0"
 dependencies = [
  "anstyle-query",
  "anyhow",
@@ -471,7 +471,7 @@ dependencies = [
 
 [[package]]
 name = "drr_core"
-version = "1.4.1"
+version = "1.5.0"
 dependencies = [
  "anyhow",
  "dartr_ast",
@@ -494,7 +494,7 @@ dependencies = [
 
 [[package]]
 name = "drr_envied"
-version = "1.4.1"
+version = "1.5.0"
 dependencies = [
  "anyhow",
  "dartr_element",
@@ -510,7 +510,7 @@ dependencies = [
 
 [[package]]
 name = "drr_flutter_gen"
-version = "1.4.1"
+version = "1.5.0"
 dependencies = [
  "anyhow",
  "dartr_project",
@@ -524,7 +524,7 @@ dependencies = [
 
 [[package]]
 name = "drr_freezed"
-version = "1.4.1"
+version = "1.5.0"
 dependencies = [
  "anyhow",
  "dartr_ast",
@@ -542,7 +542,7 @@ dependencies = [
 
 [[package]]
 name = "drr_hive"
-version = "1.4.1"
+version = "1.5.0"
 dependencies = [
  "anyhow",
  "dartr_element",
@@ -556,7 +556,7 @@ dependencies = [
 
 [[package]]
 name = "drr_hive_ce"
-version = "1.4.1"
+version = "1.5.0"
 dependencies = [
  "anyhow",
  "dartr_ast",
@@ -576,7 +576,7 @@ dependencies = [
 
 [[package]]
 name = "drr_injectable"
-version = "1.4.1"
+version = "1.5.0"
 dependencies = [
  "anyhow",
  "dartr_element",
@@ -595,7 +595,7 @@ dependencies = [
 
 [[package]]
 name = "drr_json"
-version = "1.4.1"
+version = "1.5.0"
 dependencies = [
  "anyhow",
  "dartr_ast",
@@ -615,7 +615,7 @@ dependencies = [
 
 [[package]]
 name = "drr_mockito"
-version = "1.4.1"
+version = "1.5.0"
 dependencies = [
  "anyhow",
  "dartr_ast",
@@ -634,7 +634,7 @@ dependencies = [
 
 [[package]]
 name = "drr_retrofit"
-version = "1.4.1"
+version = "1.5.0"
 dependencies = [
  "anyhow",
  "dartr_ast",
@@ -649,7 +649,7 @@ dependencies = [
 
 [[package]]
 name = "drr_riverpod"
-version = "1.4.1"
+version = "1.5.0"
 dependencies = [
  "anyhow",
  "dartr_ast",
@@ -669,7 +669,7 @@ dependencies = [
 
 [[package]]
 name = "drr_testing"
-version = "1.4.1"
+version = "1.5.0"
 dependencies = [
  "anyhow",
  "drr_core",

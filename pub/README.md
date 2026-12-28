@@ -45,7 +45,7 @@ select the output. `build.yaml` is used as before
 ## What it prints
 
 ```
-drr 1.4.1 · my_app
+drr 1.5.0 · my_app
 freezed 4.0.3 · json_serializable 6.15.2
 
   ✓ Read       168 files        21 ms
@@ -117,7 +117,7 @@ A few versions in these ranges are missing: see the
 
 > [!WARNING]
 > **Primary constructors** (Dart 3.13, `class User(final String name);`) are not
-> supported yet, also with freezed 4. They are planned for 1.5.0.
+> supported yet, also with freezed 4. They are planned for a later version.
 
 Code or a version that is not supported is an error, and its file is not changed.
 `drr` never guesses.
