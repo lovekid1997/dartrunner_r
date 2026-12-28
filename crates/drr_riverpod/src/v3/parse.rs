@@ -13,7 +13,6 @@ use dartr_ast::{
 };
 use dartr_element::{EId, ElementId, ExecutableElement, InterfaceElement, Tag, TypeId, TypeKind};
 use dartr_link::dump;
-use dartr_resolver::element_metadata::element_annotations;
 use dartr_syntax::TokenId;
 use dartr_typesystem::TypeExt;
 use drr_core::constants::{Constants, Value};
@@ -151,7 +150,7 @@ impl Parser<'_, '_> {
             .chain(data.type_aliases.iter().map(|e| e.raw()));
         let mut units: Vec<usize> = Vec::new();
         for element in elements {
-            let annotations = element_annotations(ctx, element, None);
+            let annotations = drr_core::element::annotations(ctx, element);
             let mut classes = annotations.iter().filter_map(|a| annotation_class(ctx, a));
             if !classes.any(|c| is_annotation(ctx, c, name)) {
                 continue;
@@ -222,7 +221,7 @@ impl Parser<'_, '_> {
     /// The index of the first `@Riverpod`.
     fn annotation_index(&self, element: ElementId) -> Option<usize> {
         let ctx = &self.constants.ctx();
-        let annotations = element_annotations(ctx, element, None);
+        let annotations = drr_core::element::annotations(ctx, element);
         annotations.iter().position(|a| {
             annotation_class(ctx, a).is_some_and(|c| is_annotation(ctx, c, "Riverpod"))
         })
@@ -376,7 +375,10 @@ impl Parser<'_, '_> {
         let mut is_persisted = false;
         let mut is_json = false;
         let sources = self.constants.annotation_sources(element);
-        for (i, a) in element_annotations(ctx, element, None).iter().enumerate() {
+        for (i, a) in drr_core::element::annotations(ctx, element)
+            .iter()
+            .enumerate()
+        {
             let class = annotation_class(ctx, a);
             if let Some(class) = class {
                 is_json |= is_annotation(ctx, class, "JsonPersist");

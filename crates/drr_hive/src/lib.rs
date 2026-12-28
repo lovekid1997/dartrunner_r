@@ -236,9 +236,7 @@ impl<'a> Adapter<'_, 'a> {
         let ctx = &self.ctx;
         let is_field = |c: EId<InterfaceElement>| is_named(ctx, c.raw(), HIVE, "HiveField");
         let annotations = metadata(ctx, element);
-        // The name of a constant of the class itself has no element here, but
-        // its value is known.
-        let may_be_field = |a: &AnnotationRef<'_>| annotation_class(ctx, a).is_none_or(is_field);
+        let may_be_field = |a: &AnnotationRef<'_>| annotation_class(ctx, a).is_some_and(is_field);
         if !annotations.iter().any(may_be_field) {
             return Ok(None);
         }

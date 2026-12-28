@@ -28,6 +28,8 @@ must stay the same.
 
 ## freezed
 
+- **`@Default` as a constant** (`static const d = Default(1);` and `@d int a`) is an
+  error: the original takes the code between `@Default(` and `)`, and fails.
 - **Unknown types come from the source text.** A type that is not generated
   yet is unknown to the analyzer, so freezed takes the last word before the
   parameter name. For a parameter without a type, that word can be something

@@ -2,7 +2,7 @@
 
 use anyhow::{Context, Result, bail};
 use dartr_ast::to_source::to_source;
-use dartr_ast::{Ast, NodeId};
+use dartr_ast::{Ast, NodeId, SimpleIdentifier};
 use dartr_element::{
     Ctx, DisplayOptions, EId, ElementId, FormalParameterElement, InterfaceElement, LibraryElement,
     MixinElement, Nullability, PropertyAccessorElement, Tag, TypeId, TypeKind,
@@ -29,6 +29,35 @@ pub fn is_named(ctx: &Ctx<'_>, e: ElementId, library: &str, name: &str) -> bool 
             .is_some_and(|l| dump::library_uri(ctx, l) == library)
 }
 
+/// The annotations of [element] with their elements. dartr looks for a name only
+/// in the library, but `@key` can also be a constant of the class around it.
+pub fn annotations<'a>(ctx: &Ctx<'a>, element: ElementId) -> Vec<AnnotationRef<'a>> {
+    let mut out = element_annotations(ctx, element, None);
+    if out.is_empty() {
+        return out;
+    }
+    let enclosing = |e: ElementId| ctx.element_data(e).and_then(|d| d.enclosing);
+    // The class of a member, or of a parameter of a member.
+    let class = std::iter::successors(enclosing(element), |&e| enclosing(e))
+        .find_map(|e| e.cast::<InterfaceElement>());
+    let Some(class) = class else {
+        return out;
+    };
+    for annotation in &mut out {
+        let node = &annotation.ast[annotation.node];
+        let name = annotation.ast.cast::<SimpleIdentifier>(node.name.raw());
+        let Some(name) = name.filter(|_| node.arguments.is_none()) else {
+            continue;
+        };
+        let name = annotation.ast.tokens.lexeme(annotation.ast[name].token);
+        let mut getters = ctx.interface(class).getters.iter().map(|e| e.raw());
+        if let Some(own) = getters.find(|&e| ctx.element_name(e) == Some(name)) {
+            annotation.element = Some(own);
+        }
+    }
+    out
+}
+
 /// `Element.metadata`. A field or accessor that only stands for another
 /// declaration has none; dartr gives it the metadata of that one.
 pub fn metadata<'a>(ctx: &Ctx<'a>, element: ElementId) -> Vec<AnnotationRef<'a>> {
@@ -40,7 +69,7 @@ pub fn metadata<'a>(ctx: &Ctx<'a>, element: ElementId) -> Vec<AnnotationRef<'a>>
     if synthetic {
         return Vec::new();
     }
-    element_annotations(ctx, element, None)
+    annotations(ctx, element)
 }
 
 /// The class that declares the value of an annotation: `Default` for
@@ -205,7 +234,7 @@ pub fn annotated_classes(
     };
     let mut out = Vec::new();
     for element in top_level_elements(ctx, library) {
-        let annotations = element_annotations(ctx, element, None);
+        let annotations = annotations(ctx, element);
         let mut classes = annotations.iter().filter_map(|a| annotation_class(ctx, a));
         if !classes.any(is_wanted) {
             continue;
@@ -239,7 +268,7 @@ pub fn has_unresolved_annotation(ctx: &Ctx<'_>, library: EId<LibraryElement>) ->
     let elements = std::iter::once(library.raw())
         .chain(data.getters.iter().map(|e| e.raw()))
         .chain(data.setters.iter().map(|e| e.raw()));
-    let is_unresolved = |e| (element_annotations(ctx, e, None).iter()).any(|a| a.element.is_none());
+    let is_unresolved = |e| (annotations(ctx, e).iter()).any(|a| a.element.is_none());
     if { elements }.any(is_unresolved) {
         return true;
     }
@@ -278,7 +307,7 @@ pub fn other_annotation_classes(
         .chain(data.setters.iter().map(|e| e.raw()))
         .filter(|&e| !dump::is_origin_variable(ctx, e));
     let mut elements: Vec<Option<ElementId>> = (std::iter::once(library.raw()).chain(accessors))
-        .flat_map(|e| element_annotations(ctx, e, None))
+        .flat_map(|e| annotations(ctx, e))
         .map(|a| a.element)
         .collect();
     elements.extend(directive_annotations(ctx, library));
@@ -305,7 +334,7 @@ pub fn check_annotations(
 ) -> Result<()> {
     let ctx = constants.ctx();
     for element in top_level_elements(&ctx, library) {
-        let annotations = element_annotations(&ctx, element, None);
+        let annotations = annotations(&ctx, element);
         for (i, annotation) in annotations.iter().enumerate() {
             let class = annotation_class(&ctx, annotation);
             let class = class.and_then(|c| ctx.element_name(c.raw()));

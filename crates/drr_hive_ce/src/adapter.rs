@@ -240,9 +240,7 @@ impl<'c, 'a> Adapter<'c, 'a> {
         is_wanted: &dyn Fn(EId<InterfaceElement>) -> bool,
     ) -> Result<Option<(Value, Source<'a>)>> {
         let ctx = &self.ctx;
-        // The name of a constant of the class itself has no element here, but
-        // its value is known.
-        let may_be = |a: &AnnotationRef<'_>| annotation_class(ctx, a).is_none_or(is_wanted);
+        let may_be = |a: &AnnotationRef<'_>| annotation_class(ctx, a).is_some_and(is_wanted);
         if !metadata(ctx, element).iter().any(may_be) {
             return Ok(None);
         }

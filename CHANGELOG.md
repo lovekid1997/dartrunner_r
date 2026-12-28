@@ -9,6 +9,10 @@ from `pubspec.lock`. Each release is a git tag.
 1.13.2**, also in one `.g.dart` file with json_serializable. For hive_ce, `drr` also
 writes the schema (`.g.yaml`) of `@GenerateAdapters` and `hive_registrar.g.dart`.
 
+Fixed, for all generators: an annotation that is a constant of the class itself,
+such as `@key` with `static const key = JsonKey(name: 'x')` in that class, was
+ignored, or taken from a constant of the library with the same name.
+
 ## 1.4.3
 
 Only the readme: what the program prints, and the differences from `build_runner`.

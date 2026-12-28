@@ -226,7 +226,7 @@ it. `drr` writes three kinds of files:
 - the schema next to the library with `@GenerateAdapters`, such as
   `hive_adapters.g.yaml`. It is also an input: `drr` keeps the numbers of all types
   and fields that are in it. Check it in.
-- `hive_registrar.g.dart`.
+- `hive_registrar.g.dart`, in `lib/` or next to the library with `@GenerateAdapters`.
 
 1.8.2, 1.9.0 and 1.9.1 are not supported: with some versions of the analyzer, they
 leave out fields. Older versions, and the schema migrator, are not ported.
@@ -256,10 +256,10 @@ images, SVG, Rive and Lottie.
 ## Shared .g.dart files
 
 json_serializable, retrofit_generator, riverpod_generator, envied_generator,
-hive_generator and hive_ce_generator can write to one `.g.dart` file, and `drr` runs them together. Of the options of
-`source_gen:combining_builder`, `ignore_for_file`, `preamble` and
-`include_part_name` are supported, and `build_extensions` (another folder for
-the output) is refused with an error.
+hive_generator and hive_ce_generator can write to one `.g.dart` file, and `drr` runs
+them together. Of the options of `source_gen:combining_builder`, `ignore_for_file`,
+`preamble` and `include_part_name` are supported, and `build_extensions` (another
+folder for the output) is refused with an error.
 
 A dependency, or the `build.yaml` of the package itself, can have another builder
 that writes to `.g.dart` files. Then

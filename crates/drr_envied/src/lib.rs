@@ -11,7 +11,6 @@ use std::path::Path;
 
 use anyhow::{Context, Result, anyhow, bail};
 use dartr_element::{EId, InterfaceElement, Tag};
-use dartr_resolver::element_metadata::element_annotations;
 use dartr_typesystem::TypeExt;
 use drr_core::constants::{Constants, Value, is_instance, peek, peek_string};
 use drr_core::element::annotated_classes;
@@ -382,7 +381,7 @@ fn generate_class(
 ) -> Result<Option<String>> {
     let ctx = &constants.ctx();
     let values = constants.annotations(class.raw())?;
-    let references = element_annotations(ctx, class.raw(), None);
+    let references = drr_core::element::annotations(ctx, class.raw());
     if references.len() != values.len() {
         bail!("cannot match the annotations with their values");
     }

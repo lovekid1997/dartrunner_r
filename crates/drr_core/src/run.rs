@@ -12,7 +12,6 @@ use dartr_ast::{Ast, Block, GenericTypeAlias, NamedType, NodeId};
 use dartr_driver::cache_store::Hash128;
 use dartr_element::Ctx;
 use dartr_link::dump;
-use dartr_resolver::element_metadata::element_annotations;
 use dartr_typesystem::TypeExt;
 use rayon::prelude::*;
 use regex::Regex;
@@ -764,7 +763,7 @@ impl Run<'_> {
         let own = format!("{}:", self.package.name);
         let has_own = self.foreign.iter().any(|f| f.starts_with(&own));
         for element in top_level_elements(ctx, library.element) {
-            for annotation in element_annotations(ctx, element, None) {
+            for annotation in crate::element::annotations(ctx, element) {
                 let uri = annotation_class(ctx, &annotation)
                     .and_then(|c| ctx.element_data(c.raw())?.library)
                     .map(|l| dump::library_uri(ctx, l));

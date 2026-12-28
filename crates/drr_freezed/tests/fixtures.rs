@@ -87,6 +87,11 @@ fn code_that_freezed_3_refuses() {
             "class C with _$C { C._(); factory C(int b) = _C; int a = 1; }",
             "mutable properties",
         ),
+        // The original takes the code between `@Default(` and `)`, and fails.
+        (
+            "class C with _$C { factory C({@d int b}) = _C; static const d = Default(1); }",
+            "unsupported form of @Default",
+        ),
         (
             "class C with _$C { factory C({int b}) = _C; }",
             "neither required nor marked with @Default",

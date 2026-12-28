@@ -14,6 +14,8 @@ import 'dart:io' as _i497;
 
 import 'package:get_it/get_it.dart' as _i174;
 import 'package:injectable/injectable.dart' as _i526;
+import 'package:injectable_2_6_fixtures/class_constants/class_constants.dart'
+    as _i356;
 import 'package:injectable_2_6_fixtures/micro_package.module.dart' as _i686;
 import 'package:injectable_2_6_fixtures/small/small.dart' as _i422;
 import 'package:injectable_2_6_fixtures/src/api.dart' as _i117;
@@ -44,6 +46,7 @@ extension GetItInjectableX on _i174.GetIt {
       environmentFilter,
     );
     await _i686.Injectable26FixturesPackageModule().init(gh);
+    final names = _$Names();
     final registerModule = _$RegisterModule(this);
     final simpleModule = _$SimpleModule();
     final fieldModule = _$FieldModule();
@@ -53,6 +56,8 @@ extension GetItInjectableX on _i174.GetIt {
       signalsReady: true,
     );
     gh.factory<_i422.Small>(() => _i422.Small());
+    gh.factory<_i526.Named>(() => names.first);
+    gh.factory<_i526.LazySingleton>(() => names.lazy);
     await gh.factoryAsync<_i497.Directory>(
       () => registerModule.folder,
       preResolve: true,
@@ -76,6 +81,7 @@ extension GetItInjectableX on _i174.GetIt {
       () => _i251.StartedSelf().start(),
       preResolve: true,
     );
+    gh.lazySingleton<_i356.Service>(() => names.service());
     gh.lazySingleton<_i251.Closed>(
       () => _i251.Closed(),
       dispose: _i251.Closers.close,
@@ -117,6 +123,10 @@ extension GetItInjectableX on _i174.GetIt {
     );
     gh.factory<_i251.Factories>(() =>
         _i251.Factories.from(gh<_i251.Service>(instanceName: 'ProdService')));
+    gh.factory<String>(
+      () => names.a,
+      instanceName: 'first',
+    );
     gh.factoryParam<String, int?, dynamic>(
       (
         id,
@@ -187,6 +197,8 @@ extension GetItInjectableX on _i174.GetIt {
         _test,
       },
     );
+    gh.factory<_i356.User>(
+        () => _i356.User.create(gh<String>(instanceName: 'first')));
     gh.factory<_i251.FileUser>(() => _i251.FileUser(
           gh<_i497.File>(),
           gh<_i497.HttpClient>(),
@@ -230,6 +242,8 @@ extension GetItInjectableX on _i174.GetIt {
     );
   }
 }
+
+class _$Names extends _i356.Names {}
 
 class _$RegisterModule extends _i587.RegisterModule {
   _$RegisterModule(this._getIt);

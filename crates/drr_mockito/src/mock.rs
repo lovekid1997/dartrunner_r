@@ -11,7 +11,7 @@ use dartr_element::{
     LibraryElement, Nullability, Tag, TypeId, TypeKind, TypeParameterElement,
 };
 use dartr_link::dump;
-use dartr_resolver::element_metadata::{element_annotations, flags};
+use dartr_resolver::element_metadata::flags;
 use dartr_typesystem::inheritance_manager3::{InheritanceManager3, Name};
 use dartr_typesystem::type_algebra::MapSubstitution;
 use dartr_typesystem::type_ext as kind;
@@ -296,7 +296,7 @@ where
             None => ctx.type_arguments(type_to_mock),
         };
 
-        let annotations = element_annotations(&ctx, class.raw(), None);
+        let annotations = drr_core::element::annotations(&ctx, class.raw());
         let is_immutable = annotations
             .iter()
             // Not for `@Immutable()`.

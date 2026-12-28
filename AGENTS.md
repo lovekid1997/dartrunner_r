@@ -1,9 +1,10 @@
 # dartrunner_r: instructions for AI agents
 
 `dartrunner_r` generates the `.freezed.dart`, `.g.dart`, `.mocks.dart`,
-`.config.dart`, `.module.dart` and `.gen.dart` files of a Dart or Flutter project. It replaces
-`dart run build_runner build` for the generators below and writes the same files, in seconds. It is a native program: nobody needs
-Rust to use it.
+`.config.dart`, `.module.dart` and `.gen.dart` files of a Dart or Flutter project, and
+the schema (`.g.yaml`) of hive_ce. It replaces `dart run build_runner build` for the
+generators below and writes the same files, in seconds. It is a native program:
+nobody needs Rust to use it.
 
 Part 1 is for work in a project that uses the package. Part 2 is for work on
 this repository.
@@ -143,6 +144,9 @@ file that cannot be read, or is not UTF-8, stops the run.
   same. A new file gets new random keys, so it is normal that it differs.
 - injectable: the order of services that the original does not sort follows the
   present `.config.dart` file. After you delete that file, the order can change.
+- hive_ce: `.g.yaml` next to `@GenerateAdapters` is an input too. It holds the numbers
+  of the saved types and fields. Never delete it, and commit it: with other numbers,
+  an app cannot read its old data.
 - flutter_gen: an older version is only a warning, and its files stay as they are.
   Then run `fluttergen` or `build_runner` for them. After you add or remove an
   asset, run `build`.
@@ -160,7 +164,7 @@ package:
 - Generate `.freezed.dart`, `.g.dart`, `.mocks.dart` and `.config.dart` files with
   `dart run dartrunner_r build`, not with `build_runner`. Run it after a change to
   code with `@freezed`, `@JsonSerializable`, `@RestApi`, `@riverpod`,
-  `@GenerateMocks`, `@injectable` or `@Envied`.
+  `@GenerateMocks`, `@injectable`, `@HiveType`, `@GenerateAdapters` or `@Envied`.
 - `dart run dartrunner_r check` compares and writes nothing.
 - Never edit generated files. Never pass `--delete-conflicting-outputs`.
 ```
