@@ -474,6 +474,7 @@ dependencies = [
  "drr_envied",
  "drr_flutter_gen",
  "drr_freezed",
+ "drr_go_router",
  "drr_hive",
  "drr_hive_ce",
  "drr_injectable",
@@ -556,6 +557,23 @@ dependencies = [
  "drr_testing",
  "regex",
  "serde_yaml_ng",
+]
+
+[[package]]
+name = "drr_go_router"
+version = "1.7.0"
+dependencies = [
+ "anyhow",
+ "dartr_ast",
+ "dartr_ast_builder",
+ "dartr_element",
+ "dartr_link",
+ "dartr_project",
+ "dartr_typesystem",
+ "drr_core",
+ "drr_json",
+ "drr_riverpod",
+ "drr_testing",
 ]
 
 [[package]]

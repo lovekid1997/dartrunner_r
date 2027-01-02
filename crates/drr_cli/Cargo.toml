@@ -15,6 +15,7 @@ drr_core.workspace = true
 drr_envied.workspace = true
 drr_flutter_gen.workspace = true
 drr_freezed.workspace = true
+drr_go_router.workspace = true
 drr_hive.workspace = true
 drr_hive_ce.workspace = true
 drr_json.workspace = true

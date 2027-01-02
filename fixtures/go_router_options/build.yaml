@@ -1,0 +1,7 @@
+targets:
+  $default:
+    builders:
+      go_router_builder:
+        generate_for: [lib/a*.dart]
+        options:
+          duplicate_route_paths: ignore

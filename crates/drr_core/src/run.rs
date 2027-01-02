@@ -738,6 +738,15 @@ impl Run<'_> {
                             // looks for three annotations.
                             let own = match id {
                                 "envied" => Some(&["Envied"][..]),
+                                "go_router" => Some(
+                                    &[
+                                        "TypedGoRoute",
+                                        "TypedRelativeGoRoute",
+                                        "TypedShellRoute",
+                                        "TypedStatefulShellBranch",
+                                        "TypedStatefulShellRoute",
+                                    ][..],
+                                ),
                                 "hive_generator" | "hive_type_adapter_generator" => {
                                     Some(&["HiveType"][..])
                                 }
@@ -807,7 +816,8 @@ impl Run<'_> {
                     .and_then(|u| u.split('/').next());
                 // A file that is not in `lib/` has no `package:` URI.
                 let package = package.unwrap_or(&self.package.name);
-                let is_known = NO_SHARED_PART.contains(&package);
+                let is_known = NO_SHARED_PART.contains(&package)
+                    || package == "go_router" && self.package.foreign_go_router().is_none();
                 if !is_known && (has_own || package != self.package.name) {
                     bail!(
                         "the annotation of `{}` is from package:{package}, and these builders \
@@ -1029,6 +1039,9 @@ fn is_section(package: &Package, name: &str) -> bool {
         let mut generators = ["hive_generator", "hive_ce_generator"].into_iter();
         return generators.any(|g| package.locked_version(g).is_some());
     }
+    if name == "GoRouterGenerator" {
+        return package.foreign_go_router().is_none();
+    }
     SECTIONS.contains(&name)
 }
 
@@ -1036,6 +1049,7 @@ fn is_section(package: &Package, name: &str) -> bool {
 fn old_sections(text: &str, id: &str) -> Option<String> {
     let names: &[&str] = match id {
         "envied" => &["EnviedGenerator"],
+        "go_router" => &["GoRouterGenerator"],
         "hive_generator" | "hive_type_adapter_generator" => &["TypeAdapterGenerator"],
         "hive_adapters_generator" => &["AdaptersGenerator"],
         "json_serializable" => &["JsonSerializableGenerator", "JsonLiteralGenerator"],
