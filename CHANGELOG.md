@@ -3,6 +3,15 @@
 One program supports several versions of a generator: it reads the version
 from `pubspec.lock`. Each release is a git tag.
 
+## 1.7.0
+
+**auto_route_generator 9.0.0 to 10.7.0** (not 10.2.0, which does not compile): the `.gr.dart` files of
+`@RoutePage` and `@AutoRouterConfig`. For an older version, `drr` prints a warning, leaves
+these files as they are, and runs the other generators as before.
+
+Fixed: with auto_route_generator in the package, an import in a config file of injectable
+could come from a library that only the present `.gr.dart` file imports.
+
 ## 1.6.1
 
 Only the readme: which generators support primary constructors. The program is the one

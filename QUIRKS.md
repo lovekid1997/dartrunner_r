@@ -235,6 +235,25 @@ for with an internal error.
   environment and needs something that is not registered for it. `drr` reports an
   error.
 
+## auto_route_generator
+
+- **Only the name `RoutePage` counts**: a file whose pages all have `@routePage`, or the
+  annotation with a prefix such as `@r.RoutePage()`, has no route.
+- **The word `const` disappears inside a default value**, also from a text. Since 10.0.0, a value with `[]` or `{}` in
+  it becomes `const []` or `const {}`, also `const User('a', [])`.
+- **A default value gets the prefix of the type of its parameter**, so a constant of
+  another class is written as if it were in the library of the type.
+- **A function in a type argument is `void`**: `List<void Function()>`
+  becomes `List<void>`.
+- **Before 10.3.0, the first `_` of a parameter disappears wherever it is**: `snake_case`
+  becomes `snakecase`.
+- **Since 10.7.0, `package:flutter/material.dart` is the last choice** for an import, so
+  a type can come from a library in `package:flutter/src`.
+- **Two routes with one name are one route**, that of the last class. For two classes with
+  one name, this is the order of the file system. `drr` keeps the choice of the present
+  file.
+- `generateForDir` is the start of a path: `lib/a` also has the files of `lib/ab`.
+
 # Known differences
 
 `drr` reports an error in these cases, where freezed may continue:
