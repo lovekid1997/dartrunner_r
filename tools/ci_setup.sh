@@ -45,6 +45,10 @@ get_packages() {
     exit 1
   }
 }
+# go_router_builder asks for a version of Flutter.
+FLUTTER_ROOT=$PWD/fixtures/flutter_sdk_stub
+[ $system = windows ] && FLUTTER_ROOT=$(cygpath -m "$FLUTTER_ROOT")
+export FLUTTER_ROOT
 export -f get_packages
 export sdks
 # xargs fails when one of them fails.
