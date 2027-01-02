@@ -17,7 +17,9 @@ targets:
       # hive_ce_generator:hive_registrar_intermediate_generator,
       # hive_ce_generator:hive_registrar_generator,
       # mockito:mockBuilder, injectable_generator:injectable_builder,
-      # injectable_generator:injectable_config_builder, flutter_gen_runner
+      # injectable_generator:injectable_config_builder, flutter_gen_runner,
+      # auto_route_generator:auto_route_generator,
+      # auto_route_generator:auto_router_generator
 
       # Writes the .g.dart files. Always needed here:
       source_gen:combining_builder: {enabled: false}

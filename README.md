@@ -45,7 +45,7 @@ select the output. `build.yaml` is used as before
 ## What it prints
 
 ```
-drr 1.6.0 · my_app
+drr 1.7.0 · my_app
 freezed 4.0.3 · json_serializable 6.15.2
 
   ✓ Read       168 files        21 ms
@@ -105,6 +105,7 @@ breaks with an old dart_style.
 | [riverpod_generator](https://pub.dev/packages/riverpod_generator) | 2.3.0 to 4.0.10 |
 | [mockito](https://pub.dev/packages/mockito) | 5.3.2 to 5.9.1 |
 | [injectable_generator](https://pub.dev/packages/injectable_generator) | 2.2.0 to 3.1.4 |
+| [auto_route_generator](https://pub.dev/packages/auto_route_generator) | 9.0.0 to 10.7.0 |
 | [envied_generator](https://pub.dev/packages/envied_generator) | 0.3.0+1 to 1.3.11 |
 | [hive_generator](https://pub.dev/packages/hive_generator) | 2.0.0 and 2.0.1 |
 | [hive_ce_generator](https://pub.dev/packages/hive_ce_generator) | 1.8.0 to 1.13.2 |
@@ -118,7 +119,7 @@ A few versions in these ranges are missing: see the
 
 **Primary constructors** (Dart 3.13, `class User(final String name);`) are supported
 with freezed 4, json_serializable, riverpod_generator, retrofit_generator, mockito,
-injectable_generator, hive_ce_generator and envied_generator. They need a recent
+injectable_generator, auto_route_generator, hive_ce_generator and envied_generator. They need a recent
 version of the generator: see the [exact versions](docs/SUPPORT.md#dart-and-flutter).
 
 If `drr` does not support your code or a version, it reports an error and leaves the
@@ -126,7 +127,7 @@ file as it is. It never guesses.
 
 ## Together with other builders
 
-Do you also use auto_route_generator, drift_dev or another builder? Keep
+Do you also use built_value_generator, drift_dev or another builder? Keep
 `build_runner` for it, with a configuration of its own, so that **each file has only
 one writer**. Leave `build.yaml` as it is, and add `build.others.yaml`:
 

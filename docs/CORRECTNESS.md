@@ -147,7 +147,7 @@ The config file of injectable depends on the services of all libraries. `drr`
 saves one result for each library, with the rules above: its services, and for
 each type the element and not the import. The config file itself is made anew in
 each run, from these results.
-The registrar of hive_ce is made in the same way.
+The registrar of hive_ce and the routers of auto_route are made in the same way.
 
 An import is the first library in the order of the whole program that exports
 the element. A slice does not have that order, so it comes from the directives

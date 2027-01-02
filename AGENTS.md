@@ -1,7 +1,7 @@
 # dartrunner_r: instructions for AI agents
 
 `dartrunner_r` generates the `.freezed.dart`, `.g.dart`, `.mocks.dart`,
-`.config.dart`, `.module.dart` and `.gen.dart` files of a Dart or Flutter project, and
+`.config.dart`, `.module.dart`, `.gr.dart` and `.gen.dart` files of a Dart or Flutter project, and
 the schema (`.g.yaml`) of hive_ce. It replaces `dart run build_runner build` for the
 generators below and writes the same files, in seconds. It is a native program:
 nobody needs Rust to use it.
@@ -48,6 +48,7 @@ Check all of these before you add it or replace `build_runner`:
    | riverpod_generator | 2.3.0 to 4.0.10, not 2.6.0, 4.0.1 and 4.0.6 |
    | mockito | 5.3.2 to 5.9.1 |
    | injectable_generator | 2.2.0 to 3.1.4 |
+   | auto_route_generator | 9.0.0 to 10.7.0, not 10.2.0 |
    | hive_generator | 2.0.0 and 2.0.1 |
    | hive_ce_generator | 1.8.0 to 1.13.2, not 1.8.2, 1.9.0 and 1.9.1 |
    | flutter_gen_runner | 5.11.0 to 5.15.1 |
@@ -55,7 +56,7 @@ Check all of these before you add it or replace `build_runner`:
    A few versions in these ranges are not supported. The program then stops and
    prints the full list. Primary constructors (`class User(final String name);`)
    need a generator that runs with analyzer 13 or later, such as freezed 4.
-4. **Other generators:** auto_route_generator, built_value_generator, drift_dev,
+4. **Other generators:** built_value_generator, drift_dev,
    go_router_builder and all others still need `build_runner`. Keep it for them.
    Run it with a configuration in which the generators above are off, see
    [docs/OTHER_BUILDERS.md](https://github.com/lovekid1997/dartrunner_r/blob/main/docs/OTHER_BUILDERS.md).
@@ -147,8 +148,8 @@ file that cannot be read, or is not UTF-8, stops the run.
 - hive_ce: `.g.yaml` next to `@GenerateAdapters` is an input too. It holds the numbers
   of the saved types and fields. Never delete it, and commit it: with other numbers,
   an app cannot read its old data.
-- flutter_gen: an older version is only a warning, and its files stay as they are.
-  Then run `fluttergen` or `build_runner` for them. After you add or remove an
+- flutter_gen and auto_route: an older version is only a warning, and its files stay as
+  they are. Then run `fluttergen` or `build_runner` for them. After you add or remove an
   asset, run `build`.
 - If a result looks wrong, run with `--no-cache` and compare. The cache is
   outside of the project: `~/Library/Caches/drr` on macOS, `~/.cache/drr` on
@@ -161,10 +162,11 @@ package:
 
 ```md
 ## Code generation
-- Generate `.freezed.dart`, `.g.dart`, `.mocks.dart` and `.config.dart` files with
+- Generate `.freezed.dart`, `.g.dart`, `.mocks.dart`, `.config.dart` and `.gr.dart` files with
   `dart run dartrunner_r build`, not with `build_runner`. Run it after a change to
   code with `@freezed`, `@JsonSerializable`, `@RestApi`, `@riverpod`,
-  `@GenerateMocks`, `@injectable`, `@HiveType`, `@GenerateAdapters` or `@Envied`.
+  `@GenerateMocks`, `@injectable`, `@RoutePage`, `@HiveType`, `@GenerateAdapters` or
+  `@Envied`.
 - `dart run dartrunner_r check` compares and writes nothing.
 - Never edit generated files. Never pass `--delete-conflicting-outputs`.
 ```

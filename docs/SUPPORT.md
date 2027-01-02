@@ -6,7 +6,9 @@ else is not supported, even if it seems to work.
 
 ## Generators
 
-`drr` reads `pubspec.lock` and stops if a version is not in this table.
+`drr` reads `pubspec.lock` and stops if a version is not in this table. For
+`auto_route_generator` and `flutter_gen_runner`, it only prints a warning, and runs the
+others.
 
 | Package | Supported |
 |---|---|
@@ -17,12 +19,14 @@ else is not supported, even if it seems to work.
 | `riverpod_generator` | 2.3.0, 2.3.1, 2.3.2, 2.3.3, 2.3.5, 2.3.6, 2.3.7, 2.3.8, 2.3.9, 2.3.10, 2.3.11, 2.4.0, 2.4.2, 2.4.3, 2.4.4, 2.6.1, 2.6.2, 2.6.3, 2.6.4, 2.6.5, 3.0.0, 3.0.1, 3.0.2, 3.0.3, 4.0.0+1, 4.0.2, 4.0.3, 4.0.4, 4.0.7, 4.0.8, 4.0.9, 4.0.10 |
 | `mockito` | 5.3.2, 5.4.0, 5.4.1, 5.4.2, 5.4.3, 5.4.4, 5.4.5, 5.4.6, 5.5.0, 5.5.1, 5.6.1, 5.6.3, 5.6.4, 5.6.5, 5.7.0, 5.8.0, 5.8.1, 5.9.0, 5.9.1 |
 | `injectable_generator` | 2.2.0, 2.3.0, 2.4.0, 2.4.1, 2.4.2, 2.5.0, 2.5.1, 2.6.0, 2.6.1, 2.6.2, 2.7.0, 2.8.0, 2.8.1, 2.9.0, 2.9.1, 2.10.0, 2.11.0, 2.11.1, 2.12.0, 2.12.1, 3.0.0, 3.0.1, 3.0.2, 3.1.0, 3.1.1, 3.1.2, 3.1.3, 3.1.4 |
+| `auto_route_generator` | 9.0.0, 9.3.0, 9.3.1, 10.0.0, 10.0.1, 10.1.0, 10.2.1, 10.2.2, 10.2.3, 10.2.4, 10.2.5, 10.2.6, 10.3.0, 10.3.1, 10.4.0, 10.5.0, 10.6.0, 10.7.0 |
 | `hive_generator` | 2.0.0, 2.0.1 |
 | `hive_ce_generator` | 1.8.0, 1.8.1, 1.9.2, 1.9.3, 1.9.5, 1.10.0, 1.10.1, 1.11.0, 1.11.1, 1.11.2, 1.11.3, 1.12.0, 1.12.1, 1.12.2, 1.13.0, 1.13.1, 1.13.2 |
 | `flutter_gen_runner` | 5.11.0, 5.12.0, 5.13.0, 5.13.0+1, 5.14.0, 5.14.1, 5.15.0, 5.15.1 |
 
 riverpod_generator 2.6.0, 4.0.1 and 4.0.6 are not supported. 4.0.6 cannot be
 installed: its dependencies exclude each other.
+auto_route_generator 10.2.0 is not supported: it does not compile.
 `envied_generator` 0.3.0 never writes a `.g.dart` file and is not supported.
 
 ### Dart versions of the tests
@@ -59,6 +63,11 @@ installed: its dependencies exclude each other.
 | injectable_generator | 3.1.0 to 3.1.4 | 3.13, the last also 3.14 |
 | retrofit_generator | 10.2.10, 10.2.11 and 10.3.4 | 3.13 and 3.14 |
 | envied_generator, flutter_gen_runner | 1.3.11 and 5.15.1 | also 3.13 and 3.14 |
+| auto_route_generator | 9.0.0 | 3.5 |
+| auto_route_generator | 9.3.0 to 10.1.0 | 3.7 |
+| auto_route_generator | 10.2.1 to 10.2.6 | 3.8 |
+| auto_route_generator | 10.3.0 to 10.5.0 | 3.10 |
+| auto_route_generator | 10.6.0 and 10.7.0 | 3.13, the last also 3.14 |
 | hive_generator | 2.0.0 | 2.18 |
 | hive_generator | 2.0.1 | 2.18 and 3.5 |
 | hive_ce_generator | 1.8.0 and 1.8.1 | 3.5 |
@@ -199,6 +208,27 @@ original also uses random numbers from 24 services on.
 From 3.1.4 also refused: eager singletons that need each other. The original does
 not end then.
 
+### auto_route_generator
+
+`.gr.dart` files for `@RoutePage` and `@AutoRouterConfig` with all of their arguments,
+path and query parameters, `@urlFragment`, and a router with a `part` directive.
+Compared with the original also on the example of auto_route, with Flutter 3.24, 3.29,
+3.38 and 3.47.
+
+Refused with an error:
+
+- What the original also refuses, such as a page without an unnamed constructor.
+- Generated code that does not parse: a generic page without a `name`, a default value
+  that is a text with `const` in it, and with `argsEquality`, a page whose parameters
+  are all functions.
+- `build_extensions` in `build.yaml`.
+
+An error in one page is an error of each router that needs it. The original writes the
+router without that page.
+
+`enable_cached_builds` has no effect: `drr` always writes the current result.
+`lean_builder`, the other way to run this generator, is not read.
+
 ### hive_generator
 
 All of `@HiveType` and `@HiveField`: classes, enums, inheritance, accessors,
@@ -333,6 +363,7 @@ these versions on Dart 3.13, the newest also on 3.14:
 | retrofit_generator | 10.2.6 to 10.2.11, 10.3.2 to 10.3.4 |
 | mockito | 5.6.5 to 5.9.1 |
 | injectable_generator | 3.1.0 to 3.1.4 |
+| auto_route_generator | 10.6.0 and 10.7.0 |
 | hive_ce_generator | 1.11.3 to 1.13.2 |
 | envied_generator | 1.3.5 to 1.3.11 |
 
