@@ -116,11 +116,13 @@ A few versions in these ranges are missing: see the
 - ✅ macOS on Apple silicon, Windows x64, Linux x64 and arm64 (glibc 2.30 or later)
 - ❌ Intel Macs, Windows on arm64, Alpine
 
-**Primary constructors** (Dart 3.13, `class User(final String name);`) work with all
-generators that know them.
+**Primary constructors** (Dart 3.13, `class User(final String name);`) are supported
+with freezed 4, json_serializable, riverpod_generator, retrofit_generator, mockito,
+injectable_generator, hive_ce_generator and envied_generator. They need a recent
+version of the generator: see the [exact versions](https://github.com/lovekid1997/dartrunner_r/blob/main/docs/SUPPORT.md#dart-and-flutter).
 
-Code or a version that is not supported is an error, and its file is not changed.
-`drr` never guesses.
+If `drr` does not support your code or a version, it reports an error and leaves the
+file as it is. It never guesses.
 
 ## Together with other builders
 
