@@ -3,6 +3,13 @@
 One program supports several versions of a generator: it reads the version
 from `pubspec.lock`. Each release is a git tag.
 
+## 1.8.0
+
+**go_router_builder 4.0.0 to 4.5.5**: the routes of `@TypedGoRoute`, `@TypedRelativeGoRoute`,
+`@TypedShellRoute` and `@TypedStatefulShellRoute`, also in a `.g.dart` file that
+json_serializable or riverpod_generator writes to. With another version, `drr` refuses only
+the files that have these annotations, as before.
+
 ## 1.7.0
 
 **auto_route_generator 9.0.0 to 10.7.0** (not 10.2.0, which does not compile): the `.gr.dart` files of
