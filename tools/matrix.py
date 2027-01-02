@@ -32,6 +32,7 @@ import signal
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 PACKAGES = {
@@ -202,7 +203,7 @@ def main():
     sdks = json.loads((ROOT / "local/sdks.json").read_text())
     entries = arguments.entries or ROOT / f"fixtures/{arguments.generator}.json"
     entries = json.loads(pathlib.Path(entries).read_text())
-    results, folders = [], {}
+    results, folders, jobs = [], {}, []
     for entry in entries:
         for version in entry["versions"]:
             for dart in entry["dart"]:
@@ -222,19 +223,31 @@ def main():
                 spec = pubspec(fixture, generator, version, dart, entry.get("pins", {}),
                                entry.get("language"))
                 sdk = pathlib.Path(sdks[dart]).expanduser()
-                error = original(
-                    folder, fixture, spec, sdk / "bin/dart", entry.get("exclude", ())
-                )
-                print(f"{name}: {error or 'original ready'}", file=sys.stderr, flush=True)
-                if error:
-                    results.append((name, "ERROR", error))
-                else:
-                    folders[name] = (folder, sdk, entry.get("line_breaks", {}).get(dart, []))
+                make = (folder, fixture, spec, sdk / "bin/dart", entry.get("exclude", ()))
+                jobs.append((name, make, (folder, sdk, entry.get("line_breaks", {}).get(dart, []))))
+
+    def prepare(job):
+        name, make, _ = job
+        error = original(*make)
+        print(f"{name}: {error or 'original ready'}", file=sys.stderr, flush=True)
+        return error
+
+    # As many as there are slots for build_runner.
+    with ThreadPoolExecutor(len(LOCKS)) as pool:
+        for (name, _, ready), error in zip(jobs, pool.map(prepare, jobs)):
+            if error:
+                results.append((name, "ERROR", error))
+            else:
+                folders[name] = ready
     if not arguments.originals and folders:
         build = ["cargo", "build", "--release", "-q", "-p", crate, "--example", "check"]
-        subprocess.run(build, cwd=ROOT, check=True)
         target = pathlib.Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target"))
-        program = target / "release/examples/check"
+        # The example has the same name in all crates: another matrix.py would replace it.
+        program = ROOT / "local/matrix" / arguments.generator / f"check-{os.getpid()}"
+        with open(ROOT / "local/matrix.lock", "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            subprocess.run(build, cwd=ROOT, check=True)
+            shutil.copy(target / "release/examples/check", program)
         for name, (folder, sdk, line_breaks) in folders.items():
             check = subprocess.run(
                 [program, extension, folder, *line_breaks], capture_output=True, text=True,
@@ -243,6 +256,7 @@ def main():
             is_same = check.returncode == 0
             detail = "" if is_same else (check.stdout + check.stderr)
             results.append((name, "same" if is_same else "DIFFERENT", detail))
+        program.unlink()
     for name, verdict, detail in results:
         lines = detail.strip().splitlines()
         print(f"{verdict:9} {name}", *lines[:40], sep="\n    ")
