@@ -648,6 +648,47 @@ fn an_old_auto_route_is_a_warning() {
     assert!(package.join("lib/a.g.dart").exists());
 }
 
+/// With another version of go_router_builder, only the files that have its
+/// annotations are refused, as those of other builders are.
+#[test]
+fn another_go_router_is_a_foreign_builder() {
+    let package = copy("go_router_old");
+    empty_copy("go_router_primary", &package);
+    drr_testing::lock_version(&package, "go_router_builder", "3.3.1");
+    let write = |name: &str, code: &str| {
+        let text = format!(
+            "import 'package:go_router/go_router.dart';\n\
+             import 'package:json_annotation/json_annotation.dart';\npart '{name}.g.dart';\n\
+             @JsonSerializable() class J {{ int a = 1; }}\n{code}\n"
+        );
+        fs::write(package.join(format!("lib/{name}.dart")), text).unwrap();
+    };
+    write("json", "");
+    let route = "@TypedGoRoute<R>(path: '/') class R extends GoRouteData with $R {}";
+    write("route", route);
+    write("present", "");
+    let section = "// GENERATED\n// ****\n// GoRouterGenerator\n// ****\nmixin $R {}\n";
+    fs::write(package.join("lib/present.g.dart"), section).unwrap();
+    let result = drr(&["build"], &package);
+    let errors = String::from_utf8_lossy(&result.stderr);
+    assert!(package.join("lib/json.g.dart").exists(), "{errors}");
+    assert!(!package.join("lib/route.g.dart").exists());
+    assert!(
+        errors.contains("from package:go_router, and these builders are not ported"),
+        "{errors}"
+    );
+    assert!(errors.contains("has a part of GoRouterGen"), "{errors}");
+
+    drr_testing::lock_version(&package, "go_router_builder", "4.5.5");
+    fs::remove_file(package.join("lib/present.g.dart")).unwrap();
+    let result = drr(&["build"], &package);
+    let errors = String::from_utf8_lossy(&result.stderr);
+    assert!(result.status.success(), "{errors}");
+    let file = fs::read_to_string(package.join("lib/route.g.dart")).unwrap();
+    let place = |name: &str| file.find(name).unwrap();
+    assert!(place("// GoRouterGenerator") < place("// JsonSerializableGenerator"));
+}
+
 /// hive_generator and hive_ce_generator write sections with the same name. A
 /// package without both can have files of a fork.
 #[test]

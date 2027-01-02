@@ -46,6 +46,7 @@ PACKAGES = {
     "hive": ("hive_generator", "drr_hive", ".g.dart"),
     "hive_ce": ("hive_ce_generator", "drr_hive_ce", ".g.dart,.g.yaml"),
     "auto_route": ("auto_route_generator", "drr_auto_route", ".gr.dart"),
+    "go_router": ("go_router_builder", "drr_go_router", ".g.dart"),
     "injectable": ("injectable_generator", "drr_injectable", ".config.dart,.module.dart"),
 }
 # What the Flutter SDK with this Dart version pins.
@@ -55,7 +56,12 @@ FLUTTER_PINS = {
 }
 LOCKS = ("build_runner.lock", "build_runner_2.lock")
 GENERATED = (".g.dart", ".freezed.dart", ".mocks.dart", ".config.dart", ".module.dart", ".gr.dart", ".gen.dart", ".g.yaml")
-ENVIRONMENT = {**os.environ, "DRR_FIXTURE_VAR": "from the system"}
+# go_router_builder asks for a version of Flutter, and for nothing else of it.
+ENVIRONMENT = {
+    "FLUTTER_ROOT": str(ROOT / "fixtures/flutter_sdk_stub"),
+    **os.environ,
+    "DRR_FIXTURE_VAR": "from the system",
+}
 
 
 def pubspec(fixture, generator, version, dart, pins, language=None):

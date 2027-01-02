@@ -1,0 +1,11 @@
+[
+  {"versions": ["4.0.0", "4.0.1"], "dart": ["3.7"], "fixture": "go_router_4", "exclude": ["lib/coders.dart", "lib/json.dart"]},
+  {"versions": ["4.1.0", "4.1.1"], "dart": ["3.7"], "fixture": "go_router_4", "exclude": ["lib/coders.dart"]},
+  {"versions": ["4.1.2", "4.1.3", "4.2.0", "4.2.1"], "dart": ["3.10"], "fixture": "go_router_4", "exclude": ["lib/coders.dart"], "pins": {"source_helper": "<1.4.0"}},
+  {"versions": ["4.3.0", "4.3.1", "4.4.0", "4.4.1", "4.5.0"], "dart": ["3.10"], "fixture": "go_router_4", "pins": {"source_helper": "<1.4.0"}},
+  {"versions": ["4.5.2", "4.5.3", "4.5.4", "4.5.5"], "dart": ["3.13"], "fixture": "go_router_4"},
+  {"versions": ["4.5.5"], "dart": ["3.14"], "fixture": "go_router_4"},
+  {"versions": ["4.5.0"], "dart": ["3.10"], "fixture": "go_router_options", "pins": {"source_helper": "<1.4.0"}},
+  {"versions": ["4.5.5"], "dart": ["3.13"], "fixture": "go_router_options"},
+  {"versions": ["4.5.2", "4.5.3", "4.5.4", "4.5.5"], "dart": ["3.13"], "fixture": "go_router_primary"}
+]

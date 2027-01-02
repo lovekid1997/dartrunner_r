@@ -32,11 +32,19 @@ const SOURCE_FOLDERS: &[&str] = &[
 /// The packages with a ported builder of shared parts.
 const PORTED_SHARED: &[&str] = &[
     "envied_generator",
+    "go_router_builder",
     "hive_ce_generator",
     "hive_generator",
     "json_serializable",
     "retrofit_generator",
     "riverpod_generator",
+];
+
+/// The ported versions of go_router_builder. Another one does not stop the run: it
+/// counts as a builder that is not ported.
+pub const GO_ROUTER_VERSIONS: &[&str] = &[
+    "4.0.0", "4.0.1", "4.1.0", "4.1.1", "4.1.2", "4.1.3", "4.2.0", "4.2.1", "4.3.0", "4.3.1",
+    "4.4.0", "4.4.1", "4.5.0", "4.5.2", "4.5.3", "4.5.4", "4.5.5",
 ];
 
 pub struct Package {
@@ -682,12 +690,21 @@ impl Package {
         Ok(self.build_files.get_or_init(|| out))
     }
 
+    /// The locked version of go_router_builder, when it is not one of
+    /// [GO_ROUTER_VERSIONS].
+    pub fn foreign_go_router(&self) -> Option<&str> {
+        let version = self.locked_version("go_router_builder");
+        version.filter(|v| !GO_ROUTER_VERSIONS.contains(v))
+    }
+
     /// The builders that write shared parts and that are not ported, of
     /// dependencies and of the package itself.
     pub fn foreign_shared_builders(&self) -> Result<Vec<String>> {
         let mut out = Vec::new();
         for (name, _, build) in self.build_files()? {
-            if !PORTED_SHARED.contains(&name.as_str()) {
+            let is_ported = PORTED_SHARED.contains(&name.as_str())
+                && !(name == "go_router_builder" && self.foreign_go_router().is_some());
+            if !is_ported {
                 self.add_shared_builders(name, build, &mut out);
             }
         }

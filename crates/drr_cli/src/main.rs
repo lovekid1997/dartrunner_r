@@ -85,6 +85,7 @@ fn generators(package: &Package) -> Result<Vec<Box<dyn Generator>>> {
         drr_injectable::load(package)?,
         drr_auto_route::load(package)?,
         drr_envied::load(package)?,
+        drr_go_router::load(package)?,
         drr_hive::load(package)?,
     ];
     let mut out: Vec<_> = all.into_iter().flatten().collect();
@@ -95,6 +96,9 @@ fn generators(package: &Package) -> Result<Vec<Box<dyn Generator>>> {
     if out.is_empty() && !drr_flutter_gen::is_used(package) {
         if let Some(version) = drr_auto_route::unsupported_version(package)? {
             bail!("auto_route_generator {version} is not supported: 9.0.0 to 10.7.0 are");
+        }
+        if let Some(version) = package.foreign_go_router() {
+            bail!("go_router_builder {version} is not supported: 4.0.0 to 4.5.5 are");
         }
         bail!("this package uses none of the supported generators");
     }
@@ -281,7 +285,7 @@ fn build_filter(filter: &str, package: &Package) -> Result<Option<regex::Regex>>
 
 /// The name of each generator, its package, and how to know its code: the end
 /// of the file name, or the header of its part of a file.
-const GENERATORS: [(&str, &str, &str); 11] = [
+const GENERATORS: [(&str, &str, &str); 12] = [
     ("flutter_gen", "flutter_gen_runner", ".gen.dart"),
     ("freezed", "freezed", ".freezed.dart"),
     ("json", "json_serializable", "JsonSerializableGenerator"),
@@ -291,6 +295,7 @@ const GENERATORS: [(&str, &str, &str); 11] = [
     ("injectable", "injectable_generator", ".config.dart"),
     ("auto_route", "auto_route_generator", ".gr.dart"),
     ("envied", "envied_generator", "EnviedGenerator"),
+    ("go_router", "go_router_builder", "GoRouterGenerator"),
     ("hive", "hive_generator", "TypeAdapterGenerator"),
     (
         "hive_ce",

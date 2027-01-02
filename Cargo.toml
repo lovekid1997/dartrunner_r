@@ -14,6 +14,7 @@ drr_core = { path = "crates/drr_core" }
 drr_envied = { path = "crates/drr_envied" }
 drr_flutter_gen = { path = "crates/drr_flutter_gen" }
 drr_freezed = { path = "crates/drr_freezed" }
+drr_go_router = { path = "crates/drr_go_router" }
 drr_hive = { path = "crates/drr_hive" }
 drr_hive_ce = { path = "crates/drr_hive_ce" }
 drr_injectable = { path = "crates/drr_injectable" }

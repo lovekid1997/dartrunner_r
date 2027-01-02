@@ -125,7 +125,7 @@ jobs:
       fail-fast: false
       matrix:
         # Not envied: it writes random keys. hive is also hive_ce.
-        generator: [auto_route, flutter_gen, freezed, hive, injectable, json, mockito, retrofit, riverpod]
+        generator: [auto_route, flutter_gen, freezed, go_router, hive, injectable, json, mockito, retrofit, riverpod]
     runs-on: windows-2025
     timeout-minutes: 60
     defaults:
