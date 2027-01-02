@@ -25,6 +25,7 @@ starts with 0.3.2: the older releases in the table are only in the changelog.
 | `v1.6.0` | same | same | same | same | same | same, all with primary constructors |
 | `v1.6.1` | same | same | same | same | same | same |
 | `v1.7.0` | same | same | same | same | same | same, and auto_route_generator 9.0.0 to 10.7.0 |
+| `v1.8.0` | same | same | same | same | same | same, and go_router_builder 4.0.0 to 4.5.5 |
 
 - New work goes into a branch `release/vX.Y.Z`. It starts with `release/`
   because a branch and a tag with the same name are ambiguous for git.

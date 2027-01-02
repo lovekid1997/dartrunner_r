@@ -254,6 +254,19 @@ for with an internal error.
   file.
 - `generateForDir` is the start of a path: `lib/a` also has the files of `lib/ab`.
 
+## go_router_builder
+
+- **A decoder of a `Set<String>` or `List<String>` is not used**: `CustomParameterCodec`
+  encodes each text, and the code that reads them does not decode them.
+- **With a default value or `null`, a codec does not decode a number, `bool` or enum** in
+  the query, but it does encode it.
+- **A list in a list is read with the function that compares lists**, which is code that
+  does not compile.
+- **Before 4.5.5, a child path that starts with `/` or has a `:` in its first name**, such as
+  `item:id`, replaces the path of its parents in `location`.
+- **Before 4.5.4, a group inside of a constraint**, `:id((a|b)+)`, ends the parameter at its
+  name, and `(?:abc)` in it is a parameter `abc`.
+
 # Known differences
 
 `drr` reports an error in these cases, where freezed may continue:

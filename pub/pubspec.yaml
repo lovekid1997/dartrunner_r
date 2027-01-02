@@ -1,8 +1,8 @@
 name: dartrunner_r
 description: >-
   Generates freezed, json_serializable, retrofit, riverpod, hive_ce, mockito,
-  injectable, auto_route and flutter_gen code without build_runner. The same files.
-version: 1.7.0
+  injectable, auto_route, go_router and flutter_gen code without build_runner. The same files.
+version: 1.8.0
 repository: https://github.com/lovekid1997/dartrunner_r/tree/main/pub
 issue_tracker: https://github.com/lovekid1997/dartrunner_r/issues
 topics:

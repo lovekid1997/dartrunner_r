@@ -19,7 +19,7 @@ targets:
       # mockito:mockBuilder, injectable_generator:injectable_builder,
       # injectable_generator:injectable_config_builder, flutter_gen_runner,
       # auto_route_generator:auto_route_generator,
-      # auto_route_generator:auto_router_generator
+      # auto_route_generator:auto_router_generator, go_router_builder
 
       # Writes the .g.dart files. Always needed here:
       source_gen:combining_builder: {enabled: false}
