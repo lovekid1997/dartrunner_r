@@ -149,7 +149,7 @@ fn primary_constructors_need_analyzer_13() {
     let errors = String::from_utf8_lossy(&run.stderr);
     assert!(!run.status.success());
     assert!(
-        errors.contains("syntax error in lib/a.dart, line 4: "),
+        errors.contains("lib/a.dart, line 4: This requires the 'primary-constructors'"),
         "{errors}"
     );
     assert_eq!(
