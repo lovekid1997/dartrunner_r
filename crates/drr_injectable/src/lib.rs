@@ -316,7 +316,7 @@ impl Generator for Injectable {
         let mut out = Collected::default();
         let mut summaries: Vec<(&str, Result<Summary>)> = Vec::new();
         let mut texts: Vec<_> = collection.texts.iter().collect();
-        let places = listing::places(&self.root, texts.iter().map(|t| t.0.as_str()));
+        let places = drr_core::listing::places(&self.root, texts.iter().map(|t| t.0.as_str()));
         texts.sort_by_key(|t| places.get(&t.0).copied());
         for (file, text) in texts {
             let summary = match text {
@@ -377,11 +377,11 @@ impl Generator for Injectable {
 
 impl Injectable {
     fn importer<'i>(&'i self, collection: &'i Collection<'_>, file: &str) -> Result<Importer<'i>> {
-        Ok(Importer {
+        Ok(Importer(drr_core::importer::Importer {
             exporters: (collection.exporters)(file),
             root: &self.root_path,
             package: &self.package,
-        })
+        }))
     }
 
     /// `generateForAnnotatedElement`.

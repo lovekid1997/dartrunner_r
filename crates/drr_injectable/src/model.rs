@@ -1,14 +1,7 @@
 //! `lib/models/`: what the first builder finds in a library.
 
+pub use drr_core::importer::Element;
 use serde::{Deserialize, Serialize};
-
-/// An element, to find the libraries that export it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Element {
-    /// The path of its library, or the URI of a library of the SDK.
-    pub library: String,
-    pub name: String,
-}
 
 /// `ImportableType`, before the libraries that export it are known.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
