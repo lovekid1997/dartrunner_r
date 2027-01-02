@@ -3,6 +3,14 @@
 One program supports several versions of a generator: it reads the version
 from `pubspec.lock`. Each release is a git tag.
 
+## 1.6.0
+
+**Primary constructors** (Dart 3.13, `class User(final String name);`), for freezed 4,
+json_serializable, riverpod_generator, retrofit_generator, mockito,
+injectable_generator, hive_ce_generator and envied_generator. They need analyzer 13 or
+later: see the
+[exact versions](https://github.com/lovekid1997/dartrunner_r/blob/main/docs/SUPPORT.md).
+
 ## 1.5.0
 
 **hive_generator 2.0.0 and 2.0.1**, and its fork **hive_ce_generator 1.8.0 to

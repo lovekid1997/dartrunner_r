@@ -54,7 +54,7 @@ Check all of these before you add it or replace `build_runner`:
 
    A few versions in these ranges are not supported. The program then stops and
    prints the full list. Primary constructors (`class User(final String name);`)
-   are not supported yet: a library that declares one is refused.
+   need a generator that runs with analyzer 13 or later, such as freezed 4.
 4. **Other generators:** auto_route_generator, built_value_generator, drift_dev,
    go_router_builder and all others still need `build_runner`. Keep it for them.
    Run it with a configuration in which the generators above are off, see

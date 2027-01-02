@@ -69,6 +69,10 @@ Only in some versions:
 - **4.0.0 checks that parameters can be copied** even with `copyWith: false`.
 - **Since 4.0.0, types are written from the resolved type:** `List` becomes
   `List<dynamic>`, and a record gets a comma at the end, as in `(int, String,)`.
+- **4.0.0 and 4.0.1 write a class `_User` for `class User(final int a);`**, which nothing
+  uses. They refuse such a class with `extends`, and 4.0.0 writes all parameters as
+  fields, also those without `final` or `var`. 4.0.2 is right.
+- **4.0.0 writes the default value `1` of a `double` as `1.0`**, 4.0.1 as `1`.
 - **A default value `(1,)` with analyzer 13** is written as `(1)`, which does not
   parse. `drr` refuses it, and the original fails.
 
@@ -153,6 +157,8 @@ Only in some versions:
 
 ## riverpod_generator
 
+- **A primary constructor is not checked.** `class Count(int start) extends _$Count` is
+  accepted, although a provider cannot give `start`.
 - **The hash is that of `toSource()`**, not of the text. The analyzer leaves out
   `covariant` for fields, writes other modifiers in a fixed order, and has no
   `?` after `this.f()`.
