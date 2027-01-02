@@ -83,6 +83,7 @@ fn generators(package: &Package) -> Result<Vec<Box<dyn Generator>>> {
         drr_riverpod::load(package)?,
         drr_mockito::load(package)?,
         drr_injectable::load(package)?,
+        drr_auto_route::load(package)?,
         drr_envied::load(package)?,
         drr_hive::load(package)?,
     ];
@@ -92,6 +93,9 @@ fn generators(package: &Package) -> Result<Vec<Box<dyn Generator>>> {
     }
     out.retain(|g| package.has_builder(&g.builder().key));
     if out.is_empty() && !drr_flutter_gen::is_used(package) {
+        if let Some(version) = drr_auto_route::unsupported_version(package)? {
+            bail!("auto_route_generator {version} is not supported: 9.0.0 to 10.7.0 are");
+        }
         bail!("this package uses none of the supported generators");
     }
     Ok(out)
@@ -107,6 +111,11 @@ fn run(options: &Options, check: bool) -> Result<bool> {
         _ => Level::Normal,
     };
     let log = Log::new(level, check, &title(&package));
+    if let Some(version) = drr_auto_route::unsupported_version(&package)? {
+        log.progress(&Progress::Warning(&format!(
+            "the .gr.dart files are not generated: auto_route_generator {version} is not supported"
+        )));
+    }
     let assets = assets(&package, &log);
     if generators.is_empty() {
         return finish(&package, options, check, log, assets?);
@@ -272,7 +281,7 @@ fn build_filter(filter: &str, package: &Package) -> Result<Option<regex::Regex>>
 
 /// The name of each generator, its package, and how to know its code: the end
 /// of the file name, or the header of its part of a file.
-const GENERATORS: [(&str, &str, &str); 10] = [
+const GENERATORS: [(&str, &str, &str); 11] = [
     ("flutter_gen", "flutter_gen_runner", ".gen.dart"),
     ("freezed", "freezed", ".freezed.dart"),
     ("json", "json_serializable", "JsonSerializableGenerator"),
@@ -280,6 +289,7 @@ const GENERATORS: [(&str, &str, &str); 10] = [
     ("riverpod", "riverpod_generator", "RiverpodGenerator"),
     ("mockito", "mockito", ".mocks.dart"),
     ("injectable", "injectable_generator", ".config.dart"),
+    ("auto_route", "auto_route_generator", ".gr.dart"),
     ("envied", "envied_generator", "EnviedGenerator"),
     ("hive", "hive_generator", "TypeAdapterGenerator"),
     (

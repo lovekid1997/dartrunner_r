@@ -44,6 +44,7 @@ PACKAGES = {
     "flutter_gen": ("flutter_gen_runner", "drr_flutter_gen", ".gen.dart"),
     "hive": ("hive_generator", "drr_hive", ".g.dart"),
     "hive_ce": ("hive_ce_generator", "drr_hive_ce", ".g.dart,.g.yaml"),
+    "auto_route": ("auto_route_generator", "drr_auto_route", ".gr.dart"),
     "injectable": ("injectable_generator", "drr_injectable", ".config.dart,.module.dart"),
 }
 # What the Flutter SDK with this Dart version pins.
@@ -52,28 +53,31 @@ FLUTTER_PINS = {
     "3.5": {"meta": "1.15.0", "collection": "1.18.0"},
 }
 LOCKS = ("build_runner.lock", "build_runner_2.lock")
-GENERATED = (".g.dart", ".freezed.dart", ".mocks.dart", ".config.dart", ".module.dart", ".gen.dart", ".g.yaml")
+GENERATED = (".g.dart", ".freezed.dart", ".mocks.dart", ".config.dart", ".module.dart", ".gr.dart", ".gen.dart", ".g.yaml")
 ENVIRONMENT = {**os.environ, "DRR_FIXTURE_VAR": "from the system"}
 
 
 def pubspec(fixture, generator, version, dart, pins, language=None):
     """The pubspec of the fixture, without its pins, for another version."""
     text = (fixture / "pubspec.yaml").read_text()
-    section, dependencies, dev = None, {}, {}
+    section, dependencies, dev, overrides = None, {}, {}, {}
     lines = text.splitlines()
     for i, line in enumerate(lines):
         if re.match(r"\w", line):
             section = line.split(":")[0]
             continue
         entry = re.match(r"  (\w+): *(.*)", line)
-        if entry and section in ("dependencies", "dev_dependencies"):
+        if entry and section in ("dependencies", "dev_dependencies", "dependency_overrides"):
             name, value = entry.groups()
             if not value:
                 path = re.match(r"    path: (.*)", lines[i + 1])[1]
                 value = "{path: %s}" % (fixture / path).resolve()
             elif section == "dev_dependencies" or name != "http_parser":
                 value = "any"
-            (dependencies if section == "dependencies" else dev)[name] = value
+            if section == "dependency_overrides":
+                overrides[name] = value
+            else:
+                (dependencies if section == "dependencies" else dev)[name] = value
     dev[generator] = version
     # In both sections, the version of `dependencies` counts.
     for name, value in {**FLUTTER_PINS.get(dart, {}), **pins}.items():
@@ -83,7 +87,10 @@ def pubspec(fixture, generator, version, dart, pins, language=None):
     if (major, minor) > (3, 5):
         sdk = f">={language or dart}.0 <4.0.0"
     out = [f"name: {fixture.name}_fixtures", "publish_to: none", "environment:", f'  sdk: "{sdk}"']
-    for title, entries in (("dependencies", dependencies), ("dev_dependencies", dev)):
+    sections = {"dependencies": dependencies, "dev_dependencies": dev, "dependency_overrides": overrides}
+    for title, entries in sections.items():
+        if not entries:
+            continue
         out += [f"{title}:"] + [f"  {k}: {v}" for k, v in sorted(entries.items())]
     # flutter_gen reads these sections.
     other, is_kept = [], False

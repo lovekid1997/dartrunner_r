@@ -619,6 +619,35 @@ fn an_old_flutter_gen_is_a_warning() {
     assert!(!package.join("lib/gen").exists());
 }
 
+/// The other generators of a package with an older auto_route still run.
+#[test]
+fn an_old_auto_route_is_a_warning() {
+    let package = copy("auto_route_old");
+    empty_copy("json_6_14", &package);
+    let lock = package.join("pubspec.lock");
+    let text = fs::read_to_string(&lock).unwrap();
+    let entry = "packages:\n  auto_route_generator:\n    dependency: \"direct dev\"\n    \
+                 source: hosted\n    version: \"8.0.0\"\n";
+    fs::write(&lock, text.replacen("packages:\n", entry, 1)).unwrap();
+    fs::create_dir(package.join("old")).unwrap();
+    let config = package.join(".dart_tool/package_config.json");
+    let text = fs::read_to_string(&config).unwrap();
+    let entry = "\"packages\": [\n    {\"name\": \"auto_route_generator\", \"rootUri\": \"../old\", \
+                 \"packageUri\": \"lib/\", \"languageVersion\": \"3.0\"},";
+    fs::write(&config, text.replacen("\"packages\": [", entry, 1)).unwrap();
+    let code = "import 'package:json_annotation/json_annotation.dart';\npart 'a.g.dart';\n\
+                @JsonSerializable() class A { int a = 1; }\n";
+    fs::write(package.join("lib/a.dart"), code).unwrap();
+    let result = drr(&["build"], &package);
+    let errors = String::from_utf8_lossy(&result.stderr);
+    assert!(result.status.success(), "{errors}");
+    assert!(
+        errors.contains("auto_route_generator 8.0.0 is not supported"),
+        "{errors}"
+    );
+    assert!(package.join("lib/a.g.dart").exists());
+}
+
 /// hive_generator and hive_ce_generator write sections with the same name. A
 /// package without both can have files of a fork.
 #[test]

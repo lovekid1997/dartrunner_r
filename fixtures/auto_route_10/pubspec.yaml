@@ -1,0 +1,23 @@
+name: auto_route_10_fixtures
+description: Inputs for auto_route_generator 9 and 10.
+publish_to: none
+
+environment:
+  sdk: ">=3.11.0 <4.0.0"
+
+dependencies:
+  auto_route:
+    path: ../auto_route_stub
+  collection: any
+  flutter:
+    path: ../flutter_stub
+  material_ui:
+    path: ../material_ui_stub
+
+dev_dependencies:
+  auto_route_generator: 10.7.0
+  build_runner: any
+
+dependency_overrides:
+  auto_route:
+    path: ../auto_route_stub

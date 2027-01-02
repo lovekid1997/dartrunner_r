@@ -1,0 +1,14 @@
+targets:
+  $default:
+    builders:
+      auto_route_generator:auto_route_generator:
+        generate_for:
+          - lib/pages/**.dart
+      auto_route_generator:auto_router_generator:
+        generate_for:
+          - lib/*.dart
+        options:
+          ignore_for_file:
+            - public_member_api_docs
+            - unused_import
+            - public_member_api_docs

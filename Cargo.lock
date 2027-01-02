@@ -447,12 +447,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "drr_auto_route"
+version = "1.6.0"
+dependencies = [
+ "anyhow",
+ "dartr_ast",
+ "dartr_element",
+ "dartr_link",
+ "dartr_typesystem",
+ "drr_core",
+ "drr_testing",
+ "regress",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "drr_cli"
 version = "1.6.0"
 dependencies = [
  "anstyle-query",
  "anyhow",
  "clap",
+ "drr_auto_route",
  "drr_core",
  "drr_envied",
  "drr_flutter_gen",

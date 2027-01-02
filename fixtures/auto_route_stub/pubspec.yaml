@@ -1,0 +1,9 @@
+name: auto_route
+description: Minimal stand-in for auto_route, whose real package needs the Flutter SDK, for generator tests.
+version: 11.1.0
+publish_to: none
+environment:
+  sdk: ">=3.0.0 <4.0.0"
+dependencies:
+  flutter:
+    path: ../flutter_stub

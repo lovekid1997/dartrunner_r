@@ -1,0 +1,9 @@
+name: material_ui
+description: Minimal stand-in for material_ui, for generator tests.
+version: 0.0.0
+publish_to: none
+environment:
+  sdk: ">=2.17.0 <4.0.0"
+dependencies:
+  flutter:
+    path: ../flutter_stub
