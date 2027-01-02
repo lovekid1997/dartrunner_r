@@ -48,26 +48,6 @@ fn refused_since_6_15() {
     refused_in(&empty_package("json_6_15", "since_6_15"), &cases);
 }
 
-/// A primary constructor in another library, which drr_core does not refuse.
-#[test]
-fn primary_constructor_elsewhere() {
-    let package = empty_package("json_6_15", "primary");
-    let header = "import 'package:json_annotation/json_annotation.dart';\n";
-    fs::write(package.join("lib/base.dart"), "class Base(final int a);\n").unwrap();
-    fs::write(
-        package.join("lib/case.dart"),
-        format!(
-            "{header}import 'base.dart';\npart 'case.g.dart';\n\
-             @JsonSerializable() class C extends Base {{ C(super.a); }}\n"
-        ),
-    )
-    .unwrap();
-    let target = package.join("target");
-    let results = generate(&package, &target, &[drr_json::load]);
-    let error = error_of(&results, "lib/case.g.dart");
-    assert!(error.contains("primary constructor"), "{error}");
-}
-
 /// `explicitJsonNullWhenNonNullField` of 6.14.0.
 #[test]
 fn tri_state_that_is_refused() {

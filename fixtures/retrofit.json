@@ -32,5 +32,7 @@
   {"versions": ["10.3.4"], "dart": ["3.10"], "fixture": "retrofit_9_1", "exclude": ["lib/own/api.dart", "lib/own/annotations.dart"]},
   {"versions": ["10.2.10"], "dart": ["3.13"], "fixture": "retrofit_10_3", "exclude": ["lib/own/record_bodies.dart", "lib/own/records.dart", "lib/own/mappable_generics.dart", "lib/upstream/records_test_src.dart", "lib/own/adapters_bounded.dart"]},
   {"versions": ["10.2.11"], "dart": ["3.13", "3.14"], "fixture": "retrofit_10_3", "exclude": ["lib/own/records.dart", "lib/upstream/records_test_src.dart", "lib/own/mappable_generics.dart", "lib/own/adapters_bounded.dart"]},
-  {"versions": ["10.3.4"], "dart": ["3.13", "3.14"], "fixture": "retrofit_10_3"}
+  {"versions": ["10.3.4"], "dart": ["3.13", "3.14"], "fixture": "retrofit_10_3"},
+  {"versions": ["10.2.6", "10.2.7", "10.2.8", "10.2.9", "10.2.10", "10.2.11", "10.3.2", "10.3.3"], "dart": ["3.13"], "fixture": "retrofit_primary"},
+  {"versions": ["10.3.4"], "dart": ["3.13", "3.14"], "fixture": "retrofit_primary"}
 ]

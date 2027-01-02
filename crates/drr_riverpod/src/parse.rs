@@ -9,8 +9,8 @@ use anyhow::{Context, Result, bail};
 use dartr_ast::{
     Annotation as AnnotationNode, Ast, BlockClassBody, ClassDeclaration, Comment, FunctionBody,
     FunctionDeclaration, FunctionDeclarationStatement, Id, ListLiteral, MethodDeclaration,
-    MethodInvocation, NameWithTypeParameters, NamedArgument, NodeId, NodeList, ParameterKind,
-    PrefixedIdentifier, SimpleIdentifier, TypeAnnotation, VariableDeclaration,
+    MethodInvocation, NamedArgument, NodeId, NodeList, ParameterKind, PrefixedIdentifier,
+    SimpleIdentifier, TypeAnnotation, VariableDeclaration,
 };
 use dartr_ast_builder::ParsedUnit;
 use dartr_element::{
@@ -25,7 +25,7 @@ use drr_core::element::{
     top_level_elements,
 };
 use drr_core::session::Library;
-use drr_core::source::{to_source, to_source_of};
+use drr_core::source::{class_header, to_source, to_source_of};
 use sha1::{Digest, Sha1};
 
 use crate::{Behavior, Version};
@@ -131,10 +131,7 @@ pub fn providers(
                     .function(unit, function, element)
                     .with_context(|| format!("function {name}"))?
             } else if let Some(class) = ast.cast::<ClassDeclaration>(member) {
-                let part = ast
-                    .cast::<NameWithTypeParameters>(ast[class].name_part)
-                    .context("primary constructors are not supported")?;
-                let name = ast.tokens.lexeme(ast[part].type_name);
+                let (name, _) = class_header(ast, class);
                 let element = named(name).with_context(|| format!("no class {name}"))?;
                 parser
                     .class(unit, class, element)

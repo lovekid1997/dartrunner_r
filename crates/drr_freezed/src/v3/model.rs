@@ -211,9 +211,11 @@ impl ConstructorDetails {
     }
 }
 
-/// `ConstructorInvocation`: the parameters of `MyClass._(...)`.
+/// `ConstructorInvocation`: the name and the parameters of `MyClass._(...)`, or of
+/// the primary constructor.
 #[derive(Clone, Debug)]
 pub struct SuperCall {
+    pub name: String,
     pub positional: Vec<String>,
     pub named: Vec<String>,
 }

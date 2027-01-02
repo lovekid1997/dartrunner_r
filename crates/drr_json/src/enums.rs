@@ -109,9 +109,6 @@ fn entry(
         .iter()
         .copied()
         .find(|f| ctx.element_name(f.raw()) == Some(value_field.as_str()));
-    if found.is_some_and(|f| dump::is_origin_declaring_formal_parameter(ctx, f.raw())) {
-        bail!("`valueField` of a primary constructor is not supported");
-    }
     match found {
         // Since 6.6.0.
         None if value_field == "index" && version >= Version::V6_6_0 => {

@@ -116,13 +116,12 @@ fn syntax_errors_are_reported() {
     assert!(package.join("lib/c.freezed.dart").exists());
 }
 
-/// An import with one is no problem.
+/// Analyzers before 13 do not know this syntax. An import with it is no problem.
 #[test]
-fn primary_constructors_are_refused() {
+fn primary_constructors_need_analyzer_13() {
     let package = copy("primary_constructors");
     empty_copy("json_6_9", &package);
-    // An older one does not know this syntax.
-    drr_testing::lock_version(&package, "analyzer", "13.3.0");
+    drr_testing::lock_version(&package, "analyzer", "12.1.0");
     let config = package.join(".dart_tool/package_config.json");
     let mut json: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(&config).unwrap()).unwrap();
@@ -150,7 +149,7 @@ fn primary_constructors_are_refused() {
     let errors = String::from_utf8_lossy(&run.stderr);
     assert!(!run.status.success());
     assert!(
-        errors.contains("a.dart, line 3: primary constructors are not supported yet"),
+        errors.contains("syntax error in lib/a.dart, line 4: "),
         "{errors}"
     );
     assert_eq!(

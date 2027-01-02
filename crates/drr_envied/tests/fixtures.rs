@@ -32,6 +32,11 @@ fn envied_1_3() {
 }
 
 #[test]
+fn envied_primary() {
+    compare("envied_primary", ".g.dart", &[drr_envied::load], &[]);
+}
+
+#[test]
 fn envied_options_new() {
     compare("envied_options_new", ".g.dart", &[drr_envied::load], &[]);
 }

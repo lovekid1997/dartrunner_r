@@ -177,7 +177,8 @@ impl Class<'_, '_> {
         if dump::is_origin_getter_setter(ctx, field.id.raw()) {
             return None;
         }
-        let fragment = dump::first_fragment(ctx, field.id.raw());
+        let element = drr_core::element::annotated(ctx, field.id.raw());
+        let fragment = dump::first_fragment(ctx, element);
         let comment = ctx.fragment_data(fragment)?;
         let comment = comment.documentation_comment.as_deref()?;
         let comment = LINE.replace_all(comment, "");

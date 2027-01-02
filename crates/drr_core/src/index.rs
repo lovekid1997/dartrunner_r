@@ -134,8 +134,6 @@ pub struct File {
     /// The first wrong directive such as `{@end-tool}` in a doc comment. For the
     /// analyzer, this is an error of the parser from 6.3.0.
     pub doc_error: Option<String>,
-    /// Syntax that no generator is ported for, when the library itself has it.
-    pub unsupported: Option<String>,
     /// Not UTF-8, for example. The analyzer treats such a file as empty.
     pub is_unreadable: bool,
     pub directives: Vec<Directive>,
@@ -447,31 +445,12 @@ fn scan_with(text: &str, parse: impl Fn(&str) -> ParsedUnit) -> Scanned {
                 Some(format!("line {line}: {message}"))
             }),
             doc_error: error(true),
-            unsupported: (parsed.ast.list(unit.declarations).iter())
-                .find(|&&d| has_primary_constructor(ast, d.raw()))
-                .map(|&d| {
-                    let offset = offsets.range(ast, d.raw()).0;
-                    let line = parsed.line_info.get_location(offset).line_number;
-                    format!("line {line}: primary constructors are not supported yet")
-                }),
             is_unreadable: false,
             directives,
             declarations,
         },
         names: names.all,
     }
-}
-
-/// Of a class or an enum: an extension type always has one.
-fn has_primary_constructor(ast: &Ast, node: NodeId) -> bool {
-    let part = if let Some(class) = ast.cast::<ClassDeclaration>(node) {
-        ast.get(class).name_part
-    } else if let Some(class) = ast.cast::<EnumDeclaration>(node) {
-        ast.get(class).name_part
-    } else {
-        return false;
-    };
-    ast.cast::<PrimaryConstructorDeclaration>(part).is_some()
 }
 
 /// The offset and the message of the first error below [node] that is one of
@@ -510,7 +489,9 @@ fn missed_error(ast: &Ast, node: NodeId) -> Option<(usize, &'static str)> {
         let mut parents = std::iter::successors(ast.parent(node), |&p| ast.parent(p));
         let list = parents.find(|&p| ast.is::<FormalParameterList>(p));
         let owner = list.and_then(|l| ast.parent(l));
-        if !owner.is_some_and(|o| ast.is::<ConstructorDeclaration>(o)) {
+        let is_constructor =
+            |o| ast.is::<ConstructorDeclaration>(o) || ast.is::<PrimaryConstructorDeclaration>(o);
+        if !owner.is_some_and(is_constructor) {
             found = Some("Field formal parameters can only be used in a constructor.");
         }
     } else if let Some(ty) = ast.cast::<ExtensionTypeDeclaration>(node) {
@@ -915,7 +896,6 @@ impl Index {
             files.write_u32(entry.file.prelude);
             files.write_opt_str(entry.file.syntax_error.as_deref());
             files.write_opt_str(entry.file.doc_error.as_deref());
-            files.write_opt_str(entry.file.unsupported.as_deref());
             files.write_bool(entry.file.is_unreadable);
             let mut list = |out: &mut ByteWriter, names: &[Name]| {
                 out.write_u32(names.len() as u32);
@@ -980,7 +960,6 @@ fn decode(bytes: &[u8]) -> Option<Index> {
             prelude: input.read_u32()?,
             syntax_error: input.read_opt_string()?,
             doc_error: input.read_opt_string()?,
-            unsupported: input.read_opt_string()?,
             is_unreadable: input.read_bool()?,
             ..File::default()
         };
@@ -1140,17 +1119,13 @@ mod tests {
             experiments: Vec::new(),
         };
         let file = |text: &str| scan(text, "/a.dart", &config).file;
-        let reason = |text: &str| file(text).unsupported;
-        let expected = "line 2: primary constructors are not supported yet";
         for text in [
-            "class A {}\nclass B(final int x);",
-            "class A {}\nclass const B(final int x) { int y = 1; }",
-            "class A {}\nenum E(final int x) { a(1) }",
+            "class B(final int x);",
+            "class const B(this.x, {super.y}) extends C { final int x; this : assert(x > 0); }",
+            "enum E(final int x) { a(1) }",
         ] {
             assert_eq!(file(text).syntax_error, None, "{text}");
-            assert_eq!(reason(text).as_deref(), Some(expected), "{text}");
         }
-        assert_eq!(reason("extension type A(int x) {}\nclass B { B(); }"), None);
         assert!(file("class const B(final int x);").declarations[0].has_const_constructor);
     }
 

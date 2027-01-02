@@ -14,5 +14,7 @@
   {"versions": ["3.1.4"], "dart": ["3.13", "3.14"], "fixture": "injectable_3_0"},
   {"versions": ["3.1.4"], "dart": ["3.13", "3.14"], "fixture": "injectable_3_1"},
   {"versions": ["3.1.0", "3.1.3"], "dart": ["3.13"], "fixture": "injectable_3_1"},
-  {"versions": ["3.0.2"], "dart": ["3.12"], "fixture": "injectable_3_1"}
+  {"versions": ["3.0.2"], "dart": ["3.12"], "fixture": "injectable_3_1"},
+  {"versions": ["3.1.0", "3.1.1", "3.1.2", "3.1.3"], "dart": ["3.13"], "fixture": "injectable_primary"},
+  {"versions": ["3.1.4"], "dart": ["3.13", "3.14"], "fixture": "injectable_primary"}
 ]

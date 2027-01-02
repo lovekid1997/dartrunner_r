@@ -7,16 +7,21 @@ use std::sync::LazyLock;
 use anyhow::{Context, Result, bail, ensure};
 use dartr_ast::{
     Ast, BlockClassBody, ClassDeclaration, Comment, ConstructorDeclaration, Expression,
-    ExpressionFunctionBody, FieldDeclaration, FieldFormalParameter, FormalParameter, Id, NamedType,
-    ParameterKind, RegularFormalParameter, SuperFormalParameter, TypeAnnotation,
+    ExpressionFunctionBody, FieldDeclaration, FieldFormalParameter, FormalParameter,
+    FormalParameterList, Id, ListLiteral, MapLiteralEntry, NamedType, NodeId, ParameterKind,
+    PrimaryConstructorDeclaration, RegularFormalParameter, SetOrMapLiteral, SuperFormalParameter,
+    TypeAnnotation,
 };
 use dartr_ast_builder::ParsedUnit;
 use dartr_element::{
-    ClassElement, ConstructorElement, DirectiveUri, EId, TypeAliasElement, TypeId,
+    ClassElement, ConstructorElement, DirectiveUri, EId, FormalParameterElement, TypeAliasElement,
+    TypeId,
 };
 use dartr_link::dump;
 use dartr_syntax::TokenId;
-use dartr_typesystem::{TypeExt, TypeSystem};
+use dartr_typesystem::inheritance_manager3::InheritanceManager3;
+use dartr_typesystem::lookup::look_up_getter;
+use dartr_typesystem::{TypeExt, TypeSystem, member};
 use drr_core::constants::{Value, is_instance};
 use regex::Regex;
 
@@ -100,6 +105,13 @@ impl<'a> Node<'a> {
         self.ast.tokens.lexeme(self.name)
     }
 
+    /// `hasExplicitFieldDeclaration`, new in 4.0.1: whether there is a field for it.
+    fn declares_field(&self, version: Version) -> bool {
+        self.has_keyword
+            || self.is_field_formal
+            || (self.is_super_formal && version >= Version::V4_0_2)
+    }
+
     fn type_source(&self) -> Option<String> {
         self.type_.map(|t| source_of(self.ast, t))
     }
@@ -129,29 +141,75 @@ fn doc_comment(ast: &Ast, comment: Option<Id<Comment>>) -> String {
     doc
 }
 
-/// `value.toCode()` of a default value. Only simple literals.
-fn literal_code(source: &str) -> Option<String> {
-    static NUMBER: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"^(0|-?[1-9][0-9]{0,14}|-?(0|[1-9][0-9]{0,9})\.([0-9]{0,4}[1-9]|0))$")
-            .expect("valid regex")
-    });
+/// A number that Dart writes in the same way.
+static NUMBER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(0|-?[1-9][0-9]{0,14}|-?(0|[1-9][0-9]{0,9})\.([0-9]{0,4}[1-9]|0))$")
+        .expect("valid regex")
+});
+
+/// Whether [source] is a number, a text or the like that Dart writes in the same way.
+fn is_simple(source: &str) -> bool {
     static TEXT: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r#"^('[^'"\\$\n]*'|"[^'"\\$\n]*")$"#).expect("valid regex"));
-    if matches!(source, "null" | "true" | "false") || NUMBER.is_match(source) {
-        Some(source.to_owned())
-    } else if TEXT.is_match(source) {
-        Some(format!("'{}'", &source[1..source.len() - 1]))
+    matches!(source, "null" | "true" | "false") || NUMBER.is_match(source) || TEXT.is_match(source)
+}
+
+/// Whether a default value only consists of simple literals.
+fn is_literal(ast: &Ast, node: NodeId) -> bool {
+    if let Some(list) = ast.cast::<ListLiteral>(node) {
+        let mut elements = ast.list(ast[list].elements).iter();
+        elements.all(|e| is_literal(ast, e.raw()))
+    } else if let Some(literal) = ast.cast::<SetOrMapLiteral>(node) {
+        let mut elements = ast.list(ast[literal].elements).iter();
+        elements.all(|e| is_literal(ast, e.raw()))
+    } else if let Some(entry) = ast.cast::<MapLiteralEntry>(node) {
+        let entry = &ast[entry];
+        is_literal(ast, entry.key.raw()) && is_literal(ast, entry.value.raw())
     } else {
-        None
+        is_simple(&source_of(ast, node))
     }
+}
+
+/// `value.toCode()` of a value from simple literals.
+fn value_code(value: &Value) -> Option<String> {
+    let all = |values: Vec<&Value>| -> Option<String> {
+        let codes: Option<Vec<String>> = values.into_iter().map(value_code).collect();
+        Some(codes?.join(", "))
+    };
+    Some(if value.is_null() {
+        "null".to_owned()
+    } else if let Some(text) = value.to_string_value() {
+        format!("'{text}'")
+    } else if let Some(number) = value.to_int_value() {
+        number.to_string()
+    } else if let Some(number) = value.to_double_value() {
+        let text = number.to_string();
+        let end = if text.contains('.') { "" } else { ".0" };
+        format!("{text}{end}")
+    } else if let Some(value) = value.to_bool_value() {
+        value.to_string()
+    } else if let Some(list) = value.to_list_value() {
+        format!("[{}]", all(list.iter().collect())?)
+    } else if let Some(set) = value.to_set_value() {
+        format!("{{{}}}", all(set.iter().collect())?)
+    } else {
+        let entries = value.to_map_value()?.iter().map(|(key, value)| {
+            let (key, value) = (value_code(key)?, value_code(value)?);
+            Some(format!("{key}: {value}"))
+        });
+        let entries: Option<Vec<String>> = entries.collect();
+        format!("{{{}}}", entries?.join(", "))
+    })
 }
 
 /// One constructor of the class.
 struct Constructor<'a> {
-    node: Id<ConstructorDeclaration>,
+    /// `None` for a primary constructor.
+    node: Option<Id<ConstructorDeclaration>>,
     /// The name in the code.
     name: Option<&'a str>,
     is_factory: bool,
+    is_const: bool,
     /// The name of the class behind `=`.
     redirected: Option<String>,
     parameters: Vec<Node<'a>>,
@@ -162,6 +220,16 @@ impl Constructor<'_> {
     /// `isManualCtor`.
     fn is_manual(&self) -> bool {
         self.name == Some("_") && !self.is_factory
+    }
+
+    fn is_primary(&self) -> bool {
+        self.node.is_none()
+    }
+
+    /// Whether the original looks at [parameter]. Since 4.0.1, one of a primary
+    /// constructor must have a field.
+    fn is_property(&self, parameter: &Node<'_>, version: Version) -> bool {
+        !self.is_primary() || version < Version::V4_0_1 || parameter.declares_field(version)
     }
 }
 
@@ -209,13 +277,13 @@ impl Parser<'_, '_, '_> {
     fn constructors<'a>(
         &self,
         ast: &'a Ast,
+        primary: Option<Id<PrimaryConstructorDeclaration>>,
         nodes: &[Id<ConstructorDeclaration>],
         class: EId<ClassElement>,
     ) -> Result<Vec<Constructor<'a>>> {
         let elements = &self.ctx.get(class).constructors;
-        let read = |&node: &Id<ConstructorDeclaration>| {
-            let c = &ast[node];
-            let name = c.name.map(|n| ast.tokens.lexeme(n));
+        let parse = |name: Option<TokenId>, parameters: Id<FormalParameterList>| {
+            let name = name.map(|n| ast.tokens.lexeme(n));
             let element_name = name.filter(|n| *n != "new").unwrap_or_default();
             let element = elements.iter().copied().find(|&e| {
                 let found = self.ctx.element_name(e.raw()).unwrap_or_default();
@@ -223,7 +291,7 @@ impl Parser<'_, '_, '_> {
             });
             let element =
                 element.with_context(|| format!("constructor {element_name} has no element"))?;
-            let nodes = ast.list(ast[c.parameters].parameters);
+            let nodes = ast.list(ast[parameters].parameters);
             let version = self.defaults.version;
             let parameters: Result<Vec<_>> =
                 (nodes.iter().map(|&p| Node::new(ast, p, version))).collect();
@@ -232,20 +300,39 @@ impl Parser<'_, '_, '_> {
                 parameters.len() == self.ctx.get(element).formal_params.len(),
                 "constructor {element_name}: parameters do not match their elements"
             );
+            Ok(Constructor {
+                node: None,
+                name,
+                is_factory: false,
+                is_const: false,
+                redirected: None,
+                parameters,
+                element,
+            })
+        };
+        let primary = primary.map(|node| {
+            let c = &ast[node];
+            let name = c.constructor_name.map(|n| ast[n].name);
+            Ok(Constructor {
+                is_const: c.const_keyword.is_some(),
+                ..parse(name, c.formal_parameters)?
+            })
+        });
+        let others = nodes.iter().map(|&node| {
+            let c = &ast[node];
             let redirected = c.redirected_constructor.map(|r| {
                 let ty = &ast[ast[r].type_];
                 ast.tokens.lexeme(ty.name).to_owned()
             });
             Ok(Constructor {
-                node,
-                name,
+                node: Some(node),
                 is_factory: c.factory_keyword.is_some(),
+                is_const: c.const_keyword.is_some(),
                 redirected,
-                parameters,
-                element,
+                ..parse(c.name, c.parameters)?
             })
-        };
-        nodes.iter().map(read).collect()
+        });
+        primary.into_iter().chain(others).collect()
     }
 
     fn parse_class_v3(
@@ -267,10 +354,18 @@ impl Parser<'_, '_, '_> {
         };
         let nodes: Vec<Id<ConstructorDeclaration>> =
             members.iter().filter_map(|&m| ast.cast(m)).collect();
-        let all = self.constructors(ast, &nodes, element)?;
+        let primary = ast.cast::<PrimaryConstructorDeclaration>(ast[class].name_part);
+        let all = self.constructors(ast, primary, &nodes, element)?;
+        let primary = all.first().filter(|c| c.is_primary());
         let manual = all.iter().find(|c| c.is_manual());
         let allows_mutable = version >= Version::V4_0_1 && !config.make_collections_unmodifiable;
         let check_fields = || {
+            let mut parameters = primary.iter().flat_map(|c| &c.parameters);
+            let has_mutable = parameters.any(|p| p.has_keyword && !p.is_final);
+            ensure!(
+                allows_mutable || !has_mutable,
+                "Classes decorated with @freezed cannot have mutable properties"
+            );
             (members.iter()).try_for_each(|&m| {
                 check_field_usage(ast, m.raw(), manual.is_some(), allows_mutable)
             })
@@ -294,10 +389,7 @@ impl Parser<'_, '_, '_> {
         // The parameters for which freezed writes no field.
         let mut not_synthetic: Vec<&str> = Vec::new();
         for p in own {
-            let declares_field = p.has_keyword
-                || p.is_field_formal
-                || (p.is_super_formal && version >= Version::V4_0_2);
-            if version < Version::V4_0_1 || declares_field {
+            if version < Version::V4_0_1 || p.declares_field(version) {
                 not_synthetic.push(p.name());
             }
         }
@@ -316,8 +408,14 @@ impl Parser<'_, '_, '_> {
         let mut details = Vec::new();
         let mut parsed: Vec<&Constructor<'_>> = Vec::new();
         for c in &all {
+            // Before 4.0.2, freezed writes a class also for a primary constructor.
+            let own = (c.is_primary() && !c.is_manual() && version < Version::V4_0_2)
+                .then(|| format!("_{name}"));
             let redirected = c.redirected.as_ref().filter(|_| c.is_factory);
-            match redirected.filter(|_| c.name != Some("fromJson")) {
+            match redirected
+                .or(own.as_ref())
+                .filter(|_| c.name != Some("fromJson"))
+            {
                 None => check_normal_constructor(&all, c)?,
                 Some(redirected) => {
                     details.push(
@@ -371,7 +469,8 @@ impl Parser<'_, '_, '_> {
         super_types.extend(clause(implements.unwrap_or_default()));
         super_types.extend(mixins);
 
-        let readable = self.readable_properties(ast, element, members, &parsed, &details)?;
+        let readable =
+            self.readable_properties(ast, element, members, primary, &parsed, &details)?;
         // Since 4.0.0, also a class with one case calls a constructor, and
         // since 4.0.1 not with `copyWith: false`.
         let calls_target = if version >= Version::V4_0_0 {
@@ -388,6 +487,11 @@ impl Parser<'_, '_, '_> {
             cloneable = self
                 .parse_parameters(ast, declared, &config, |_| false, &fields)?
                 .1;
+            let nodes = &declared.parameters;
+            cloneable.retain(|c| {
+                let mut nodes = nodes.iter().filter(|n| n.name() == c.name);
+                nodes.any(|n| declared.is_property(n, version))
+            });
         }
         if version >= Version::V3_0_5 {
             cloneable.retain(|c| readable.iter().any(|r| r.name == c.name));
@@ -398,7 +502,14 @@ impl Parser<'_, '_, '_> {
             None => None,
             Some(target) => {
                 let required = target.parameters.iter().filter(|p| !p.kind.is_optional());
-                for p in required.filter(|_| version >= Version::V3_0_5) {
+                // No check of a primary constructor without fields, and in 4.0.1 of
+                // its parameters without one.
+                let has_check = version >= Version::V3_0_5
+                    && !(version >= Version::V4_0_2 && target.is_primary() && cloneable.is_empty());
+                let required = required.filter(|p| {
+                    has_check && (version >= Version::V4_0_2 || target.is_property(p, version))
+                });
+                for p in required {
                     ensure!(
                         is_cloneable(p.name()),
                         "The class {name} requested a copyWith implementation, yet the parameter `{0}` is not cloneable. Make `{0}` optional, or make sure `this.{0}` is accessible",
@@ -411,18 +522,12 @@ impl Parser<'_, '_, '_> {
                 // Since 4.0.2, an unstored optional positional parameter
                 // keeps its place, with its default value.
                 if version >= Version::V4_0_2 {
-                    let nodes = target.parameters.iter();
-                    let nodes = nodes.filter(|p| p.kind.is_optional_positional());
-                    for (node, p) in nodes.zip(&mut parameters.optional_positional) {
+                    let elements = &ctx.get(target.element).formal_params;
+                    let nodes = target.parameters.iter().zip(elements);
+                    let nodes = nodes.filter(|p| p.0.kind.is_optional_positional());
+                    for ((node, &e), p) in nodes.zip(&mut parameters.optional_positional) {
                         if let (false, Some(value)) = (is_cloneable(&p.name), node.default) {
-                            let source = source_of(ast, value);
-                            p.default_value_source =
-                                Some(literal_code(&source).with_context(|| {
-                                    format!(
-                                        "the default value `{source}` of the unused parameter `{}` is not supported",
-                                        p.name
-                                    )
-                                })?);
+                            p.default_value_source = Some(self.default_code(ast, value, e)?);
                         }
                     }
                 }
@@ -436,7 +541,8 @@ impl Parser<'_, '_, '_> {
                 }
                 if version >= Version::V4_0_2 && details.is_empty() {
                     let elements = &ctx.get(target.element).formal_params;
-                    for (&e, node) in elements.iter().zip(&target.parameters) {
+                    let parameters = elements.iter().zip(&target.parameters);
+                    for (&e, node) in parameters.filter(|p| target.is_property(p.1, version)) {
                         let ty = dump::formal_parameter_type(ctx, e);
                         target_deep_cloneable.extend(self.deep_cloneable(node.name(), ty)?);
                     }
@@ -452,10 +558,11 @@ impl Parser<'_, '_, '_> {
         let needs_json = global.has_json
             && (all.iter())
                 .find(|c| c.is_factory && c.name == Some("fromJson"))
-                .is_some_and(|c| ast.is::<ExpressionFunctionBody>(ast[c.node].body));
-        let has_patterns = all
-            .iter()
-            .any(|c| !c.is_manual() && !c.name.unwrap_or_default().starts_with('_'));
+                .and_then(|c| c.node)
+                .is_some_and(|c| ast.is::<ExpressionFunctionBody>(ast[c].body));
+        let has_patterns = all.iter().any(|c| {
+            !c.is_primary() && !c.is_manual() && !c.name.unwrap_or_default().starts_with('_')
+        });
         let has_equal = if version >= Version::V3_0_5 {
             self.has_own_method(element.upcast(), "==")
         } else {
@@ -469,7 +576,9 @@ impl Parser<'_, '_, '_> {
             getters.any(|g| ctx.element_name(g.raw()) == Some("hashCode"))
         };
         let names = |filter: fn(ParameterKind) -> bool| -> Vec<String> {
-            let found = own.iter().filter(|p| filter(p.kind));
+            let call = manual.or(primary);
+            let found = call.iter().flat_map(|c| &c.parameters);
+            let found = found.filter(|p| filter(p.kind));
             found.map(|p| p.name().to_owned()).collect()
         };
         Ok(Class {
@@ -499,7 +608,8 @@ impl Parser<'_, '_, '_> {
             constructors: details,
             generics_definition: self.generics_definition(element),
             generics_parameter: self.generics_parameter(element),
-            super_call: manual.map(|_| SuperCall {
+            super_call: manual.or(primary).map(|c| SuperCall {
+                name: c.name.unwrap_or_default().to_owned(),
                 positional: names(|k| k.is_positional()),
                 named: names(|k| k.is_named()),
             }),
@@ -527,10 +637,11 @@ impl Parser<'_, '_, '_> {
         let ctx = self.ctx;
         // The fields for the parameters of `._()` are in the class itself.
         let is_synthetic = |name: &str| !not_synthetic.contains(&name);
-        let (parameters, properties) =
+        let (mut parameters, mut properties) =
             self.parse_parameters(ast, c, config, is_synthetic, fields)?;
         for (p, property) in c.parameters.iter().zip(&properties) {
-            if p.kind.is_optional()
+            if !c.is_primary()
+                && p.kind.is_optional()
                 && property.default_value_source.is_none()
                 && !has_question(ctx, property.ty)
                 && !is_dynamic(ctx, property.ty)
@@ -543,9 +654,25 @@ impl Parser<'_, '_, '_> {
         }
         let mut deep = Vec::new();
         let elements = &ctx.get(c.element).formal_params;
-        for (&e, property) in elements.iter().zip(&properties) {
-            let ty = dump::formal_parameter_type(ctx, e);
-            deep.extend(self.deep_cloneable(&property.name, ty)?);
+        for (&e, node) in elements.iter().zip(&c.parameters) {
+            if c.is_property(node, config.version) {
+                let ty = dump::formal_parameter_type(ctx, e);
+                deep.extend(self.deep_cloneable(node.name(), ty)?);
+            }
+        }
+        let nodes = c.parameters.iter().zip(elements);
+        for (node, &e) in nodes.filter(|_| c.is_primary()) {
+            if !c.is_property(node, config.version) {
+                properties.retain(|p| p.name != node.name());
+            }
+            if let Some(value) = node.default {
+                let code = self.default_code(ast, value, e)?;
+                let lists = [&mut parameters.optional_positional, &mut parameters.named];
+                let mut all = lists.into_iter().flatten();
+                if let Some(parameter) = all.find(|p| p.name == node.name()) {
+                    parameter.default_value_source = Some(code);
+                }
+            }
         }
 
         let annotations = drr_core::element::annotations(ctx, c.element.raw());
@@ -585,7 +712,7 @@ impl Parser<'_, '_, '_> {
         Ok(ConstructorDetails {
             name: c.name.unwrap_or_default().to_owned(),
             union_value,
-            is_const: ast[c.node].const_keyword.is_some(),
+            is_const: c.is_const,
             redirected_name: redirected.to_owned(),
             parameters,
             properties,
@@ -597,7 +724,12 @@ impl Parser<'_, '_, '_> {
             escaped_name,
             with_decorators: self.type_decorators(&values, "With")?,
             implements_decorators: self.type_decorators(&values, "Implements")?,
-            decorators: self.other_decorators(&annotations),
+            // Of a primary constructor, the annotations are those of the class.
+            decorators: if c.is_primary() {
+                Vec::new()
+            } else {
+                self.other_decorators(&annotations)
+            },
             deep_cloneable_properties: deep,
             asserts,
             is_synthetic: self.is_synthetic(redirected, config.version),
@@ -611,7 +743,7 @@ impl Parser<'_, '_, '_> {
             let mut members = ast.list(ast[unit.unit].declarations).iter();
             members.any(|&m| {
                 ast.cast::<ClassDeclaration>(m)
-                    .is_some_and(|c| class_name(ast, c).is_ok_and(|n| n == redirected))
+                    .is_some_and(|c| class_name(ast, c) == redirected)
             })
         };
         let units = &self.library.units;
@@ -702,6 +834,7 @@ impl Parser<'_, '_, '_> {
         ast: &Ast,
         class: EId<ClassElement>,
         members: &[Id<dartr_ast::ClassMember>],
+        primary: Option<&Constructor<'_>>,
         constructors: &[&Constructor<'_>],
         details: &[ConstructorDetails],
     ) -> Result<Vec<Property>> {
@@ -758,10 +891,44 @@ impl Parser<'_, '_, '_> {
                 set(name, 0, source);
             }
         }
+        let primary = primary.filter(|_| version >= Version::V4_0_2);
+        for (primary, (node, &element)) in primary.iter().flat_map(|c| {
+            let elements = &ctx.get(c.element).formal_params;
+            c.parameters.iter().zip(elements).map(move |p| (c, p))
+        }) {
+            let name = node.name();
+            // The field of `this.x` is there already.
+            if !primary.is_property(node, version) || node.is_field_formal {
+                continue;
+            }
+            let parameter = dump::formal_parameter_type(ctx, element);
+            let ty = if node.is_super_formal {
+                match self.getter_type(class, name)? {
+                    Some(ty) => ty,
+                    // It only goes to the constructor of the superclass.
+                    None => continue,
+                }
+            } else {
+                parameter
+            };
+            let source = Source {
+                ty,
+                raw_ty: ty,
+                text: node.type_source(),
+                doc: Some(node.doc.clone()).filter(|d| !d.is_empty()),
+                is_final: node.is_final || !node.has_keyword,
+                is_synthetic: false,
+                decorators: self.parameter_annotations(element, parameter)?.decorators,
+            };
+            set(name, 0, source);
+        }
         for (index, (c, details)) in constructors.iter().zip(details).enumerate() {
             let elements = &ctx.get(c.element).formal_params;
-            let parameters = c.parameters.iter().zip(&details.properties);
-            for ((node, property), &element) in parameters.zip(elements) {
+            for (node, &element) in c.parameters.iter().zip(elements) {
+                let mut properties = details.properties.iter();
+                let Some(property) = properties.find(|p| p.name == node.name()) else {
+                    continue;
+                };
                 let source = Source {
                     raw_ty: match node.type_ {
                         Some(_) => dump::formal_parameter_type(ctx, element),
@@ -775,7 +942,8 @@ impl Parser<'_, '_, '_> {
                     doc: Some(node.doc.clone()).filter(|d| !d.is_empty()),
                     is_final: property.is_final,
                     // Since 4.0.1, not with `final` or `var`.
-                    is_synthetic: version < Version::V4_0_1 || !node.has_keyword,
+                    is_synthetic: version < Version::V4_0_1
+                        || !(node.has_keyword || c.is_primary()),
                     decorators: property.decorators.clone(),
                 };
                 set(&property.name, index + 1, source);
@@ -854,7 +1022,9 @@ impl Parser<'_, '_, '_> {
 
     /// The cloneable properties of `_commonParametersBetweenAllConstructors`.
     fn common_properties_v3(&self, all: &[ConstructorDetails]) -> Result<Vec<Property>> {
+        let properties = &all[0].properties;
         let first = all[0].parameters.all();
+        let first = first.filter(|p| properties.iter().any(|q| q.name == p.name));
         if all.len() == 1 {
             return Ok(first.map(|p| Property::from_parameter(p, true)).collect());
         }
@@ -943,6 +1113,62 @@ impl Parser<'_, '_, '_> {
             return Ok(code);
         }
         Ok(self.type_string(ty))
+    }
+
+    /// The code of the default value of [parameter]. Only of simple literals, and of
+    /// constants with a name.
+    fn default_code(
+        &self,
+        ast: &Ast,
+        node: Id<Expression>,
+        parameter: EId<FormalParameterElement>,
+    ) -> Result<String> {
+        let value = self.constants.value_of(parameter.raw());
+        let variable = value.as_ref().and_then(|v| v.variable);
+        if let Some(variable) = variable
+            && let Some(code) = variable_code(self.ctx, self.library.element, variable.raw())?
+        {
+            return Ok(code);
+        }
+        let is_new = self.defaults.version >= Version::V4_0_1;
+        if is_new && NUMBER.is_match(&source_of(ast, node)) {
+            // `1` also for a `double`.
+            return Ok(source_of(ast, node));
+        }
+        let value = value.filter(|_| is_literal(ast, node.raw()));
+        let code = value.as_ref().and_then(value_code).with_context(|| {
+            format!(
+                "the default value `{}` of the parameter `{}` is not supported",
+                source_of(ast, node),
+                self.ctx.element_name(parameter.raw()).unwrap_or_default()
+            )
+        })?;
+        let is_collection = code.starts_with(['[', '{']);
+        let prefix = if is_collection { "const " } else { "" };
+        Ok(format!("{prefix}{code}"))
+    }
+
+    /// `thisType.lookUpGetter(name).returnType`.
+    fn getter_type(&self, class: EId<ClassElement>, name: &str) -> Result<Option<TypeId>> {
+        let ctx = self.ctx;
+        let library = self.library.element;
+        let getter = look_up_getter(ctx, class.upcast(), name, library);
+        let Some(getter) = getter else {
+            return Ok(None);
+        };
+        let ty = dump::return_type(ctx, getter.upcast());
+        let owner = ctx.element_data(getter.raw()).and_then(|d| d.enclosing);
+        if owner == Some(class.raw()) {
+            return Ok(Some(ty));
+        }
+        // With the type arguments of the superclass.
+        let manager = InheritanceManager3::new(*ctx);
+        let members = manager.get_inherited_concrete_map(class.upcast());
+        let member = (members.values()).find(|&&m| member::base_element(ctx, m) == getter.raw());
+        let member = member.with_context(|| format!("the getter `{name}` is not inherited"))?;
+        Ok(Some(
+            member::substitution(ctx, *member).substitute_type(ctx, ty),
+        ))
     }
 
     /// `DeepCloneableProperty.parseAll` for one parameter.

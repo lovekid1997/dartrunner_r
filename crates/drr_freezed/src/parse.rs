@@ -7,7 +7,7 @@ use std::cell::RefCell;
 use std::collections::HashSet;
 use std::sync::{Arc, LazyLock};
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Context, Result, bail};
 use dartr_ast::{
     Ast, BlockClassBody, BlockFunctionBody, ClassDeclaration, ConstructorDeclaration,
     EmptyFunctionBody, ExpressionFunctionBody, FieldDeclaration, FormalParameter, Id,
@@ -24,7 +24,7 @@ use dartr_typesystem::{TypeExt, TypeSystem};
 use drr_core::constants::{Constants, Value, is_instance};
 use drr_core::package::to_os;
 use drr_core::session::Library;
-use drr_core::source::source;
+use drr_core::source::{class_header, source};
 use regex::Regex;
 
 use crate::Version;
@@ -134,7 +134,7 @@ impl<'c, 'a, 'e> Parser<'c, 'a, 'e> {
                 let Some(class) = ast.cast::<ClassDeclaration>(member) else {
                     continue;
                 };
-                let name = class_name(ast, class)?;
+                let name = class_name(ast, class);
                 let element = classes
                     .iter()
                     .copied()
@@ -976,12 +976,8 @@ impl<'c, 'a, 'e> Parser<'c, 'a, 'e> {
     }
 }
 
-pub(crate) fn class_name(ast: &Ast, class: Id<ClassDeclaration>) -> Result<String> {
-    let part = ast[class].name_part;
-    let part = ast
-        .cast::<dartr_ast::NameWithTypeParameters>(part)
-        .ok_or_else(|| anyhow!("primary constructors are not supported"))?;
-    Ok(ast.tokens.lexeme(ast[part].type_name).to_owned())
+pub(crate) fn class_name(ast: &Ast, class: Id<ClassDeclaration>) -> String {
+    class_header(ast, class).0.to_owned()
 }
 
 /// `_assertValidFieldUsage`.

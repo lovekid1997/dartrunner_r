@@ -14,6 +14,11 @@ fn retrofit_10_3() {
 }
 
 #[test]
+fn retrofit_primary() {
+    compare("retrofit_primary", ".g.dart", &[drr_retrofit::load], &[]);
+}
+
+#[test]
 fn retrofit_options_new() {
     compare(
         "retrofit_options_new",

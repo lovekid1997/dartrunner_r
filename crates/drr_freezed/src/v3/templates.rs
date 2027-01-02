@@ -36,7 +36,8 @@ pub fn generate_for_data(global: GlobalData, data: &Class, out: &mut Vec<String>
         out.push(patterns(data));
     }
     for constructor in &data.constructors {
-        let has_copy_with = data.copy_with.unwrap_or(!constructor.properties.is_empty());
+        let has_copy_with =
+            (data.copy_with).unwrap_or(constructor.parameters.all().next().is_some());
         let copy_with = has_copy_with.then(|| CopyWith {
             cloned_class_name: constructor.redirected_name.clone(),
             cloneable_properties: constructor.properties.iter().collect(),
@@ -244,7 +245,8 @@ impl Concrete<'_> {
             let named = call.named.iter().filter(is_new);
             let named = named.filter(|name| c.parameters.all().any(|p| p.name == **name));
             let params = positional.chain(named.map(|p| format!("{p}: {p}")));
-            trailing.push(format!("super._({})", join(params, ", ")));
+            let dot = if call.name.is_empty() { "" } else { "." };
+            trailing.push(format!("super{dot}{}({})", call.name, join(params, ", ")));
         }
         if self.has_union_key_property() {
             let ty = Parameter {

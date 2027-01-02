@@ -513,9 +513,6 @@ impl Graph {
                 let name = &self.nodes[n].path;
                 return Some(format!("syntax error in {name}, {error}"));
             }
-            if let Some(reason) = &file.unsupported {
-                return Some(format!("{}, {reason}", self.nodes[n].path));
-            }
         }
         let is_unreadable = |n: usize| self.nodes[n].file.as_ref().is_some_and(|f| f.is_unreadable);
         if let Some(file) = self.find_import(path, &is_unreadable) {

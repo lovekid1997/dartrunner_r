@@ -26,5 +26,6 @@
   {"versions": ["6.15.2"], "dart": ["3.13", "3.14"], "fixture": "json_6_14", "exclude": ["lib/own/annotation_rules.dart"]},
   {"versions": ["6.15.0"], "dart": ["3.13"], "fixture": "json_6_15", "pins": {"source_helper": "1.3.13"}, "exclude": ["lib/own/duplicate_keys.dart"]},
   {"versions": ["6.15.1"], "dart": ["3.13"], "fixture": "json_6_15", "pins": {"source_helper": "1.4.0"}, "exclude": ["lib/own/duplicate_keys.dart"]},
-  {"versions": ["6.15.2"], "dart": ["3.13", "3.14"], "fixture": "json_6_15"}
+  {"versions": ["6.15.2"], "dart": ["3.13", "3.14"], "fixture": "json_6_15"},
+  {"versions": ["6.13.2", "6.14.0", "6.14.1"], "dart": ["3.13"], "fixture": "json_6_15", "pins": {"source_helper": "'>=1.3.10 <1.4.0'"}, "exclude": ["lib/own/alias_types.dart", "lib/own/aliases.dart", "lib/own/convert.dart", "lib/own/converters.dart", "lib/own/defaults.dart", "lib/own/duplicate_keys.dart", "lib/own/enums.dart", "lib/own/hierarchy.dart", "lib/own/keys.dart", "lib/own/maps.dart", "lib/own/nested.dart", "lib/own/schema.dart", "lib/own/writes.dart"]}
 ]
