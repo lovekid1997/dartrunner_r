@@ -60,6 +60,8 @@ done
 cargo test --release
 ```
 
+While working, `cargo test --profile quick -j 4` builds much less after a change.
+
 The expected files in `fixtures/` come from the original generator. To write
 them again:
 
