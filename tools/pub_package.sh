@@ -13,6 +13,14 @@ grep -qx "version: $version" pub/pubspec.yaml || {
   echo "the versions in Cargo.toml and pub/pubspec.yaml differ" >&2
   exit 1
 }
+command -v cargo >/dev/null || {
+  echo "cargo is not on PATH" >&2
+  exit 1
+}
+# Nothing of an older release may stay when a step fails.
+for folder in macos_arm64 linux_arm64 linux_x64 windows_x64; do
+  rm -rf "pub/lib/src/$folder"
+done
 # The program must not contain the paths of this machine.
 RUSTFLAGS="--remap-path-prefix=$HOME=/build" CARGO_TARGET_DIR=target/pub \
   cargo build --release --locked --target aarch64-apple-darwin
@@ -59,6 +67,12 @@ mkdir -p pub/example
   printf '```\n'
 } >pub/example/README.md
 cp AGENTS.md CHANGELOG.md LICENSE THIRD_PARTY_NOTICES.md pub/
+for program in pub/lib/src/*/drr*; do
+  grep -qa "$version" "$program" || {
+    echo "$program is not version $version" >&2
+    exit 1
+  }
+done
 if grep -rnaoiE --exclude-dir=.dart_tool -e '/Users/[a-z]+' -f local/blocked_terms.txt pub; then
   echo "private information in pub/" >&2
   exit 1
