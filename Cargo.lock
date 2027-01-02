@@ -488,6 +488,7 @@ dependencies = [
  "dartr_yaml",
  "rayon",
  "regex",
+ "serde",
  "serde_json",
  "serde_yaml_ng",
 ]
