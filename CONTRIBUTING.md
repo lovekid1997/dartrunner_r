@@ -35,8 +35,10 @@ starts with 0.3.2: the older releases in the table are only in the changelog.
 1. Set the version in `Cargo.toml` and `pub/pubspec.yaml`, and describe it in
    `CHANGELOG.md` and in the table above.
 2. Run the checks of [docs/PORTING.md](docs/PORTING.md) and the version matrix.
-3. Merge the release branch into `main` with a pull request, and tag it.
-4. Start the next `release/vX.Y.Z` branch from `main`.
+3. Open a pull request. When its CI run is green, `tools/release.sh ready <run>`
+   builds the package from the programs of that run, and tries to publish it.
+4. Merge, and run `tools/release.sh publish <run>` on `main`: it tags and publishes.
+5. Start the next `release/vX.Y.Z` branch from `main`.
 
 ## Add a version of a generator
 
