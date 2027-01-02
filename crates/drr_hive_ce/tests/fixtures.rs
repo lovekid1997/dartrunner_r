@@ -45,6 +45,11 @@ fn converters() {
     both("hive_ce_converters");
 }
 
+#[test]
+fn primary_constructors() {
+    both("hive_ce_primary");
+}
+
 const IMPORT: &str = "import 'package:hive_ce/hive_ce.dart';\n";
 
 /// The error of each output of the library `lib/a.dart` with this code.

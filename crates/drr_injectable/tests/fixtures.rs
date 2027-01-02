@@ -20,6 +20,11 @@ fn injectable_3_1() {
     compare("injectable_3_1", ".config.dart,.module.dart", LOAD, &[]);
 }
 
+#[test]
+fn injectable_primary() {
+    compare("injectable_primary", ".config.dart,.module.dart", LOAD, &[]);
+}
+
 /// What 3.0 refuses, and the original of that version too.
 #[test]
 fn wrong_code_for_3_0() {

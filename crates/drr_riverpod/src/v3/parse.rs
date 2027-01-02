@@ -7,8 +7,8 @@ use anyhow::{Context, Result, bail, ensure};
 use dartr_ast::{
     Annotation as AnnotationNode, Ast, BlockClassBody, ClassDeclaration, Comment,
     ConstructorDeclaration, FormalParameterList, FunctionDeclaration, Id, ListLiteral,
-    MethodDeclaration, NameWithTypeParameters, NamedArgument, NodeId, NodeList, NullLiteral,
-    ParameterKind, PrefixedIdentifier, PropertyAccess, RegularFormalParameter, SimpleIdentifier,
+    MethodDeclaration, NamedArgument, NodeId, NodeList, NullLiteral, ParameterKind,
+    PrefixedIdentifier, PropertyAccess, RegularFormalParameter, SimpleIdentifier,
     TypeParameterList,
 };
 use dartr_element::{EId, ElementId, ExecutableElement, InterfaceElement, Tag, TypeId, TypeKind};
@@ -18,7 +18,7 @@ use dartr_typesystem::TypeExt;
 use drr_core::constants::{Constants, Value};
 use drr_core::element::{all_supertypes, annotation_class, interface_of, is_named};
 use drr_core::session::Library;
-use drr_core::source::{Writes, source, to_source};
+use drr_core::source::{Writes, class_header, source, to_source};
 
 use super::source::hash;
 
@@ -194,12 +194,8 @@ impl Parser<'_, '_> {
                     out.extend(provider.with_context(|| format!("function {name}"))?);
                 } else if let Some(node) = ast.cast::<ClassDeclaration>(member) {
                     let class = &ast[node];
-                    let part = ast.cast::<NameWithTypeParameters>(class.name_part);
-                    let Some(part) = part else {
-                        // It has a constructor in its header.
-                        continue;
-                    };
-                    let name = ast.tokens.lexeme(ast[part].type_name);
+                    // The original does not look at a constructor in the header.
+                    let (name, types) = class_header(ast, node);
                     let mut classes = data.classes.iter().map(|e| e.raw());
                     let element = classes.find(|&e| ctx.element_name(e) == Some(name));
                     let declaration = Declaration {
@@ -209,7 +205,6 @@ impl Parser<'_, '_> {
                         comment: class.documentation_comment,
                         metadata: class.metadata,
                     };
-                    let types = ast[part].type_parameters;
                     let provider = self.class(&declaration, node, types);
                     out.extend(provider.with_context(|| format!("class {name}"))?);
                 }

@@ -162,6 +162,36 @@ pub fn type_code(
     }
 }
 
+/// `toCode()` of a constant that is the value of [variable]: a static field or a
+/// variable of a library.
+pub fn variable_code(
+    ctx: &Ctx<'_>,
+    library: EId<LibraryElement>,
+    variable: ElementId,
+) -> Result<Option<String>> {
+    let mut writer = TypeCode {
+        ctx,
+        library,
+        error: None,
+    };
+    let code = if variable.tag() == dartr_element::Tag::TopLevelVariable {
+        // The names of a library are those of getters.
+        let getter = variable
+            .cast()
+            .and_then(|v| ctx.property_inducing(v).getter);
+        writer.named(getter.map_or(variable, |g| g.raw()))
+    } else {
+        let class = ctx.element_data(variable).and_then(|d| d.enclosing);
+        let class = class.and_then(|e| e.cast::<InterfaceElement>());
+        let (Some(class), true) = (class, dump::is_static(ctx, variable)) else {
+            return Ok(None);
+        };
+        let name = ctx.element_name(variable).unwrap_or_default();
+        format!("{}.{name}", writer.named(class.raw()))
+    };
+    writer.error.map_or(Ok(Some(code)), |error| bail!(error))
+}
+
 struct TypeCode<'c, 'a> {
     ctx: &'c Ctx<'a>,
     library: EId<LibraryElement>,

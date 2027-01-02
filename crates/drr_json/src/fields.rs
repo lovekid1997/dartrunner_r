@@ -5,6 +5,7 @@ use std::cell::Cell;
 use std::cmp::Ordering;
 
 use anyhow::{Context, Result, bail};
+use dartr_element::diagnostics::declaring_formal_parameter;
 use dartr_element::{Ctx, EId, ElementId, FieldElement, InterfaceElement, Tag, TypeId};
 use dartr_link::dump;
 use dartr_typesystem::inheritance_manager3::InheritanceManager3;
@@ -59,10 +60,19 @@ impl Field {
         library.is_some_and(|l| dump::library_uri(ctx, l).starts_with("dart:"))
     }
 
-    /// The offset of the field, or of the getter or setter that makes it.
-    fn offset(&self, ctx: &Ctx<'_>) -> i64 {
+    /// The offset of the field, or of the getter, setter or parameter of a primary
+    /// constructor that makes it.
+    fn offset(&self, ctx: &Ctx<'_>, version: Version) -> i64 {
         if self.is_in_sdk(ctx) {
             return 0;
+        }
+        if dump::is_origin_declaring_formal_parameter(ctx, self.id.raw()) {
+            // Before 6.15.0, they have no place.
+            let parameter = declaring_formal_parameter(ctx, self.id.raw());
+            return match parameter.filter(|_| version >= Version::V6_15_0) {
+                Some(p) => dump::fragment_offset(ctx, dump::first_fragment(ctx, p)),
+                None => 0,
+            };
         }
         let element = if dump::is_origin_getter_setter(ctx, self.id.raw()) {
             self.getter(ctx).or_else(|| self.setter(ctx))
@@ -76,7 +86,7 @@ impl Field {
 
 /// `_sortByLocation`: super classes first, then the place in the file. Also
 /// whether the place decided.
-fn compare(ctx: &Ctx<'_>, a: &Field, b: &Field) -> (Ordering, bool) {
+fn compare(ctx: &Ctx<'_>, version: Version, a: &Field, b: &Field) -> (Ordering, bool) {
     if let (Some(class_a), Some(class_b)) = (a.enclosing(ctx), b.enclosing(ctx))
         && class_a != class_b
     {
@@ -87,7 +97,7 @@ fn compare(ctx: &Ctx<'_>, a: &Field, b: &Field) -> (Ordering, bool) {
             return (Ordering::Greater, false);
         }
     }
-    (a.offset(ctx).cmp(&b.offset(ctx)), true)
+    (a.offset(ctx, version).cmp(&b.offset(ctx, version)), true)
 }
 
 impl Class<'_, '_> {
@@ -190,7 +200,7 @@ impl Class<'_, '_> {
         let own_library = ctx.element_data(self.element.raw()).and_then(|d| d.library);
         let is_unknown = Cell::new(false);
         drr_core::sort::sort(&mut all, &|a, b| {
-            let (order, by_place) = compare(ctx, &a.0, &b.0);
+            let (order, by_place) = compare(ctx, self.types.version, &a.0, &b.0);
             let is_own =
                 |f: &Field| ctx.element_data(f.id.raw()).and_then(|d| d.library) == own_library;
             if by_place && !(is_own(&a.0) && is_own(&b.0)) {
@@ -203,16 +213,6 @@ impl Class<'_, '_> {
         });
         if is_unknown.get() && self.types.version == Version::V6_10_0 {
             bail!("json_serializable 6.10.0 fails for the fields of a class of the Dart SDK");
-        }
-        // Such a class can only be in another library; drr_core refuses the
-        // others.
-        let is_declaring =
-            |id: &EId<FieldElement>| dump::is_origin_declaring_formal_parameter(ctx, id.raw());
-        if all
-            .iter()
-            .any(|(_, used)| used.hierarchy.iter().any(is_declaring))
-        {
-            bail!("a field of a primary constructor is not supported");
         }
         Ok(all.into_iter().map(|(_, used)| used).collect())
     }

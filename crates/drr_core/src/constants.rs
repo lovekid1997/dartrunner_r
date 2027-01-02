@@ -22,7 +22,7 @@ use dartr_resolver::library_analyzer::{ExternalUnitCache, ResolvedUnit};
 use dartr_resolver::options::AnalysisOptions;
 use dartr_typesystem::{TypeExt, TypeSystem};
 
-use crate::element::{all_supertypes, interface_of, is_named};
+use crate::element::{all_supertypes, annotated, interface_of, is_named};
 
 pub type Value = DartObjectImpl;
 
@@ -60,12 +60,14 @@ impl<'a> Constants<'a> {
     /// The values of all annotations of [element]. Fails when one is not a
     /// valid constant.
     pub fn annotations(&self, element: ElementId) -> Result<Vec<Value>> {
+        let element = annotated(&self.ctx(), element);
         let nodes = self.engine.metadata_annotations(element);
         nodes.into_iter().map(|n| self.value(n, element)).collect()
     }
 
     /// The value of the first annotation of [element].
     pub fn first_annotation(&self, element: ElementId) -> Result<Option<Value>> {
+        let element = annotated(&self.ctx(), element);
         let nodes = self.engine.metadata_annotations(element);
         let first = nodes.into_iter().next();
         first.map(|n| self.value(n, element)).transpose()
@@ -73,6 +75,7 @@ impl<'a> Constants<'a> {
 
     /// The value of the annotation of [element] with this index.
     pub fn annotation(&self, element: ElementId, index: usize) -> Result<Value> {
+        let element = annotated(&self.ctx(), element);
         let node = self
             .engine
             .metadata_annotations(element)
@@ -84,6 +87,7 @@ impl<'a> Constants<'a> {
     /// The code of the annotations of [element], in the order of
     /// [Constants::annotations].
     pub fn annotation_sources(&self, element: ElementId) -> Vec<Source<'a>> {
+        let element = annotated(&self.ctx(), element);
         let nodes = self.engine.metadata_annotations(element);
         let source = |n: NodeRef| Source {
             unit: self.engine.unit(n.unit),

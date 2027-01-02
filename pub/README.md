@@ -45,7 +45,7 @@ select the output. `build.yaml` is used as before
 ## What it prints
 
 ```
-drr 1.5.0 · my_app
+drr 1.6.0 · my_app
 freezed 4.0.3 · json_serializable 6.15.2
 
   ✓ Read       168 files        21 ms
@@ -69,11 +69,12 @@ freezed 4.0.3 · json_serializable 6.15.2
 An error names the file and the reason. The other files are still written:
 
 ```
-✗ lib/inner.freezed.dart
-  lib/inner.dart, line 3: primary constructors are not supported yet
+✗ lib/user.freezed.dart
+  class User: the parameter `age` is not cloneable. Make `age` optional, or make
+  sure `this.age` is accessible
 
-✗ lib/json.g.dart
-  class K: a field of a primary constructor is not supported
+✗ lib/order.g.dart
+  syntax error in lib/order.dart, line 4: A function body must be provided.
 
 ✗ 2 failed, 2 new in 248 ms
 ```
@@ -115,9 +116,8 @@ A few versions in these ranges are missing: see the
 - ✅ macOS on Apple silicon, Windows x64, Linux x64 and arm64 (glibc 2.30 or later)
 - ❌ Intel Macs, Windows on arm64, Alpine
 
-> [!WARNING]
-> **Primary constructors** (Dart 3.13, `class User(final String name);`) are not
-> supported yet, also with freezed 4. They are planned for a later version.
+**Primary constructors** (Dart 3.13, `class User(final String name);`) work with all
+generators that know them.
 
 Code or a version that is not supported is an error, and its file is not changed.
 `drr` never guesses.

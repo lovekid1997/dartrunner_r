@@ -5,7 +5,7 @@ exclude = ["third_party"]
 
 [workspace.package]
 edition = "2024"
-version = "1.5.0"
+version = "1.6.0"
 license = "MIT"
 
 [workspace.dependencies]
@@ -53,3 +53,12 @@ dartr_project = { path = "third_party/dartr_project" }
 [profile.release]
 codegen-units = 16
 debug = 0
+
+# For tests while working: after a change, it builds with a tenth of the work.
+[profile.quick]
+inherits = "release"
+opt-level = 2
+incremental = true
+
+[profile.quick.package."*"]
+opt-level = 3

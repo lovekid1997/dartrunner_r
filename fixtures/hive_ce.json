@@ -14,5 +14,7 @@
   {"versions": ["1.12.2", "1.13.2"], "dart": ["3.13"], "fixture": "hive_ce_options"},
   {"versions": ["1.13.0", "1.13.1", "1.13.2"], "dart": ["3.13"], "fixture": "hive_ce_converters"},
   {"versions": ["1.13.2"], "dart": ["3.14"], "fixture": "hive_ce_types"},
-  {"versions": ["1.13.2"], "dart": ["3.14"], "fixture": "hive_ce_adapters"}
+  {"versions": ["1.13.2"], "dart": ["3.14"], "fixture": "hive_ce_adapters"},
+  {"versions": ["1.11.3", "1.12.0", "1.12.1", "1.12.2", "1.13.0", "1.13.1"], "dart": ["3.13"], "fixture": "hive_ce_primary"},
+  {"versions": ["1.13.2"], "dart": ["3.13", "3.14"], "fixture": "hive_ce_primary"}
 ]

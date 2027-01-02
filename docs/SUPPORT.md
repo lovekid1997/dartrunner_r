@@ -322,10 +322,24 @@ folder in `DRR_CACHE`. `--no-cache` turns it off. See
 | 3.44 | 3.12 | not tested |
 | 3.47 and 3.50 | 3.13 and 3.14 | **tested**, for the versions above |
 
-**Primary constructors** (Dart 3.13) are not supported yet: `drr` refuses a library
-that declares a class or an enum with one, and does not change its files. A library
-that only uses such a class of another library is supported, except that
-json_serializable refuses a class that inherits fields from it.
+**Primary constructors** (Dart 3.13) are supported with analyzer 13 or later, tested with
+these versions on Dart 3.13, the newest also on 3.14:
+
+| Package | Versions |
+|---|---|
+| freezed | 4.0.0 to 4.0.3 |
+| json_serializable | 6.13.2 to 6.15.2 |
+| riverpod_generator | 4.0.7 to 4.0.10 |
+| retrofit_generator | 10.2.6 to 10.2.11, 10.3.2 to 10.3.4 |
+| mockito | 5.6.5 to 5.9.1 |
+| injectable_generator | 3.1.0 to 3.1.4 |
+| hive_ce_generator | 1.11.3 to 1.13.2 |
+| envied_generator | 1.3.5 to 1.3.11 |
+
+An older analyzer does not know this syntax, and for `drr` it is then a syntax error.
+freezed copies the default value of a parameter in some cases. `drr` supports literals,
+collections of them and constants with a name there, and refuses others, such as
+`const Point(1, 2)`.
 
 A source file whose own name ends in `.g.dart` or another generated extension is
 not read as input.

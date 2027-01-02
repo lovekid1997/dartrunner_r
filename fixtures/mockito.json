@@ -19,5 +19,5 @@
   {"versions": ["5.9.0"], "dart": ["3.13"], "fixture": "mockito_5_9", "exclude": ["lib/cubit.dart", "test/cubit_test.dart", "test/function_test.dart"]},
   {"versions": ["5.7.0", "5.8.0", "5.8.1"], "dart": ["3.13"], "fixture": "mockito_5_9", "exclude": ["test/function_test.dart"]},
   {"versions": ["5.6.5"], "dart": ["3.13"], "fixture": "mockito_5_9", "exclude": ["test/function_test.dart", "test/js_test.dart"]},
-  {"versions": ["5.6.4"], "dart": ["3.10"], "fixture": "mockito_5_9", "exclude": ["test/function_test.dart", "test/js_test.dart"]}
+  {"versions": ["5.6.4"], "dart": ["3.10"], "fixture": "mockito_5_9", "exclude": ["lib/primary.dart", "test/primary_test.dart", "test/function_test.dart", "test/js_test.dart"]}
 ]

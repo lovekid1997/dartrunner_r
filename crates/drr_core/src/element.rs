@@ -3,6 +3,7 @@
 use anyhow::{Context, Result, bail};
 use dartr_ast::to_source::to_source;
 use dartr_ast::{Ast, NodeId, SimpleIdentifier};
+use dartr_element::diagnostics::declaring_formal_parameter;
 use dartr_element::{
     Ctx, DisplayOptions, EId, ElementId, FormalParameterElement, InterfaceElement, LibraryElement,
     MixinElement, Nullability, PropertyAccessorElement, Tag, TypeId, TypeKind,
@@ -29,9 +30,19 @@ pub fn is_named(ctx: &Ctx<'_>, e: ElementId, library: &str, name: &str) -> bool 
             .is_some_and(|l| dump::library_uri(ctx, l) == library)
 }
 
+/// The element with the metadata and the doc comment of [element]: for a field that a primary constructor
+/// declares, the parameter.
+pub fn annotated(ctx: &Ctx<'_>, element: ElementId) -> ElementId {
+    let is_declared =
+        element.tag() == Tag::Field && dump::is_origin_declaring_formal_parameter(ctx, element);
+    let parameter = is_declared.then(|| declaring_formal_parameter(ctx, element));
+    parameter.flatten().unwrap_or(element)
+}
+
 /// The annotations of [element] with their elements. dartr looks for a name only
 /// in the library, but `@key` can also be a constant of the class around it.
 pub fn annotations<'a>(ctx: &Ctx<'a>, element: ElementId) -> Vec<AnnotationRef<'a>> {
+    let element = annotated(ctx, element);
     let mut out = element_annotations(ctx, element, None);
     if out.is_empty() {
         return out;

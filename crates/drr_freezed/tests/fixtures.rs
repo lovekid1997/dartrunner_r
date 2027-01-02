@@ -43,7 +43,7 @@ fn code_that_freezed_4_refuses() {
         (
             "",
             "class C with _$C { C([int unused = 1 + 1, this.a = 0]); final int a; }",
-            "of the unused parameter `unused`",
+            "of the parameter `unused`",
         ),
         (
             "import 'base.dart' show X, Y;\n",
@@ -109,6 +109,46 @@ fn code_that_freezed_3_refuses() {
         let source = format!(
             "import 'package:freezed_annotation/freezed_annotation.dart';\n\
              part 'c{i}.freezed.dart';\nclass B {{}}\n@freezed\n{code}\n"
+        );
+        fs::write(package.join(format!("lib/c{i}.dart")), source).unwrap();
+    }
+    let results = generate(&package, &package, &[drr_freezed::load]);
+    for (i, (code, message)) in cases.iter().enumerate() {
+        let error = error_of(&results, &format!("lib/c{i}.freezed.dart"));
+        assert!(error.contains(message), "{code}\n{error}");
+    }
+}
+
+#[test]
+fn primary_constructors_that_freezed_4_refuses() {
+    let package = Path::new(env!("CARGO_TARGET_TMPDIR")).join("freezed_4_primary");
+    empty_copy("freezed_4", &package);
+    let cases = [
+        (
+            "class C(final int a) with _$C { factory C.b(int a) = _C; }",
+            "a single non-factory constructor",
+        ),
+        (
+            "class C(final int a, int b) with _$C;",
+            "the parameter `b` is not cloneable",
+        ),
+        (
+            "class C._(final int a) with _$C { factory C(int b) = _C; }",
+            "a positional parameter named a",
+        ),
+        (
+            "class C._({var int a = 1}) with _$C { factory C({int? a}) = _C; }",
+            "mutable properties",
+        ),
+        (
+            "class C(final int a, [Object b = const B()]) with _$C;",
+            "the default value `const B()` of the parameter `b` is not supported",
+        ),
+    ];
+    for (i, (code, _)) in cases.iter().enumerate() {
+        let source = format!(
+            "import 'package:freezed_annotation/freezed_annotation.dart';\n\
+             part 'c{i}.freezed.dart';\nclass B {{ const B(); }}\n@freezed\n{code}\n"
         );
         fs::write(package.join(format!("lib/c{i}.dart")), source).unwrap();
     }

@@ -1,11 +1,28 @@
 //! Code as the analyzer writes it: `AstNode.toSource()`.
 
 use dartr_ast::{
-    Ast, FieldDeclaration, FieldFormalParameter, ForEachPartsWithPattern, NodeId, RecordLiteral,
-    RecordLiteralNamedField, RecordTypeAnnotation, SuperFormalParameter,
+    Ast, ClassDeclaration, FieldDeclaration, FieldFormalParameter, ForEachPartsWithPattern, Id,
+    NameWithTypeParameters, NodeId, PrimaryConstructorDeclaration, RecordLiteral,
+    RecordLiteralNamedField, RecordTypeAnnotation, SuperFormalParameter, TypeParameterList,
 };
 
 use crate::package::Package;
+
+/// The name of a class and its type parameters, also with a primary constructor.
+pub fn class_header(
+    ast: &Ast,
+    class: Id<ClassDeclaration>,
+) -> (&str, Option<Id<TypeParameterList>>) {
+    let part = ast[class].name_part;
+    let (name, types) = if let Some(part) = ast.cast::<NameWithTypeParameters>(part) {
+        (ast[part].type_name, ast[part].type_parameters)
+    } else if let Some(part) = ast.cast::<PrimaryConstructorDeclaration>(part) {
+        (ast[part].type_name, ast[part].type_parameters)
+    } else {
+        unreachable!("a class has one of two headers")
+    };
+    (ast.tokens.lexeme(name), types)
+}
 
 /// `toSource()` with the mistakes of `ToSourceVisitor` in analyzer 5 and 6:
 /// it writes no `covariant` for fields, other modifiers in another order, and
