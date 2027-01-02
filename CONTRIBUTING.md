@@ -23,6 +23,7 @@ starts with 0.3.2: the older releases in the table are only in the changelog.
 | `v1.4.3` | same | same | same | same | same | same |
 | `v1.5.0` | same | same | same | same | same | same, and hive_generator 2.0.0 to 2.0.1, hive_ce_generator 1.8.0 to 1.13.2 |
 | `v1.6.0` | same | same | same | same | same | same, all with primary constructors |
+| `v1.6.1` | same | same | same | same | same | same |
 
 - New work goes into a branch `release/vX.Y.Z`. It starts with `release/`
   because a branch and a tag with the same name are ambiguous for git.

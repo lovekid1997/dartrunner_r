@@ -3,6 +3,11 @@
 One program supports several versions of a generator: it reads the version
 from `pubspec.lock`. Each release is a git tag.
 
+## 1.6.1
+
+Only the readme: which generators support primary constructors. The program is the one
+of 1.6.0, and shows that version.
+
 ## 1.6.0
 
 **Primary constructors** (Dart 3.13, `class User(final String name);`), for freezed 4,
