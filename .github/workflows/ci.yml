@@ -125,7 +125,7 @@ jobs:
       fail-fast: false
       matrix:
         # Not envied: it writes random keys. hive is also hive_ce.
-        generator: [flutter_gen, freezed, hive, injectable, json, mockito, retrofit, riverpod]
+        generator: [auto_route, flutter_gen, freezed, hive, injectable, json, mockito, retrofit, riverpod]
     runs-on: windows-2025
     timeout-minutes: 60
     defaults:
@@ -166,7 +166,7 @@ jobs:
           git diff --cached --stat -- fixtures
           for folder in fixtures/${{ matrix.generator }}_*/; do
             find "$folder" -name '*.freezed.dart' -o -name '*.g.dart' -o -name '*.mocks.dart' \
-              -o -name '*.gen.dart' -o -name '*.config.dart' -o -name '*.module.dart' | grep -v dart_tool | tr '\n' '\0' | xargs -0 rm -f
+              -o -name '*.gen.dart' -o -name '*.config.dart' -o -name '*.module.dart' -o -name '*.gr.dart' | grep -v dart_tool | tr '\n' '\0' | xargs -0 rm -f
             find "$folder" -name '*.g.yaml' -not -path '*/.dart_tool/*' -delete
             find "$folder" -name '*.in' -not -path '*/.dart_tool/*' | while read -r f; do cp "$f" "${f%.in}"; done
             program/drr.exe build "$folder" --sdk "$RUNNER_TEMP/sdks/3.5.4/dart-sdk" --no-cache | tail -1

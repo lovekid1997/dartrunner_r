@@ -9,6 +9,7 @@ version = "1.6.0"
 license = "MIT"
 
 [workspace.dependencies]
+drr_auto_route = { path = "crates/drr_auto_route" }
 drr_core = { path = "crates/drr_core" }
 drr_envied = { path = "crates/drr_envied" }
 drr_flutter_gen = { path = "crates/drr_flutter_gen" }

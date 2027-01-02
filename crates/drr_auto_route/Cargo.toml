@@ -1,0 +1,20 @@
+[package]
+name = "drr_auto_route"
+description = "Port of auto_route_generator."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+drr_core.workspace = true
+dartr_element.workspace = true
+dartr_link.workspace = true
+dartr_ast.workspace = true
+dartr_typesystem.workspace = true
+anyhow.workspace = true
+regress.workspace = true
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+
+[dev-dependencies]
+drr_testing.workspace = true

@@ -29,6 +29,8 @@ use crate::package::{BuilderConfig, Package, from_os, to_os};
 use crate::session::{Library, Program, hide_part, show_part};
 
 pub const FREEZED_EXTENSION: &str = ".freezed.dart";
+/// The extension of the files of auto_route_generator.
+pub const ROUTER_EXTENSION: &str = ".gr.dart";
 
 thread_local! {
     static IS_GENERATING: Cell<bool> = const { Cell::new(false) };
@@ -103,6 +105,8 @@ struct View {
     freezed: bool,
     /// The `.g.dart` files.
     shared: bool,
+    /// The `.gr.dart` files.
+    routers: bool,
 }
 
 /// A generator, the output and the content.
@@ -199,6 +203,9 @@ fn views(package: &Package, generators: &[Box<dyn Generator>]) -> Result<Vec<Vie
     let position = |key: &str| order.iter().position(|k| k == key);
     let freezed = position("freezed:freezed");
     let combining = position("source_gen:combining_builder");
+    // When they are not written here, those on disk are always there.
+    let has_routers = generators.iter().any(|g| is_router(g.as_ref()));
+    let router = has_routers.then(|| position("auto_route_generator:auto_router_generator"));
     let view = |g: &dyn Generator| {
         let key = &g.builder().key;
         let own = position(key).with_context(|| format!("no builder {key}: run `dart pub get`"))?;
@@ -206,9 +213,14 @@ fn views(package: &Package, generators: &[Box<dyn Generator>]) -> Result<Vec<Vie
         Ok(View {
             freezed: is_before(freezed),
             shared: is_before(combining),
+            routers: is_before(router.flatten()) && !is_router(g),
         })
     };
     generators.iter().map(|g| view(g.as_ref())).collect()
+}
+
+fn is_router(generator: &dyn Generator) -> bool {
+    generator.kind() == Kind::Library(ROUTER_EXTENSION)
 }
 
 impl Run<'_> {
@@ -251,7 +263,7 @@ impl Run<'_> {
         let is_shared = |g: usize| matches!(self.generators[g].kind(), Kind::Shared(_));
         let is_freezed = |g: usize| self.generators[g].kind() == Kind::File(FREEZED_EXTENSION);
         // A generator that collects needs all libraries for one output.
-        let collects: Vec<bool> = (0..self.generators.len())
+        let mut collects: Vec<bool> = (0..self.generators.len())
             .map(|g| {
                 let generator = &self.generators[g];
                 let of_g = found.jobs.iter().filter(|j| j.generators.contains(&g));
@@ -269,6 +281,14 @@ impl Run<'_> {
             {
                 needs.freezed |= self.views[g].freezed;
                 needs.shared |= self.views[g].shared;
+                needs.routers |= self.views[g].routers;
+            }
+        }
+        for g in (0..self.generators.len()).filter(|&g| is_router(self.generators[g].as_ref())) {
+            if needs.routers {
+                collects[g] = true;
+                needs.freezed |= self.views[g].freezed;
+                needs.shared |= self.views[g].shared;
             }
         }
         for g in (0..self.generators.len()).filter(|&g| needs.shared && is_shared(g)) {
@@ -280,8 +300,11 @@ impl Run<'_> {
                 || needs.freezed && is_freezed(g)
                 || needs.shared && is_shared(g)
         };
-        let steps = [(false, false), (true, false), (false, true), (true, true)];
-        let steps = steps.map(|(freezed, shared)| View { freezed, shared });
+        let steps = (0..8).map(|step| View {
+            shared: step & 4 != 0,
+            freezed: step & 2 != 0,
+            routers: step & 1 != 0,
+        });
         let of_step = |view: View| -> Vec<Job> {
             // `.g.dart` files rarely change an output. So first run without
             // them, together with others, and again only if they do.
@@ -293,6 +316,7 @@ impl Run<'_> {
                 let is_early = has_company
                     && own.shared
                     && own.freezed == view.freezed
+                    && own.routers == view.routers
                     && !self.generators[g].collects();
                 (own == view || is_early) && must_run(job, g)
             };
@@ -328,6 +352,10 @@ impl Run<'_> {
                     .collect();
                 shared = self.combine_all(taken);
                 self.show(SHARED_EXTENSION, &found, &seen);
+            }
+            if view.routers && !shown.routers {
+                shown.routers = true;
+                self.show(ROUTER_EXTENSION, &found, &files);
             }
             let mut results = Vec::new();
             if view.shared {
@@ -482,7 +510,7 @@ impl Run<'_> {
                 show_part(&self.absolute(file), text.clone());
             }
         }
-        for (output, result) in outputs {
+        for (output, result) in outputs.iter().filter(|o| o.0.ends_with(extension)) {
             if let Ok(Some(content)) = result {
                 show_part(&self.absolute(output), content.clone());
             }
@@ -579,9 +607,13 @@ impl Run<'_> {
         )?;
         let cache = &*cache;
         let name = |job: &Job, g: usize, view: View| {
-            let View { freezed, shared } = view;
+            let View {
+                freezed,
+                shared,
+                routers,
+            } = view;
             let kind = self.generators[g].kind();
-            format!("{} {kind:?} {freezed} {shared}", job.file)
+            format!("{} {kind:?} {freezed} {shared} {routers}", job.file)
         };
         let get = |job: &Job, g: usize, key: &Hash128| {
             let shared = false;
@@ -1034,6 +1066,9 @@ pub fn is_generated(package: &Package, output: &str, text: &str) -> bool {
     if output.ends_with(".config.dart") {
         return text.contains("\n// InjectableConfigGenerator\n");
     }
+    if output.ends_with(ROUTER_EXTENSION) {
+        return text.contains("\n// AutoRouterGenerator\n");
+    }
     if !text.contains("// GENERATED CODE - DO NOT MODIFY BY HAND") {
         return false;
     }
@@ -1112,6 +1147,7 @@ static COMMENT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"//.*|(?s:/\*.*?\
 /// Packages whose annotations never lead to a shared part of a builder that
 /// is not ported.
 const NO_SHARED_PART: &[&str] = &[
+    "auto_route",
     "collection",
     "envied",
     "flutter",

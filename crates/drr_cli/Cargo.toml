@@ -10,6 +10,7 @@ name = "drr"
 path = "src/main.rs"
 
 [dependencies]
+drr_auto_route.workspace = true
 drr_core.workspace = true
 drr_envied.workspace = true
 drr_flutter_gen.workspace = true
