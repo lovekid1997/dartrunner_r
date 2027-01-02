@@ -59,8 +59,9 @@ generators, and 3.5 for the others.
 
 ```sh
 git config core.hooksPath .githooks
-for f in fixtures/*/; do
-  [ "$f" = fixtures/flutter_stub/ ] || (cd "$f" && dart pub get)
+export FLUTTER_ROOT=$PWD/fixtures/flutter_sdk_stub   # only a version number
+for f in fixtures/*/pubspec.lock; do
+  (cd "$(dirname "$f")" && dart pub get)
 done
 cargo test --release
 ```

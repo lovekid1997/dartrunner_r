@@ -159,12 +159,15 @@ jobs:
               >"$RUNNER_TEMP/$1.txt" 2>&1 || { echo "FAILED $1"; tail -20 "$RUNNER_TEMP/$1.txt"; exit 1; }
           }
           export -f run restore
-          ls -d fixtures/${{ matrix.generator }}_*/ | xargs -n1 basename | xargs -P 2 -I{} bash -c 'run {}'
+          FLUTTER_ROOT=$(cygpath -m "$PWD/fixtures/flutter_sdk_stub")
+          export FLUTTER_ROOT
+          ls fixtures/${{ matrix.generator }}_*/pubspec.lock | xargs -n1 dirname | xargs -n1 basename | xargs -P 2 -I{} bash -c 'run {}'
       # Without the present files, which drr reads for the order of injectable.
       - run: |
           git add -A fixtures
           git diff --cached --stat -- fixtures
-          for folder in fixtures/${{ matrix.generator }}_*/; do
+          for lock in fixtures/${{ matrix.generator }}_*/pubspec.lock; do
+            folder=$(dirname "$lock")
             find "$folder" -name '*.freezed.dart' -o -name '*.g.dart' -o -name '*.mocks.dart' \
               -o -name '*.gen.dart' -o -name '*.config.dart' -o -name '*.module.dart' -o -name '*.gr.dart' | grep -v dart_tool | tr '\n' '\0' | xargs -0 rm -f
             find "$folder" -name '*.g.yaml' -not -path '*/.dart_tool/*' -delete
